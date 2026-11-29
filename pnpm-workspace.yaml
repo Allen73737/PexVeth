@@ -1,0 +1,10 @@
+packages:
+  - frontend/desktop
+  - frontend/design-system
+  - frontend/shared-ui
+  - backend
+  - packages/*
+
+# pnpm 10 blocks dependency lifecycle scripts by default; allow only what needs a native/binary step.
+onlyBuiltDependencies:
+  - esbuild

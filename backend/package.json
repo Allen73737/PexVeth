@@ -1,0 +1,33 @@
+{
+  "name": "@pexveth/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false server.ts",
+    "start": "node dist/server.js",
+    "build": "tsup",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@fastify/cors": "^11.0.0",
+    "@pexveth/api-contracts": "workspace:*",
+    "@pexveth/provider-contracts": "workspace:*",
+    "@pexveth/shared-schemas": "workspace:*",
+    "@pexveth/shared-types": "workspace:*",
+    "@pexveth/shared-utils": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.8",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "tsup": "^9.0.0",
+    "tsx": "^4.23.15"
+  }
+}

@@ -1,0 +1,85 @@
+/* Global element defaults built on tokens. Imported once by each app entry. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--pv-bg);
+  color: var(--pv-text);
+  font-family: var(--pv-font-ui);
+  font-size: var(--pv-text-base);
+  line-height: var(--pv-leading);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden; /* the shell owns scrolling regions */
+  user-select: none; /* desktop app: opt in to selection where content is selectable */
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--pv-font-display);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: var(--pv-leading-tight);
+  margin: 0;
+}
+
+p {
+  margin: 0;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--pv-font-code);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--pv-accent);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: var(--pv-accent);
+  color: var(--pv-on-accent);
+}
+
+/* Thin, quiet scrollbars (WebView2 / Chromium). */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--pv-border-strong);
+  border: 3px solid transparent;
+  border-radius: 10px;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pv-selectable {
+  user-select: text;
+}

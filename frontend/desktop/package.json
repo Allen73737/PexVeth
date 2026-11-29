@@ -1,0 +1,32 @@
+{
+  "name": "@pexveth/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --pool=threads --maxWorkers=1 --no-file-parallelism"
+  },
+  "dependencies": {
+    "@pexveth/api-contracts": "workspace:*",
+    "@pexveth/design-system": "workspace:*",
+    "@pexveth/shared-types": "workspace:*",
+    "@pexveth/shared-ui": "workspace:*",
+    "@tanstack/react-query": "^5.108.4",
+    "@tauri-apps/api": "^2.13.0",
+    "lucide-react": "^1.83.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0"
+  }
+}

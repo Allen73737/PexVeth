@@ -1,0 +1,203 @@
+/* shared-ui component styles. Tokens only. */
+
+.pv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--pv-space-2);
+  height: 30px;
+  padding: 0 var(--pv-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--pv-radius-md);
+  font-size: var(--pv-text-base);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--pv-dur-fast) var(--pv-ease),
+    border-color var(--pv-dur-fast) var(--pv-ease),
+    color var(--pv-dur-fast) var(--pv-ease);
+}
+.pv-btn[data-size="sm"] {
+  height: 24px;
+  padding: 0 var(--pv-space-2);
+  font-size: var(--pv-text-sm);
+}
+.pv-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.pv-btn[data-variant="primary"] {
+  background: var(--pv-accent);
+  color: var(--pv-on-accent);
+}
+.pv-btn[data-variant="primary"]:hover:not(:disabled) {
+  background: var(--pv-accent-hover);
+}
+.pv-btn[data-variant="primary"]:active:not(:disabled) {
+  background: var(--pv-accent-press);
+}
+
+.pv-btn[data-variant="secondary"] {
+  background: var(--pv-surface-2);
+  border-color: var(--pv-border-strong);
+  color: var(--pv-text);
+}
+.pv-btn[data-variant="secondary"]:hover:not(:disabled) {
+  background: var(--pv-surface-3);
+}
+
+.pv-btn[data-variant="ghost"] {
+  background: transparent;
+  color: var(--pv-text-2);
+}
+.pv-btn[data-variant="ghost"]:hover:not(:disabled) {
+  background: var(--pv-hover);
+  color: var(--pv-text);
+}
+
+.pv-btn[data-variant="danger"] {
+  background: var(--pv-danger-subtle);
+  border-color: color-mix(in srgb, var(--pv-danger) 40%, transparent);
+  color: var(--pv-danger);
+}
+.pv-btn[data-variant="danger"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--pv-danger) 20%, transparent);
+}
+
+.pv-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pv-radius-md);
+  background: transparent;
+  color: var(--pv-text-2);
+  cursor: pointer;
+  transition:
+    background-color var(--pv-dur-fast) var(--pv-ease),
+    color var(--pv-dur-fast) var(--pv-ease);
+}
+.pv-icon-btn:hover:not(:disabled) {
+  background: var(--pv-hover);
+  color: var(--pv-text);
+}
+.pv-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pv-kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--pv-font-ui);
+  font-size: var(--pv-text-xs);
+  color: var(--pv-text-3);
+}
+.pv-kbd > kbd {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--pv-border-strong);
+  border-radius: var(--pv-radius-sm);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1;
+}
+
+.pv-status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--pv-text-3);
+}
+.pv-status-dot[data-tone="ok"] {
+  background: var(--pv-accent);
+}
+.pv-status-dot[data-tone="warning"] {
+  background: var(--pv-warning);
+}
+.pv-status-dot[data-tone="error"] {
+  background: var(--pv-danger);
+}
+
+.pv-spinner {
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--pv-border-strong);
+  border-top-color: var(--pv-accent);
+  border-radius: 50%;
+  animation: pv-spin 700ms linear infinite;
+}
+@keyframes pv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.pv-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--pv-space-3);
+  max-width: 520px;
+  padding: var(--pv-space-8);
+}
+.pv-empty__icon {
+  color: var(--pv-text-3);
+}
+.pv-empty__title {
+  font-size: var(--pv-text-xl);
+}
+.pv-empty__body {
+  color: var(--pv-text-2);
+}
+
+.pv-dialog-scrim {
+  position: fixed;
+  inset: 0;
+  background: var(--pv-scrim);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 14vh;
+  z-index: 100;
+  animation: pv-fade var(--pv-dur) var(--pv-ease);
+}
+.pv-dialog {
+  width: min(600px, calc(100vw - 48px));
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--pv-surface-3);
+  border-radius: var(--pv-radius-lg);
+  box-shadow: var(--pv-shadow-overlay);
+  overflow: hidden;
+  animation: pv-rise var(--pv-dur) var(--pv-ease);
+}
+@keyframes pv-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.99);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pv-dialog,
+  .pv-dialog-scrim,
+  .pv-spinner {
+    animation: none;
+  }
+}

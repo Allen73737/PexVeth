@@ -1,0 +1,25 @@
+/*
+ * Font loading. See docs/DECISIONS.md D-006.
+ * - Onest (OFL-1.1) is bundled via @fontsource-variable/onest (imported in index.ts).
+ * - Aeonik (commercial) is NOT bundled. It is used only if installed locally, and is
+ *   bundled only once a licence is committed.
+ * - Anka/Coder (OFL-1.1) is used if installed locally; vendoring is tracked in KNOWN_ISSUES.
+ */
+@font-face {
+  font-family: "Aeonik";
+  src: local("Aeonik"), local("Aeonik Regular");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Aeonik";
+  src: local("Aeonik Medium");
+  font-weight: 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Anka/Coder";
+  src: local("Anka/Coder"), local("AnkaCoder");
+  font-weight: 400;
+  font-display: swap;
+}

@@ -1,0 +1,465 @@
+/* Desktop shell styles. Tokens only (see frontend/design-system/src/tokens.css). */
+
+.shell {
+  display: grid;
+  grid-template-rows: var(--pv-titlebar-h) 1fr var(--pv-statusbar-h);
+  height: 100vh;
+  background: var(--pv-bg);
+}
+.shell__body {
+  display: grid;
+  grid-template-columns: var(--pv-rail-w) 1fr;
+  min-height: 0;
+}
+.shell__main {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--pv-bg);
+}
+.shell__loading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+
+/* ── Title bar ─────────────────────────────────────────────── */
+.titlebar {
+  display: grid;
+  grid-template-columns: 1fr minmax(240px, 440px) 1fr;
+  align-items: center;
+  gap: var(--pv-space-3);
+  padding-left: var(--pv-space-4);
+  background: var(--pv-surface-1);
+  border-bottom: 1px solid var(--pv-border);
+}
+.titlebar__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+  min-width: 0;
+}
+.titlebar__name {
+  font-family: var(--pv-font-display);
+  font-weight: 500;
+  font-size: var(--pv-text-base);
+  letter-spacing: -0.005em;
+}
+.titlebar__sep {
+  color: var(--pv-text-3);
+}
+.titlebar__workspace {
+  color: var(--pv-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.titlebar__search {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+  height: 24px;
+  padding: 0 var(--pv-space-2);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+  background: var(--pv-bg);
+  color: var(--pv-text-3);
+  font-size: var(--pv-text-sm);
+  cursor: pointer;
+  transition: border-color var(--pv-dur-fast) var(--pv-ease);
+}
+.titlebar__search:hover {
+  border-color: var(--pv-border-strong);
+  color: var(--pv-text-2);
+}
+.titlebar__search > span:not(.pv-kbd) {
+  flex: 1;
+  text-align: left;
+}
+.titlebar__controls {
+  display: flex;
+  justify-self: end;
+  height: 100%;
+}
+.wincontrol {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--pv-text-2);
+  cursor: default;
+}
+.wincontrol:hover {
+  background: var(--pv-hover);
+  color: var(--pv-text);
+}
+.wincontrol--close:hover {
+  background: #c42b1c; /* Windows-native close red, so users recognise it instantly */
+  color: #fff;
+}
+
+/* ── Nav rail ──────────────────────────────────────────────── */
+.rail {
+  display: flex;
+  flex-direction: column;
+  padding: var(--pv-space-2) 0;
+  background: var(--pv-surface-1);
+  border-right: 1px solid var(--pv-border);
+}
+.rail__group {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rail__group--end {
+  margin-top: auto;
+}
+.rail__divider {
+  height: 1px;
+  margin: var(--pv-space-2) var(--pv-space-3);
+  background: var(--pv-border);
+}
+.rail__item {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--pv-text-3);
+  cursor: pointer;
+  transition: color var(--pv-dur-fast) var(--pv-ease);
+}
+.rail__item:hover {
+  color: var(--pv-text);
+}
+.rail__item[aria-current="page"] {
+  color: var(--pv-text);
+}
+.rail__item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--pv-accent);
+}
+.rail__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* ── Status bar ────────────────────────────────────────────── */
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-4);
+  padding: 0 var(--pv-space-3);
+  background: var(--pv-surface-1);
+  border-top: 1px solid var(--pv-border);
+  color: var(--pv-text-3);
+  font-size: var(--pv-text-xs);
+}
+.statusbar__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.statusbar__spacer {
+  flex: 1;
+}
+.statusbar__button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 18px;
+  border: 0;
+  border-radius: var(--pv-radius-sm);
+  background: transparent;
+  color: var(--pv-text-3);
+  cursor: pointer;
+}
+.statusbar__button:hover {
+  background: var(--pv-hover);
+  color: var(--pv-text);
+}
+
+/* ── Command palette ───────────────────────────────────────── */
+.palette__input {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+  padding: 0 var(--pv-space-4);
+  height: 46px;
+  border-bottom: 1px solid var(--pv-border);
+  color: var(--pv-text-3);
+}
+.palette__input input {
+  flex: 1;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: var(--pv-text-md);
+  color: var(--pv-text);
+}
+.palette__input input::placeholder {
+  color: var(--pv-text-3);
+}
+.palette__list {
+  list-style: none;
+  margin: 0;
+  padding: var(--pv-space-1);
+  overflow-y: auto;
+}
+.palette__item {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-3);
+  height: 34px;
+  padding: 0 var(--pv-space-3);
+  border-radius: var(--pv-radius-md);
+  cursor: pointer;
+}
+.palette__item[aria-selected="true"] {
+  background: var(--pv-active);
+}
+.palette__item[aria-selected="true"] .palette__icon {
+  color: var(--pv-accent-fg);
+}
+.palette__icon {
+  display: grid;
+  color: var(--pv-text-3);
+}
+.palette__title {
+  white-space: nowrap;
+}
+.palette__hint {
+  flex: 1;
+  min-width: 0;
+  color: var(--pv-text-3);
+  font-size: var(--pv-text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.palette__empty {
+  padding: var(--pv-space-4);
+  color: var(--pv-text-3);
+}
+
+/* ── Workspace intro (unbuilt workspaces) ──────────────────── */
+.ws-intro {
+  max-width: 720px;
+  padding: var(--pv-space-8) var(--pv-space-8);
+}
+.ws-intro__head {
+  display: flex;
+  gap: var(--pv-space-4);
+  align-items: flex-start;
+}
+.ws-intro__icon {
+  margin-top: 4px;
+  color: var(--pv-text-3);
+}
+.ws-intro__title {
+  font-size: var(--pv-text-2xl);
+}
+.ws-intro__summary {
+  margin-top: var(--pv-space-1);
+  color: var(--pv-text-2);
+  font-size: var(--pv-text-md);
+}
+.ws-intro__status {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-3);
+  margin: var(--pv-space-6) 0;
+  padding: var(--pv-space-3) var(--pv-space-4);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+  color: var(--pv-text-2);
+}
+.ws-intro__badge {
+  padding: 1px 6px;
+  border-radius: var(--pv-radius-sm);
+  background: var(--pv-surface-3);
+  color: var(--pv-text);
+  font-size: var(--pv-text-xs);
+  font-weight: 500;
+}
+.ws-intro__scope-title {
+  font-family: var(--pv-font-ui);
+  font-size: var(--pv-text-xs);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--pv-text-3);
+}
+.ws-intro__scope {
+  margin: var(--pv-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ws-intro__scope li {
+  position: relative;
+  padding: var(--pv-space-2) 0 var(--pv-space-2) var(--pv-space-5);
+  border-bottom: 1px solid var(--pv-border);
+  color: var(--pv-text-2);
+}
+.ws-intro__scope li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 6px;
+  height: 1px;
+  background: var(--pv-text-3);
+}
+
+/* ── Settings ──────────────────────────────────────────────── */
+.settings {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  height: 100%;
+}
+.settings__nav {
+  padding: var(--pv-space-5) var(--pv-space-2);
+  border-right: 1px solid var(--pv-border);
+  background: var(--pv-surface-1);
+  overflow-y: auto;
+}
+.settings__nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.settings__heading {
+  padding: 0 var(--pv-space-3) var(--pv-space-3);
+  font-size: var(--pv-text-lg);
+}
+.settings__subheading {
+  margin-top: var(--pv-space-5);
+  padding: 0 var(--pv-space-3) var(--pv-space-2);
+  font-family: var(--pv-font-ui);
+  font-size: var(--pv-text-xs);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--pv-text-3);
+}
+.settings__link {
+  display: block;
+  width: 100%;
+  height: 28px;
+  padding: 0 var(--pv-space-3);
+  border: 0;
+  border-radius: var(--pv-radius-md);
+  background: transparent;
+  color: var(--pv-text-2);
+  text-align: left;
+  cursor: pointer;
+}
+.settings__link:hover {
+  background: var(--pv-hover);
+  color: var(--pv-text);
+}
+.settings__link[aria-current="page"] {
+  background: var(--pv-accent-subtle);
+  color: var(--pv-text);
+}
+.settings__planned {
+  display: flex;
+  justify-content: space-between;
+  height: 26px;
+  align-items: center;
+  padding: 0 var(--pv-space-3);
+  color: var(--pv-text-3);
+  font-size: var(--pv-text-sm);
+}
+.settings__planned span {
+  font-size: var(--pv-text-xs);
+}
+.settings__content {
+  padding: var(--pv-space-6) var(--pv-space-8);
+  overflow-y: auto;
+  max-width: 760px;
+}
+.settings__title {
+  font-size: var(--pv-text-xl);
+  margin-bottom: var(--pv-space-5);
+}
+
+.field {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.field__label {
+  margin-bottom: var(--pv-space-2);
+  color: var(--pv-text-2);
+  font-size: var(--pv-text-sm);
+}
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+  background: var(--pv-surface-1);
+}
+.segmented__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 var(--pv-space-3);
+  border: 0;
+  border-radius: var(--pv-radius-sm);
+  background: transparent;
+  color: var(--pv-text-2);
+  cursor: pointer;
+}
+.segmented__option:hover {
+  color: var(--pv-text);
+}
+.segmented__option[aria-checked="true"] {
+  background: var(--pv-surface-3);
+  color: var(--pv-text);
+  box-shadow: inset 0 0 0 1px var(--pv-border-strong);
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 160px 1fr;
+  margin: 0;
+}
+.kv dt,
+.kv dd {
+  margin: 0;
+  padding: var(--pv-space-2) 0;
+  border-bottom: 1px solid var(--pv-border);
+}
+.kv dt {
+  color: var(--pv-text-3);
+}
+.kv code {
+  font-size: var(--pv-text-sm);
+}
+.kv__inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+}

@@ -1,0 +1,35 @@
+{
+  "name": "pexveth",
+  "private": true,
+  "description": "PexVeth: an intelligent engineering ecosystem. Intelligence, engineered to work.",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "type": "module",
+  "scripts": {
+    "dev:backend": "pnpm --filter @pexveth/backend dev",
+    "dev:web": "pnpm --filter @pexveth/desktop dev",
+    "dev:desktop": "pnpm --filter @pexveth/desktop tauri dev",
+    "build": "pnpm -r --workspace-concurrency=1 build",
+    "build:desktop": "pnpm --filter @pexveth/desktop tauri build",
+    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
+    "lint": "eslint .",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "test:rust": "cargo test --manifest-path frontend/desktop/src-tauri/Cargo.toml",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.20.7",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "jsdom": "^31.0.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

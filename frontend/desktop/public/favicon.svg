@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- PexVeth mark: a geometric P whose bowl releases into a chevron (the "V"). Source for `tauri icon`. -->
+  <rect width="1024" height="1024" rx="224" fill="#0B0B0B"/>
+  <g fill="none" stroke="#C5F36B" stroke-width="84" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M320 800V224h224a176 176 0 0 1 0 352H320"/>
+    <path d="M544 704l96 112 96-112"/>
+  </g>
+</svg>
