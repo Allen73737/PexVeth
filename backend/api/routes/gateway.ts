@@ -1,0 +1,329 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { API_PATHS, REQUEST_ID_HEADER } from "@pexveth/api-contracts";
+import { ProviderError } from "@pexveth/provider-contracts";
+import type { TokenUsage } from "@pexveth/shared-schemas";
+import { AppError } from "../../core/errors";
+import type { ProviderRegistry } from "../../providers/registry";
+import { formatModelRef, type ChatRouter } from "../../providers/router";
+import type { ApiKeyPrincipal, ApiKeyService } from "../../services/api-key-management/service";
+
+/**
+ * OpenAI-compatible subset, authenticated with PexVeth API keys.
+ *
+ * Honoured: model, messages (string or text parts), stream, stream_options.include_usage,
+ * temperature, max_tokens / max_completion_tokens. Rejected: tools, functions, n > 1, and
+ * image parts (so callers are never silently given a degraded answer). Other fields are ignored.
+ * See docs/API_DOCUMENTATION.md §Gateway.
+ */
+const TextPart = z.object({ type: z.literal("text"), text: z.string() });
+const WireToolCall = z.object({
+  id: z.string().min(1).max(200),
+  type: z.literal("function").optional(),
+  function: z.object({ name: z.string().min(1).max(64), arguments: z.string().max(200_000) }),
+});
+const WireTool = z.object({
+  type: z.literal("function"),
+  function: z.object({
+    name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, "tool names use letters, digits, _ and - (max 64)"),
+    description: z.string().max(4_000).optional(),
+    parameters: z.record(z.string(), z.unknown()).optional(),
+  }),
+});
+const GatewayRequestSchema = z
+  .object({
+    model: z.string().min(1).max(300),
+    messages: z
+      .array(
+        z.object({
+          role: z.enum(["system", "developer", "user", "assistant", "tool"]),
+          // Assistant turns that only call tools may have null content.
+          content: z.union([z.string(), z.array(TextPart).min(1), z.null()]).optional(),
+          tool_calls: z.array(WireToolCall).max(64).optional(),
+          tool_call_id: z.string().min(1).max(200).optional(),
+        }),
+      )
+      .min(1)
+      .max(500),
+    stream: z.boolean().optional(),
+    stream_options: z.object({ include_usage: z.boolean().optional() }).optional(),
+    temperature: z.number().min(0).max(2).optional(),
+    max_tokens: z.number().int().min(1).max(64_000).optional(),
+    max_completion_tokens: z.number().int().min(1).max(64_000).optional(),
+    n: z.number().int().optional(),
+    tools: z.array(WireTool).max(128).optional(),
+    tool_choice: z
+      .union([z.enum(["auto", "none", "required"]), z.object({ type: z.literal("function"), function: z.object({ name: z.string() }) })])
+      .optional(),
+    functions: z.unknown().optional(),
+  })
+  .passthrough();
+
+type OpenAIErrorType = "invalid_request_error" | "authentication_error" | "permission_error" | "not_found_error" | "rate_limit_error" | "api_error";
+
+function openAIError(reply: FastifyReply, status: number, type: OpenAIErrorType, message: string, code: string | null = null) {
+  return reply.status(status).send({ error: { message, type, param: null, code } });
+}
+
+const AUTO = new Set(["auto", "pexveth/auto", "pexveth-auto"]);
+
+export function registerGatewayRoutes(
+  app: FastifyInstance,
+  deps: { keys: ApiKeyService; registry: ProviderRegistry; router: ChatRouter },
+): void {
+  async function principal(request: FastifyRequest): Promise<ApiKeyPrincipal> {
+    const header = request.headers.authorization;
+    const match = typeof header === "string" ? /^Bearer\s+(\S+)$/i.exec(header) : null;
+    if (!match?.[1]) throw new AppError("unauthenticated", "Missing API key. Send Authorization: Bearer pv_live_…");
+    return deps.keys.authenticate(match[1]);
+  }
+
+  function sendAppError(reply: FastifyReply, err: AppError) {
+    const type: OpenAIErrorType =
+      err.code === "unauthenticated"
+        ? "authentication_error"
+        : err.code === "forbidden"
+          ? "permission_error"
+          : err.code === "not_found"
+            ? "not_found_error"
+            : err.code === "rate_limited"
+              ? "rate_limit_error"
+              : err.status >= 500
+                ? "api_error"
+                : "invalid_request_error";
+    if (err.code === "rate_limited" && typeof err.details?.retryAfterSeconds === "number") {
+      reply.header("retry-after", String(err.details.retryAfterSeconds));
+    }
+    return openAIError(reply, err.status, type, err.message, err.code);
+  }
+
+  app.get(API_PATHS.gatewayModels, async (request, reply) => {
+    let who: ApiKeyPrincipal;
+    try {
+      who = await principal(request);
+    } catch (err) {
+      if (err instanceof AppError) return sendAppError(reply, err);
+      throw err;
+    }
+    const catalog = await deps.registry.catalog();
+    const data = catalog
+      .flatMap(({ models }) => models)
+      .filter((m) => (who.allowPaid || m.freeTier) && (!who.allowedModels || who.allowedModels.includes(formatModelRef(m))))
+      .map((m) => ({ id: formatModelRef(m), object: "model", created: 0, owned_by: m.provider }));
+    return { object: "list", data: [{ id: "pexveth/auto", object: "model", created: 0, owned_by: "pexveth" }, ...data] };
+  });
+
+  app.post(API_PATHS.gatewayChatCompletions, async (request, reply) => {
+    const started = performance.now();
+    let who: ApiKeyPrincipal;
+    try {
+      who = await principal(request);
+    } catch (err) {
+      if (err instanceof AppError) return sendAppError(reply, err);
+      throw err;
+    }
+
+    const parsed = GatewayRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return openAIError(reply, 400, "invalid_request_error", `Invalid request: ${issue?.path.join(".") || "body"} ${issue?.message ?? ""}`.trim());
+    }
+    const body = parsed.data;
+    if (body.functions !== undefined) {
+      return openAIError(reply, 400, "invalid_request_error", "The legacy `functions` field is not supported; use `tools`.", "unsupported_parameter");
+    }
+    for (const [i, m] of body.messages.entries()) {
+      if (m.role === "tool" && !m.tool_call_id) {
+        return openAIError(reply, 400, "invalid_request_error", `Invalid request: messages.${i}.tool_call_id is required for tool messages`);
+      }
+      if (m.role !== "assistant" && (m.content === undefined || m.content === null)) {
+        return openAIError(reply, 400, "invalid_request_error", `Invalid request: messages.${i}.content is required`);
+      }
+    }
+    if (body.n !== undefined && body.n !== 1) {
+      return openAIError(reply, 400, "invalid_request_error", "Only n=1 is supported.", "unsupported_parameter");
+    }
+
+    const auto = AUTO.has(body.model);
+    if (!auto && who.allowedModels && !who.allowedModels.includes(body.model)) {
+      return openAIError(reply, 403, "permission_error", "This API key is not allowed to use that model.", "model_not_allowed");
+    }
+    const text = (c: (typeof body.messages)[number]["content"]) =>
+      typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => p.text).join("") : "";
+    const messages = body.messages.map((m) => ({
+      role: m.role === "developer" ? ("system" as const) : m.role,
+      content: text(m.content),
+      ...(m.tool_call_id ? { toolCallId: m.tool_call_id } : {}),
+      ...(m.tool_calls?.length ? { toolCalls: m.tool_calls.map((c) => ({ id: c.id, name: c.function.name, arguments: c.function.arguments })) } : {}),
+    }));
+    const tools = body.tools?.map((t) => ({
+      name: t.function.name,
+      ...(t.function.description ? { description: t.function.description } : {}),
+      ...(t.function.parameters ? { parameters: t.function.parameters } : {}),
+    }));
+    const toolChoice = body.tool_choice === undefined ? undefined : typeof body.tool_choice === "string" ? body.tool_choice : { name: body.tool_choice.function.name };
+    const route = {
+      model: auto ? "auto" : body.model,
+      messages,
+      allowPaid: who.allowPaid,
+      // Explicit model ids are honoured exactly; only "auto" may move between models.
+      allowFallback: auto,
+      requestId: request.id,
+      ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
+      ...((body.max_completion_tokens ?? body.max_tokens) !== undefined
+        ? { maxOutputTokens: body.max_completion_tokens ?? body.max_tokens }
+        : {}),
+      ...(tools?.length ? { tools } : {}),
+      ...(toolChoice ? { toolChoice } : {}),
+    };
+
+    const record = (fields: { statusCode: number; errorCode?: string | null; resolvedModel?: string | null; usage?: TokenUsage | null }) =>
+      deps.keys
+        .recordRequest({
+          id: request.id,
+          ownerId: who.ownerId,
+          apiKeyId: who.keyId,
+          endpoint: API_PATHS.gatewayChatCompletions,
+          requestedModel: body.model,
+          resolvedModel: fields.resolvedModel ?? null,
+          provider: fields.resolvedModel?.split(":")[0] ?? null,
+          statusCode: fields.statusCode,
+          errorCode: fields.errorCode ?? null,
+          streamed: body.stream === true,
+          inputTokens: fields.usage?.inputTokens ?? null,
+          outputTokens: fields.usage?.outputTokens ?? null,
+          usageSource: fields.usage?.source ?? null,
+          latencyMs: Math.round(performance.now() - started),
+        })
+        .catch((err: unknown) => request.log.error({ err }, "failed to record gateway request"));
+
+    try {
+      // Restrict "auto" to the key's allow-list by checking candidates up front.
+      const candidates = await deps.router.candidates(route);
+      if (auto && who.allowedModels && !candidates.some((c) => who.allowedModels?.includes(formatModelRef(c)))) {
+        await record({ statusCode: 403, errorCode: "model_not_allowed" });
+        return openAIError(reply, 403, "permission_error", "No model allowed for this API key is available.", "model_not_allowed");
+      }
+    } catch (err) {
+      if (err instanceof ProviderError) {
+        await record({ statusCode: 404, errorCode: err.kind });
+        return openAIError(reply, 404, "not_found_error", err.message, "model_not_found");
+      }
+      throw err;
+    }
+
+    const id = `chatcmpl-${request.id}`;
+    const created = Math.floor(Date.now() / 1000);
+    const abort = new AbortController();
+    request.raw.on("close", () => {
+      if (!reply.raw.writableEnded) abort.abort();
+    });
+
+    if (!body.stream) {
+      let text = "";
+      let resolved: string | null = null;
+      let usage: TokenUsage | null = null;
+      let finish = "stop";
+      const calls = new Map<number, { id: string; name: string; arguments: string }>();
+      try {
+        for await (const e of deps.router.stream({ ...route, signal: abort.signal })) {
+          if (e.type === "route") resolved = e.model;
+          else if (e.type === "delta") text += e.text;
+          else if (e.type === "tool_call") {
+            const c = calls.get(e.index) ?? { id: "", name: "", arguments: "" };
+            if (e.id) c.id = e.id;
+            if (e.name) c.name += e.name;
+            if (e.argumentsDelta) c.arguments += e.argumentsDelta;
+            calls.set(e.index, c);
+          } else if (e.type === "done") {
+            usage = e.usage;
+            finish = e.finishReason === "unknown" ? "stop" : e.finishReason;
+          }
+        }
+      } catch (err) {
+        const pe = err instanceof ProviderError ? err : null;
+        const status = pe?.kind === "rate_limited" ? 429 : pe?.kind === "context_length" || pe?.kind === "invalid_request" ? 400 : 502;
+        await record({ statusCode: status, errorCode: pe?.kind ?? "internal_error", resolvedModel: resolved });
+        if (!pe) request.log.error({ err }, "gateway request failed");
+        return openAIError(reply, status, status === 429 ? "rate_limit_error" : status === 400 ? "invalid_request_error" : "api_error", pe?.message ?? "Upstream failure", pe?.kind ?? null);
+      }
+      await record({ statusCode: 200, resolvedModel: resolved, usage });
+      reply.header("x-pexveth-model", resolved ?? "");
+      return {
+        id,
+        object: "chat.completion",
+        created,
+        model: resolved ?? body.model,
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: "assistant",
+              content: calls.size && !text ? null : text,
+              ...(calls.size
+                ? {
+                    tool_calls: [...calls.entries()]
+                      .sort(([a], [b]) => a - b)
+                      .map(([, c]) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
+                  }
+                : {}),
+            },
+            finish_reason: finish,
+          },
+        ],
+        ...(usage?.inputTokens != null && usage.outputTokens != null
+          ? { usage: { prompt_tokens: usage.inputTokens, completion_tokens: usage.outputTokens, total_tokens: usage.inputTokens + usage.outputTokens } }
+          : {}),
+      };
+    }
+
+    // Streaming, in OpenAI's chunk format.
+    reply.hijack();
+    const raw = reply.raw;
+    raw.writeHead(200, {
+      ...(reply.getHeaders() as Record<string, string>),
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-cache, no-transform",
+      connection: "keep-alive",
+      [REQUEST_ID_HEADER]: request.id,
+    });
+    const write = (obj: unknown) => !raw.writableEnded && raw.write(`data: ${JSON.stringify(obj)}\n\n`);
+    let resolved: string | null = null;
+    let usage: TokenUsage | null = null;
+    let first = true;
+    try {
+      for await (const e of deps.router.stream({ ...route, signal: abort.signal })) {
+        const model = resolved ?? body.model;
+        if (e.type === "route") resolved = e.model;
+        else if (e.type === "delta") {
+          write({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: first ? { role: "assistant", content: e.text } : { content: e.text }, finish_reason: null }] });
+          first = false;
+        } else if (e.type === "tool_call") {
+          const call = {
+            index: e.index,
+            ...(e.id ? { id: e.id, type: "function" } : {}),
+            function: { ...(e.name ? { name: e.name } : {}), ...(e.argumentsDelta ? { arguments: e.argumentsDelta } : {}) },
+          };
+          write({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: first ? { role: "assistant", content: null, tool_calls: [call] } : { tool_calls: [call] }, finish_reason: null }] });
+          first = false;
+        } else if (e.type === "done") {
+          usage = e.usage;
+          write({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: {}, finish_reason: e.finishReason === "unknown" ? "stop" : e.finishReason }] });
+          if (body.stream_options?.include_usage && usage.inputTokens != null && usage.outputTokens != null) {
+            write({ id, object: "chat.completion.chunk", created, model, choices: [], usage: { prompt_tokens: usage.inputTokens, completion_tokens: usage.outputTokens, total_tokens: usage.inputTokens + usage.outputTokens } });
+          }
+        }
+      }
+      raw.write("data: [DONE]\n\n");
+      await record({ statusCode: 200, resolvedModel: resolved, usage });
+    } catch (err) {
+      const pe = err instanceof ProviderError ? err : null;
+      if (!abort.signal.aborted) {
+        write({ error: { message: pe?.message ?? "Upstream failure", type: "api_error", code: pe?.kind ?? null } });
+      }
+      await record({ statusCode: abort.signal.aborted ? 499 : 502, errorCode: abort.signal.aborted ? "cancelled" : (pe?.kind ?? "internal_error"), resolvedModel: resolved });
+    } finally {
+      if (!raw.writableEnded) raw.end();
+    }
+  });
+}

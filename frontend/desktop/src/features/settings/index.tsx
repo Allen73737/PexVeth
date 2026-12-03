@@ -1,51 +1,34 @@
-import { useState } from "react";
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Activity, CloudDownload, Cpu, Keyboard, Monitor, Moon, Palette, Sun, UserRound } from "lucide-react";
 import type { ThemePreference } from "@pexveth/shared-types";
 import { Spinner, StatusDot } from "@pexveth/shared-ui";
 import { BACKEND_URL } from "../../services/backend";
 import { isNative } from "../../services/native";
 import { useAppInfo, useBackendHealth } from "../../hooks/useStatus";
-import { useLayout } from "../../stores/layout";
+import { useLayout, type SettingsSectionId } from "../../stores/layout";
+import { AccountSettings } from "../account/AccountSettings";
+import { ProvidersSettings } from "./ProvidersSettings";
+import { ShortcutsSettings } from "./ShortcutsSettings";
+import { UpdatesSettings } from "./UpdatesSettings";
 
-type SectionId = "appearance" | "diagnostics";
-
-/** Sections that work today, followed by the planned ones (shown disabled with their milestone). */
-const AVAILABLE: { id: SectionId; label: string }[] = [
-  { id: "appearance", label: "Appearance" },
-  { id: "diagnostics", label: "Diagnostics" },
-];
-
-const PLANNED: { label: string; milestone: number }[] = [
-  { label: "Account", milestone: 1 },
-  { label: "Keyboard shortcuts", milestone: 1 },
-  { label: "Notifications", milestone: 1 },
-  { label: "Updates", milestone: 1 },
-  { label: "Providers", milestone: 2 },
-  { label: "Models", milestone: 2 },
-  { label: "Routing & fallbacks", milestone: 2 },
-  { label: "Chat", milestone: 3 },
-  { label: "API keys", milestone: 4 },
-  { label: "Studio", milestone: 5 },
-  { label: "Terminal", milestone: 5 },
-  { label: "Git", milestone: 5 },
-  { label: "Agents", milestone: 6 },
-  { label: "MCP", milestone: 6 },
-  { label: "Extensions", milestone: 6 },
-  { label: "Integrations", milestone: 7 },
-  { label: "Memory", milestone: 7 },
-  { label: "Storage", milestone: 7 },
-  { label: "Privacy & security", milestone: 8 },
-  { label: "Performance", milestone: 8 },
+/** Settings pages that exist. Chat and API keys are managed in their own workspaces. */
+const SECTIONS: { id: SettingsSectionId; label: string; icon: typeof Sun }[] = [
+  { id: "account", label: "Account", icon: UserRound },
+  { id: "appearance", label: "Appearance", icon: Palette },
+  { id: "providers", label: "Providers", icon: Cpu },
+  { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
+  { id: "updates", label: "Updates", icon: CloudDownload },
+  { id: "diagnostics", label: "Diagnostics", icon: Activity },
 ];
 
 export default function SettingsWorkspace() {
-  const [section, setSection] = useState<SectionId>("appearance");
+  const section = useLayout((s) => s.settingsSection);
+  const setSection = useLayout((s) => s.setSettingsSection);
   return (
     <div className="settings">
       <nav className="settings__nav" aria-label="Settings sections">
         <h1 className="settings__heading">Settings</h1>
         <ul>
-          {AVAILABLE.map((s) => (
+          {SECTIONS.map((s) => (
             <li key={s.id}>
               <button
                 type="button"
@@ -53,23 +36,20 @@ export default function SettingsWorkspace() {
                 aria-current={section === s.id ? "page" : undefined}
                 onClick={() => setSection(s.id)}
               >
+                <s.icon size={17} strokeWidth={1.6} aria-hidden />
                 {s.label}
               </button>
             </li>
           ))}
         </ul>
-        <h2 className="settings__subheading">Planned</h2>
-        <ul>
-          {PLANNED.map((s) => (
-            <li key={s.label} className="settings__planned" aria-disabled="true">
-              {s.label}
-              <span>M{s.milestone}</span>
-            </li>
-          ))}
-        </ul>
+        <p className="settings__note">PexVeth {__APP_VERSION__}</p>
       </nav>
       <div className="settings__content">
+        {section === "account" && <AccountSettings />}
         {section === "appearance" && <AppearanceSettings />}
+        {section === "providers" && <ProvidersSettings />}
+        {section === "shortcuts" && <ShortcutsSettings />}
+        {section === "updates" && <UpdatesSettings />}
         {section === "diagnostics" && <DiagnosticsSettings />}
       </div>
     </div>

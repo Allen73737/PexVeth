@@ -8,6 +8,41 @@
       "when": 1795875550559,
       "tag": "0000_init_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796038168484,
+      "tag": "0001_auth_refresh_rotation",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796042834966,
+      "tag": "0002_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796045684531,
+      "tag": "0003_api_hub",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796147446291,
+      "tag": "0004_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796318774278,
+      "tag": "0005_skills",
+      "breakpoints": true
     }
   ]
 }

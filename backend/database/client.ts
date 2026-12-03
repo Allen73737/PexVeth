@@ -20,14 +20,15 @@ export interface DatabaseHandle {
 
 export const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../migrations");
 
-type DbConfig = Pick<Config, "DATABASE_DRIVER" | "PGLITE_DATA_DIR" | "DATABASE_URL">;
+type DbConfig = Pick<Config, "DATABASE_DRIVER" | "PGLITE_DATA_DIR" | "DATABASE_URL"> & Partial<Pick<Config, "MIGRATIONS_DIR">>;
 
 export async function createDatabase(config: DbConfig): Promise<DatabaseHandle> {
-  if (config.DATABASE_DRIVER === "postgres") return createPostgres(config.DATABASE_URL!);
-  return createPglite(config.PGLITE_DATA_DIR);
+  const migrationsFolder = config.MIGRATIONS_DIR ?? MIGRATIONS_DIR;
+  if (config.DATABASE_DRIVER === "postgres") return createPostgres(config.DATABASE_URL!, migrationsFolder);
+  return createPglite(config.PGLITE_DATA_DIR, migrationsFolder);
 }
 
-async function createPglite(dataDir: string): Promise<DatabaseHandle> {
+async function createPglite(dataDir: string, migrationsFolder: string): Promise<DatabaseHandle> {
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");
   const { migrate } = await import("drizzle-orm/pglite/migrator");
@@ -41,12 +42,12 @@ async function createPglite(dataDir: string): Promise<DatabaseHandle> {
     db: db as unknown as Database,
     driver: "pglite",
     ping: () => timedPing(db as unknown as Database),
-    migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_DIR }),
+    migrate: () => migrate(db, { migrationsFolder }),
     close: () => client.close(),
   };
 }
 
-async function createPostgres(url: string): Promise<DatabaseHandle> {
+async function createPostgres(url: string, migrationsFolder: string): Promise<DatabaseHandle> {
   const { default: pg } = await import("pg");
   const { drizzle } = await import("drizzle-orm/node-postgres");
   const { migrate } = await import("drizzle-orm/node-postgres/migrator");
@@ -58,7 +59,7 @@ async function createPostgres(url: string): Promise<DatabaseHandle> {
     db: db as unknown as Database,
     driver: "postgres",
     ping: () => timedPing(db as unknown as Database),
-    migrate: () => migrate(db, { migrationsFolder: MIGRATIONS_DIR }),
+    migrate: () => migrate(db, { migrationsFolder }),
     close: () => pool.end(),
   };
 }

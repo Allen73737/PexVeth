@@ -45,12 +45,21 @@ export const sessions = pgTable(
     deviceId: text("device_id").references(() => devices.id, { onDelete: "set null" }),
     /** SHA-256 of the refresh token. The token itself is never stored. */
     refreshTokenDigest: text("refresh_token_digest").notNull(),
+    /**
+     * Digest of the refresh token this one replaced. Presenting it again means the token was
+     * copied (it is single-use), so the whole session is revoked.
+     */
+    previousRefreshTokenDigest: text("previous_refresh_token_digest"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index("sessions_user_idx").on(t.userId), uniqueIndex("sessions_refresh_digest_uq").on(t.refreshTokenDigest)],
+  (t) => [
+    index("sessions_user_idx").on(t.userId),
+    uniqueIndex("sessions_refresh_digest_uq").on(t.refreshTokenDigest),
+    index("sessions_prev_refresh_digest_idx").on(t.previousRefreshTokenDigest),
+  ],
 );
 
 export const auditEvents = pgTable(

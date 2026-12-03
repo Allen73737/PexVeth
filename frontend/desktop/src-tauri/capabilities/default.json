@@ -1,8 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Main window: custom title bar window controls only. No filesystem, shell, or HTTP plugins are granted to the WebView; native operations go through validated app commands.",
-  "windows": ["main"],
+  "description": "Main window: custom title bar window controls plus the app's own validated commands. No filesystem, shell, or HTTP plugins are granted to the WebView: Studio's file and process commands are scoped to user-picked, user-trusted folders in Rust. App commands are denied unless listed here (build.rs app manifest).",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
@@ -11,6 +13,36 @@
     "core:window:allow-close",
     "core:window:allow-start-dragging",
     "core:event:allow-listen",
-    "core:event:allow-unlisten"
+    "core:event:allow-unlisten",
+    "allow-app-info",
+    "allow-get-setting",
+    "allow-set-setting",
+    "allow-credential-get",
+    "allow-credential-set",
+    "allow-credential-delete",
+    "allow-engine-status",
+    "allow-engine-restart",
+    "allow-provider-keys-status",
+    "allow-provider-key-set",
+    "allow-provider-key-delete",
+    "allow-workspace-pick",
+    "allow-workspace-recent",
+    "allow-workspace-forget",
+    "allow-workspace-trust",
+    "allow-workspace-untrust",
+    "allow-fs-list",
+    "allow-fs-read",
+    "allow-fs-write",
+    "allow-fs-create",
+    "allow-fs-rename",
+    "allow-fs-trash",
+    "allow-fs-index",
+    "allow-fs-search",
+    "allow-process-spawn",
+    "allow-process-kill",
+    "allow-git-status",
+    "allow-git-diff",
+    "allow-git-commit",
+    "allow-open-release-page"
   ]
 }

@@ -32,8 +32,22 @@
   --pv-danger: #f06a6a;
   --pv-danger-subtle: rgb(240 106 106 / 0.12);
 
+  /* Code (Studio editor). Lime, sand, gold and sage; no blue, cyan or violet. */
+  --pv-code-keyword: #c5f36b;
+  --pv-code-string: #e3d3a1;
+  --pv-code-number: #e6c15a;
+  --pv-code-comment: #80867d;
+  --pv-code-function: #e4edd0;
+  --pv-code-type: #a9d39c;
+  --pv-code-property: #c9cec6;
+  --pv-code-meta: #a3ab9d;
+  --pv-code-selection: rgb(197 243 107 / 0.2);
+  --pv-code-active-line: rgb(245 245 240 / 0.035);
+
   --pv-shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.5), 0 0 0 1px var(--pv-border-strong);
-  --pv-scrim: rgb(0 0 0 / 0.55);
+  --pv-shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px rgb(0 0 0 / 0.28);
+  --pv-glow: rgb(197 243 107 / 0.07);
+  --pv-scrim: rgb(0 0 0 / 0.7);
 }
 
 :root[data-theme="light"] {
@@ -64,8 +78,21 @@
   --pv-danger: #b3261e;
   --pv-danger-subtle: rgb(179 38 30 / 0.08);
 
+  --pv-code-keyword: #3f6a0c;
+  --pv-code-string: #6e5310;
+  --pv-code-number: #7a5d00;
+  --pv-code-comment: #686c66;
+  --pv-code-function: #1a1d1a;
+  --pv-code-type: #2c6237;
+  --pv-code-property: #474b45;
+  --pv-code-meta: #5c6158;
+  --pv-code-selection: rgb(197 243 107 / 0.5);
+  --pv-code-active-line: rgb(11 11 11 / 0.035);
+
   --pv-shadow-overlay: 0 12px 32px rgb(11 11 11 / 0.12), 0 0 0 1px var(--pv-border-strong);
-  --pv-scrim: rgb(11 11 11 / 0.25);
+  --pv-shadow-card: 0 1px 2px rgb(11 11 11 / 0.04), 0 8px 24px rgb(11 11 11 / 0.06);
+  --pv-glow: rgb(197 243 107 / 0.22);
+  --pv-scrim: rgb(11 11 11 / 0.4);
 }
 
 :root {
@@ -74,13 +101,15 @@
   --pv-font-ui: "Onest Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --pv-font-code: "Anka/Coder", "Cascadia Mono", "Consolas", ui-monospace, monospace;
 
-  --pv-text-xs: 11px;
-  --pv-text-sm: 12px;
-  --pv-text-base: 13px;
-  --pv-text-md: 14px;
-  --pv-text-lg: 16px;
-  --pv-text-xl: 20px;
-  --pv-text-2xl: 28px;
+  /* Large-screen desktop scale: 15px body, nothing below 13px. */
+  --pv-text-xs: 13px;
+  --pv-text-sm: 14px;
+  --pv-text-base: 15px;
+  --pv-text-md: 16px;
+  --pv-text-lg: 18px;
+  --pv-text-xl: 24px;
+  --pv-text-2xl: 34px;
+  --pv-text-3xl: 48px;
 
   --pv-leading-tight: 1.25;
   --pv-leading: 1.5;
@@ -92,19 +121,28 @@
   --pv-space-5: 20px;
   --pv-space-6: 24px;
   --pv-space-8: 32px;
+  --pv-space-10: 40px;
+  --pv-space-12: 48px;
+  --pv-space-16: 64px;
 
-  --pv-radius-sm: 4px;
-  --pv-radius-md: 6px;
-  --pv-radius-lg: 10px;
+  --pv-radius-sm: 6px;
+  --pv-radius-md: 8px;
+  --pv-radius-lg: 14px;
+  --pv-radius-xl: 20px;
 
   --pv-dur-fast: 110ms;
   --pv-dur: 170ms;
   --pv-ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* Shell metrics */
-  --pv-titlebar-h: 36px;
-  --pv-statusbar-h: 24px;
-  --pv-rail-w: 52px;
+  --pv-titlebar-h: 48px;
+  --pv-statusbar-h: 30px;
+  --pv-rail-w: 96px;
+  /* Pages use the full width; only very large screens are capped. */
+  --pv-page-w: 1760px;
+  --pv-page-pad: clamp(24px, 3vw, 64px);
+  /* Long-form reading (chat messages, prose) stays readable. */
+  --pv-read-w: 1040px;
 }
 
 @media (prefers-reduced-motion: reduce) {

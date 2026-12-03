@@ -40,7 +40,7 @@ function RailItem({ ws }: { ws: WorkspaceDef }) {
         title={`${ws.label}  (Ctrl+${ws.index})`}
         onClick={() => setActive(ws.id)}
       >
-        <Icon size={18} strokeWidth={1.6} />
+        <Icon size={21} strokeWidth={1.6} />
         <span className="rail__label">{ws.label}</span>
       </button>
     </li>

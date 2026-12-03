@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-provider-keys-status"
+description = "Enables the provider_keys_status command without any pre-configured scope."
+commands.allow = ["provider_keys_status"]
+
+[[permission]]
+identifier = "deny-provider-keys-status"
+description = "Denies the provider_keys_status command without any pre-configured scope."
+commands.deny = ["provider_keys_status"]

@@ -4,6 +4,7 @@ import { Kbd } from "@pexveth/shared-ui";
 import { getWorkspace } from "../navigation/workspaces";
 import { isNative, windowControls } from "../services/native";
 import { useLayout } from "../stores/layout";
+import { AccountMenu } from "./AccountMenu";
 import { BrandMark } from "./BrandMark";
 
 type Controls = Awaited<ReturnType<typeof windowControls>>;
@@ -52,6 +53,7 @@ export function TitleBar() {
       </button>
 
       <div className="titlebar__controls">
+        <AccountMenu />
         {controls && (
           <>
             <button type="button" className="wincontrol" aria-label="Minimize" onClick={() => void controls.minimize()}>

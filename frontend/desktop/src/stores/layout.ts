@@ -6,24 +6,33 @@ import type { ThemePreference, WorkspaceId } from "@pexveth/shared-types";
  * UI layout preferences. Non-critical: persisted to localStorage and safe to lose.
  * Durable local settings belong in the runtime's SQLite store (see services/native.ts).
  */
+export type SettingsSectionId = "account" | "appearance" | "providers" | "shortcuts" | "updates" | "diagnostics";
+
 interface LayoutState {
   activeWorkspace: WorkspaceId;
+  /** Section to show when Settings opens. Transient. */
+  settingsSection: SettingsSectionId;
   theme: ThemePreference;
   paletteOpen: boolean;
   setActiveWorkspace: (id: WorkspaceId) => void;
   setTheme: (theme: ThemePreference) => void;
   setPaletteOpen: (open: boolean) => void;
+  setSettingsSection: (section: SettingsSectionId) => void;
+  openSettings: (section: SettingsSectionId) => void;
 }
 
 export const useLayout = create<LayoutState>()(
   persist(
     (set) => ({
       activeWorkspace: "chat",
+      settingsSection: "appearance",
       theme: "dark",
       paletteOpen: false,
       setActiveWorkspace: (activeWorkspace) => set({ activeWorkspace, paletteOpen: false }),
       setTheme: (theme) => set({ theme }),
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
+      setSettingsSection: (settingsSection) => set({ settingsSection }),
+      openSettings: (settingsSection) => set({ activeWorkspace: "settings", settingsSection, paletteOpen: false }),
     }),
     {
       name: "pexveth.layout",

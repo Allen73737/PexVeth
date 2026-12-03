@@ -29,18 +29,33 @@ each one is enforced, and its status.
 | Safe error envelope (no stack traces to clients; request id included) | `backend/api/plugins/error-handler.ts` | M0 ✅ |
 | Secret redaction in logs | `shared-utils/redact` + pino `redact` paths | M0 ✅ |
 | CORS allow-list (Tauri origins + dev server only) | `backend/app.ts` | M0 ✅ |
-| Password hashing (scrypt via `node:crypto`, per-user salt) | `backend/auth` | M1 |
-| Refresh tokens stored as SHA-256 digests; rotation on use | `backend/auth` | M1 |
-| Rate limiting per IP / per key | `backend/security` | M1 / M4 |
-| OS-backed secret storage (Windows Credential Manager) for BYOK keys | `src-tauri` (`keyring` crate) | M2 |
-| API keys: 256-bit random, shown once, HMAC-SHA256 digest + pepper, constant-time compare | `services/api-key-management` | M4 |
-| Path traversal + symlink validation for all FS commands | `src-tauri/src/fs_guard.rs` | M5 |
-| Protected files (.env*, *.pem, id_rsa*, credentials*) need explicit grant | `fs_guard` | M5 |
-| Command execution permission checks + approval UI | `src-tauri` + Agent permissions | M5 / M6 |
+| Password hashing (scrypt N=2^15 r=8 p=1, 16-byte salt, params stored for upgrade; dummy hash for unknown emails to equalise timing) | `backend/auth/passwords.ts` | M1 ✅ (tested) |
+| Refresh tokens: 256-bit random, stored as SHA-256 digest, single-use rotation; replay of a rotated token revokes the session and is audited | `backend/auth/service.ts` | M1 ✅ (tested) |
+| Access tokens: HMAC-SHA256 signed, 15 min, session checked on every request so revocation is immediate | `backend/auth/tokens.ts` | M1 ✅ (tested) |
+| Desktop refresh token kept in Windows Credential Manager via allow-listed `credential_*` commands; access token in memory only; browser preview keeps the refresh token in `sessionStorage` (survives reload, cleared with the tab; never `localStorage`) | `src-tauri/src/credentials.rs`, `desktop/src/services/credentials.ts` | M1 ✅ (Rust tests) |
+| Credentials, tokens and passwords redacted from logs (`*.password`, `*.refreshToken`, `*.accessToken`, `authorization`) | `backend/app.ts` | M1 ✅ |
+| Sign-in rate limiting per email+IP (fixed window, in-process) | `backend/auth/rate-limiter.ts` | M1 ✅ (tested; single-instance only, KI-010) |
+| Rate limiting per API key | `services/api-key-management` | M4 ✅ (tested) |
+| Provider keys (BYOK) in Windows Credential Manager, **write-only** from the WebView: `provider_key_set/delete` store or remove, `provider_keys_status` reports only whether a field is set. Rust passes them to the local engine as environment variables. | `src-tauri/src/credentials.rs` (runtime scope), `commands.rs` | ✅ (Rust tests) |
+| Local engine: loopback only (`DEPLOYMENT=desktop` refuses other hosts), signing secrets generated with OS randomness and kept in Credential Manager, minimal environment (no inherited secrets), no console window, exits when the app process is gone | `src-tauri/src/engine.rs`, `backend/core/config.ts`, `backend/server.ts` | ✅ (smoke test + Rust tests) |
+| App commands denied unless listed in the build manifest and granted to the main window | `build.rs` (`AppManifest`), `capabilities/default.json` | ✅ (KI-005 resolved) |
+| API keys: 256-bit random, shown once (`cache-control: no-store`), HMAC-SHA256 digest with `API_KEY_PEPPER` (required in production), looked up by digest via unique index, identical error for unknown/revoked/expired keys | `services/api-key-management` | M4 ✅ (tested) |
+| Per-key model allow-list, paid-model policy (off by default) and rate limit | `services/api-key-management`, `api/routes/gateway.ts` | M4 ✅ (tested) |
+| Session tokens and API keys are not interchangeable | `requireAuth` vs gateway `principal()` | M4 ✅ (tested) |
+| Model output rendered as React text (no innerHTML); links limited to http(s) with `noopener` | `features/chat/Markdown.tsx` | M3 ✅ (tested) |
+| Never silently route to a paid model: fallback excludes paid models unless the user or key opts in | `providers/router.ts` | M2 ✅ (tested) |
+| Studio file access only inside folders picked in the native dialog; every path canonicalised and checked to stay inside the root (`..`, absolute paths, drive prefixes and escaping symlinks refused); grants stored under a prefix the WebView cannot write | `src-tauri/src/workspace.rs`, `commands.rs` | M5 ✅ (Rust tests) |
+| Atomic saves with conflict detection (refuses to overwrite a file changed on disk); deletes go to the Recycle Bin; 5 MB read/write limits; binary files never sent as text | `workspace.rs` | M5 ✅ (Rust tests) |
+| Commands (terminal, Git) only in **trusted** folders, confirmed in a native message box; one line per command (no embedded newlines), bounded length, at most 8 running, whole process tree stopped on cancel and on app exit | `src-tauri/src/runner.rs` | M5 ✅ (Rust tests) |
+| Release pages open through one native command that accepts only `https://github.com/Allen73737/PexVeth/releases[/…]` (no `..`, plain characters), via `explorer.exe` without a shell; update checks send no credentials and run only on request | `commands.rs` (`open_release_page`), `services/updates.ts` | ✅ (Rust + unit tests) |
+| Gateway tool calls are relayed, never executed by PexVeth; tool names and argument sizes are bounded | `api/routes/gateway.ts` | ✅ (tested) |
+| AI-proposed edits and commands never run by themselves: diff review + Apply, Run click per command, undo checkpoint per applied edit; proposals with paths outside the folder are dropped | `features/studio/proposals.ts`, `assistant-store.ts` | M6 ✅ (unit tests) |
+| Assistant context limited to what the user opened (active file, selection, open tab names); nothing else from the folder is uploaded | `features/studio/Assistant.tsx` | M6 ✅ |
+| Protected-file prompts (.env*, *.pem, id_rsa*) before the assistant reads them | Studio | ⬜ (today the assistant only sees files the user opens) |
 | External agents in separate supervised processes (Job Objects) | `src-tauri/src/agents` | M6 |
 | Extension manifest permissions + integrity hash | `services/extensions` | M6 |
 | Isolated browser profile for browser tools | `src-tauri` | M6 |
-| Audit log for sensitive actions | `audit_events` table | M1+ |
+| Audit log for sensitive actions (register, login, failed login, logout, session revoke, refresh reuse) | `audit_events` table | M1 ✅ |
 | Signed updates (Tauri updater, minisign keys) | `tauri.conf.json` updater | M8 |
 | Dependency scanning (`pnpm audit`, `cargo audit`) in CI | `scripts/` | M8 |
 

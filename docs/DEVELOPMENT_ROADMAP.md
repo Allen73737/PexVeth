@@ -4,7 +4,7 @@ A milestone is complete only with evidence: typecheck, lint, tests and build
 all pass, and every item below is ✅ with a test or a manual verification
 note. ⏳ means in progress, ⬜ means not started.
 
-## Milestone 0: Discovery and architecture ⏳
+## Milestone 0: Discovery and architecture ✅
 - ✅ Environment inspection (see `TESTING.md` §Environment)
 - ✅ Repository with frontend / backend / packages separation
 - ✅ Architecture, decisions, DB design, security, design-system docs
@@ -12,31 +12,91 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Design tokens + base components
 - ✅ Backend dev environment: Fastify, Zod config, PGlite, Drizzle, migrations
 - ✅ Local SQLite foundation in the Rust runtime (code)
-- ⏳ First Windows desktop dev build (Rust installed; MSVC Build Tools blocked on UAC, KI-001)
+- ✅ First Windows build (MSVC installed; `cargo test` 23/23)
 - ✅ Initial test suite: 62 tests green; typecheck, lint and build green (see TESTING.md)
 
-## Milestone 1: Desktop foundation ⬜
-- Shell: custom title bar ✅(M0), nav rail ✅(M0), command palette ✅(M0),
-  status bar ✅(M0), resizable panels, notifications, account menu
-- Dev-mode auth + production auth design; sessions, devices
-- Settings framework (all sections registered, Appearance working ✅)
-- Structured logging to file (Rust + backend), diagnostics page
-- Update architecture (Tauri updater config, key management doc)
-- Playwright E2E harness against `dev:web`
+## Milestone 1: Desktop foundation ⏳
+- ✅ Shell: custom title bar, nav rail, command palette, status bar (M0)
+- ✅ Resizable panels: `SplitPane` in shared-ui (pointer + keyboard, ARIA window splitter; 4 tests)
+- ✅ Notifications: toast stack with polite/assertive live regions, hover pause, errors persist (2 tests)
+- ✅ Account menu in title bar; sign-in / create-account dialog (3 UI tests)
+- ✅ Auth backend: register, login, refresh rotation with reuse detection, logout, me,
+  sessions list + revoke, rate limiting, audit events (9 integration + 7 unit tests)
+- ✅ Client session: single-flight refresh, transparent retry on 401, offline-safe sign-out (9 tests)
+- ✅ Refresh token in Windows Credential Manager (`credentials.rs`; Rust tests)
+- ✅ Settings framework: section routing via store; Account, Appearance, Diagnostics working
+- ✅ `.env` loading (KI-007) and optional JSON log file (`LOG_FILE`) for the backend
+- ⬜ Rust-side file logging (tauri-plugin-log) and log viewer in Diagnostics
+- ✅ Per-window command restriction via Tauri app manifest (KI-005 resolved)
+- ✅ Bundled local engine started and stopped by the app, provider keys in Credential Manager (D-011; smoke test)
+- ✅ Update checker against GitHub releases (Settings → Updates; opens only this project's release pages)
+- ✅ Keyboard shortcuts reference (Settings)
+- ⬜ Signed in-app auto-update (KI-014); installs over the previous version keep data
+- ⬜ Playwright E2E harness against `dev:web` (KI-006)
+- ⬜ Vendor Anka/Coder font files (KI-004)
 
-## Milestone 2: Shared AI infrastructure ⬜
-Provider registry; adapters (Groq, OpenRouter, NVIDIA NIM, Cloudflare Workers
-AI, Ollama, LM Studio, OpenAI-compatible); model catalog with capability
-flags; router; streaming abstraction (SSE); fallback engine (retry + jittered
-backoff ✅ util, circuit breaker, cooldown); quotas; contract test suite run
-against every adapter with recorded fixtures.
+## Milestone 2: Shared AI infrastructure ⏳
+- ✅ One OpenAI-compatible adapter covering Groq, OpenRouter, NVIDIA NIM, Cloudflare Workers AI,
+  Ollama, LM Studio and any custom endpoint (keys from backend env only)
+- ✅ SSE stream parser (chunk splits, CRLF, comments, multi-line data)
+- ✅ Error taxonomy mapping (auth, rate limit, quota, context length, not found, content filter,
+  network, timeout, cancelled) with retry-after support
+- ✅ Model catalog with honest free/paid/local labels (unknown price ≠ free), cached, failures shown as unavailable
+- ✅ Router: explicit or auto selection, jittered retries, per-provider circuit breaker, fallback only
+  before first token and never to paid models without consent
+- ✅ Contract tests against a local fake provider server (21 tests; no real provider is called)
+- ⬜ Native (non-OpenAI) adapters where a provider's OpenAI layer lacks features (tool calls, vision)
+- ⬜ Per-user provider quotas
 
-## Milestone 3: PexVeth Chat ⬜
-## Milestone 4: PexVeth API ⬜
-## Milestone 5: Studio core ⬜
-## Milestone 6: Agent ecosystem ⬜
-## Milestone 7: Shared ecosystem ⬜
-## Milestone 8: Stabilization & Windows beta ⬜
+## Milestone 3: PexVeth Chat ⏳
+- ✅ Conversations stored server-side: create, list (pinned first), rename, pin, delete, owner isolation
+- ✅ Streaming replies with visible model, fallback badge, retries, errors, stop, regenerate
+- ✅ Partial / failed answers stored honestly; answer saved before the stream closes
+- ✅ Chat UI: resizable conversation list, model picker (free/local/paid labels, paid opt-in),
+  safe Markdown renderer (no HTML injection), code blocks with copy
+- ✅ Search across titles and messages with snippets (backend + UI; 2 tests)
+- ✅ Text and code file attachments (read locally, binary refused, safe fences; tests)
+- ✅ Edit any earlier message and resend (replaces the rest of the thread; tests)
+- ⬜ Folders, branch trees, research with citations, arena
+
+## Milestone 4: PexVeth API ⏳
+- ✅ API keys: shown once, HMAC-SHA256 digest with pepper, prefix display, expiry, revoke,
+  per-key model allow-list and paid policy, per-key rate limit
+- ✅ OpenAI-compatible gateway `/openai/v1/chat/completions` (plain + streaming) and `/openai/v1/models`
+- ✅ Request log and usage (provider-reported tokens only; missing usage counted separately)
+- ✅ API workspace UI: quickstart, key management, usage
+- ✅ Tool calling passthrough (`tools`, `tool_choice`, `tool_calls`, `tool` messages; plain and streaming; 4 tests)
+- ⬜ Virtual models (aliases with fallback chains), embeddings endpoint
+
+## Milestone 5: Studio core ⏳
+- ✅ Open folder via native dialog; recent folders; per-folder grants (D-012; Rust tests)
+- ✅ File explorer: lazy tree, new file/folder, rename (F2), delete to Recycle Bin with confirmation
+- ✅ CodeMirror 6 editor: tabs, syntax highlighting for 10+ languages in brand colours (AA-checked),
+  search/replace, multi-cursor, bracket matching, Ctrl+S, unsaved markers and close prompts
+- ✅ Atomic saves with on-disk conflict detection (reload or overwrite)
+- ✅ Quick open (Ctrl+P, file-name-first fuzzy ranking) and search in files
+- ✅ Source control: branch, changes, per-file diff, commit all, `git init` (trusted folders)
+- ✅ Terminal panel: commands in the folder with live output, stop, history (not a TTY, KI-013)
+- ⬜ Interactive terminal (ConPTY), staging individual files, branches, history
+
+## Milestone 6: Agent ecosystem ⏳
+- ✅ Studio assistant with Ask and Agent modes using any routed model; context is the open file and selection
+- ✅ Proposed edits as diffs with Apply/Discard; proposed commands with Run/Skip (D-013; 7 unit tests)
+- ✅ Agents view: running commands with stop, applied changes with diff and undo
+- ⬜ Supervised external agent CLIs (KI-015), MCP, extensions
+
+## Milestone 7: Shared ecosystem ⏳
+- ✅ Projects: shared instructions applied to every reply in a project's chats; move chats in and out;
+  deleting a project keeps its chats (4 integration tests)
+- ✅ Skills (Extensions): templates with `{{fields}}`, starter library, fill-in dialog with live preview,
+  insert into Chat from the composer (3 tests)
+- ✅ Integrations: live status of every provider, local runtime, the API and the engine (real checks only)
+- ✅ Chat export as Markdown (copy or download; tests)
+- ⬜ MCP servers and third-party extensions (KI-019), sync across devices, project-scoped memory
+## Milestone 8: Stabilization & Windows beta ⏳
+- ✅ Graceful engine shutdown so the local database is never left damaged (D-014; smoke test)
+- ✅ Large-screen UI pass: 15 px base type, full-width layouts, labelled navigation, cards with depth
+- ⬜ Code signing, auto-update, crash reporting, accessibility audit, performance budget
 
 Scope for M3–M8 is as defined in `PRODUCT_REQUIREMENTS.md` §Milestones.
 Chat (M3) and API (M4) come before Studio (M5) on purpose, so the product

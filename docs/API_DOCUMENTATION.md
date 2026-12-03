@@ -57,16 +57,171 @@ Liveness and readiness. It does not require auth and never returns secrets.
 
 `status` is `"degraded"` (HTTP 503) when the database check fails.
 
-## Planned
+## Authentication (M1)
 
-| Endpoint | Milestone |
+Accounts are optional; local features work signed out. All bodies are JSON and
+validated against `packages/api-contracts`. Authenticated routes need
+`Authorization: Bearer <accessToken>`.
+
+| Method & path | Auth | Body | Success |
+|---|---|---|---|
+| `POST /v1/auth/register` | no | `{ email, password (10–256), displayName?, device }` | 201 `AuthResponse` |
+| `POST /v1/auth/login` | no | `{ email, password, device }` | 200 `AuthResponse` |
+| `POST /v1/auth/refresh` | no | `{ refreshToken }` | 200 `AuthResponse` (new refresh token) |
+| `POST /v1/auth/logout` | yes | none | 204 |
+| `GET /v1/auth/me` | yes | none | 200 `{ user }` |
+| `GET /v1/auth/sessions` | yes | none | 200 `{ sessions: SessionSummary[] }` |
+| `DELETE /v1/auth/sessions/:sessionId` | yes | none | 204, or 404 if not yours |
+
+`device` is `{ name, platform: "windows" | "android" | "web", appVersion? }`.
+`AuthResponse` is `{ user, tokens: { accessToken, accessTokenExpiresAt,
+refreshToken, refreshTokenExpiresAt, sessionId } }`.
+
+Behaviour clients must handle:
+- Wrong password and unknown email both return 401 `unauthenticated` with the
+  same message.
+- After `AUTH_MAX_ATTEMPTS` failures per email+IP: 429 `rate_limited`,
+  `details.retryAfterSeconds`.
+- Refresh tokens are single-use. Presenting an already-rotated token revokes
+  the session (401). Clients must serialise refreshes.
+- Revoking a session takes effect on the next request (the access token is
+  checked against the session row).
+
+## Providers and models (M2)
+
+Both require sign-in. Provider keys are read from the backend environment only
+(`GROQ_API_KEY`, `OPENROUTER_API_KEY`, `NVIDIA_API_KEY`,
+`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, `OPENAI_COMPATIBLE_*`) and
+are never returned. Ollama and LM Studio are probed on this machine when
+`LOCAL_PROVIDERS=true`.
+
+| Method & path | Returns |
 |---|---|
-| `POST /app/auth/*` (desktop account flows) | M1 |
-| `GET /app/providers`, `GET /app/models` | M2 |
-| `/app/conversations/*` | M3 |
-| `POST /v1/chat/completions` (OpenAI-compatible subset, SSE streaming) | M4 |
-| `GET /v1/models` | M4 |
-| `/app/api-keys/*`, `/app/usage/*`, `/app/virtual-models/*` | M4 |
+| `GET /v1/providers[?refresh=true]` | `{ providers: [{ id, displayName, locality, status, message, latencyMs, modelCount, circuit }] }` |
+| `GET /v1/models` | `{ models: [{ ref, provider, providerName, locality, providerModelId, displayName, capabilities, contextWindow, freeTier, pricing }] }` |
 
-Compatibility claims for `/v1` will list exactly which request fields are
-honoured, ignored or rejected.
+A provider whose catalog cannot be fetched is reported as `unavailable` with
+`modelCount: 0`. No model list is ever invented. `freeTier` is true only for
+local models, Groq's free plan, and OpenRouter models priced at 0.
+`pricing` is null when unknown, and unknown does not mean free.
+
+## Streaming chat (M2/M3)
+
+`POST /v1/chat/stream` (stateless) and
+`POST /v1/conversations/:id/reply` (stored) both answer with
+`text/event-stream`. Each event is `data: <JSON>`:
+
+| `type` | Fields | Meaning |
+|---|---|---|
+| `saved` | `userMessageId`, `assistantMessageId` | Conversation replies only; sent first |
+| `route` | `model`, `provider`, `displayName`, `attempt`, `reason` (`selected`/`fallback`) | A model was chosen. Every fallback is announced |
+| `retry` | `model`, `attempt`, `delayMs`, `error` | Transient failure; retrying the same model |
+| `delta` | `text` | Next piece of the answer |
+| `done` | `finishReason`, `usage` (nullable counts), `latencyMs` | Finished |
+| `error` | `code`, `message`, `retryable` | Failed; the message is safe to show |
+
+Routing rules:
+- `model` is `"auto"` or a ref from `/v1/models`. An explicit ref is used even if paid.
+- Fallback (default on) only moves to other models before any text was sent,
+  and only to free or local models unless `allowPaid: true`.
+- Permanent errors (bad key, invalid request, content filtered) never fall back.
+- Each provider has a circuit breaker (3 transient failures leads to a 60 s cooldown;
+  an exhausted quota leads to 5 min).
+- Closing the connection cancels the provider request.
+
+## Conversations (M3)
+
+All require sign-in. Another user's conversation returns 404.
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/conversations` | none | `{ conversations }`, pinned first, then most recent |
+| `GET /v1/conversations?q=text` | none | Up to 50 matches on title or any message (case-insensitive, `%` and `_` literal, ≤ 200 chars), newest first, each with a `snippet` around the first matching message |
+| `POST /v1/conversations` | `{ title?, modelRef? }` | 201 `{ conversation }` |
+| `GET /v1/conversations/:id` | none | `{ conversation, messages }` |
+| `PATCH /v1/conversations/:id` | `{ title?, pinned?, instructions?, modelRef? }` | `{ conversation }` |
+| `DELETE /v1/conversations/:id` | none | 204 (messages are deleted with it) |
+| `POST /v1/conversations/:id/reply` | `{ content, model, allowPaid?, allowFallback?, temperature?, regenerateFrom? \| editFrom? }` | SSE stream (above). `editFrom` replaces that user message and everything after it with `content`. |
+
+The assistant message is saved before the stream closes, including partial
+(`cancelled`) and failed (`error`, with `errorCode`) answers, so the stored
+history matches what the user saw. The first message titles a "New chat".
+
+## Projects (M7)
+
+Session-authenticated. Another user's project returns 404, and cannot be attached to your chats.
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/projects` | none | `{ projects }` with `conversationCount`, most recently updated first |
+| `POST /v1/projects` | `{ name, description?, instructions? (≤ 8,000) }` | 201 `{ project }` |
+| `GET /v1/projects/:id` | none | `{ project }` |
+| `PATCH /v1/projects/:id` | `{ name?, description?, instructions? }` | `{ project }` |
+| `DELETE /v1/projects/:id` | none | 204. Its chats are kept and leave the project. |
+
+Chats: `POST /v1/conversations` accepts `projectId`; `PATCH /v1/conversations/:id` accepts
+`projectId` (or `null` to remove); `GET /v1/conversations?projectId=` filters. A project's
+instructions are sent as the first system message of every reply in its chats.
+
+## Skills (M7)
+
+Session-authenticated, owner-only.
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/skills` | none | `{ skills }`, most used first; each has `variables` parsed from `{{name}}` placeholders |
+| `POST /v1/skills` | `{ name, description?, template (≤ 8,000) }` | 201 `{ skill }` |
+| `PATCH /v1/skills/:id` | `{ name?, description?, template?, used?: true }` | `{ skill }`. `used` counts a use without changing `updatedAt`. |
+| `DELETE /v1/skills/:id` | none | 204 |
+
+## API keys and usage (M4)
+
+Session-authenticated (the desktop app), never with an API key.
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/api-keys` | none | `{ apiKeys }` (prefix, name, limits, last use; never the key) |
+| `POST /v1/api-keys` | `{ name, allowedModels?, allowPaid? (false), expiresInDays? }` | 201 `{ key, apiKey }`, `cache-control: no-store`. The key is shown only here. At most 25 active keys. |
+| `DELETE /v1/api-keys/:id` | none | 204, takes effect on the next request |
+| `GET /v1/usage?days=1..90` | none | Totals, per-model breakdown and recent requests. Token counts are provider-reported only; requests without usage are counted in `requestsWithoutUsage`. |
+
+## Gateway (OpenAI-compatible, M4)
+
+Base URL `http://127.0.0.1:7410/openai/v1`, `Authorization: Bearer pv_live_…`.
+Works with OpenAI SDKs by setting `baseURL` and `apiKey`.
+
+| Method & path | Notes |
+|---|---|
+| `GET /openai/v1/models` | `pexveth/auto` plus every model the key may use (`provider:model` ids) |
+| `POST /openai/v1/chat/completions` | Plain or `stream: true` (SSE chunks ending in `data: [DONE]`; usage chunk when `stream_options.include_usage`) |
+
+Request fields: **honoured** `model`, `messages` (roles `system`, `developer`,
+`user`, `assistant`, `tool`; string or text-part content; assistant `tool_calls`;
+`tool_call_id` on tool results), `stream`, `stream_options`, `temperature`,
+`max_tokens` / `max_completion_tokens`, `tools` (type `function`, up to 128) and
+`tool_choice` (`auto`, `none`, `required` or a named function). **Rejected with
+400** (`unsupported_parameter`) rather than silently ignored: the legacy
+`functions` field and `n` other than 1. Other fields are ignored.
+
+**Tool calling** is passed through to the provider. Responses carry
+`message.tool_calls` (plain) or `delta.tool_calls` fragments (streaming) with
+`finish_reason: "tool_calls"`, exactly as OpenAI SDKs expect. PexVeth never runs
+tools itself on this endpoint: your code runs them and sends `tool` messages back.
+Models without tool support return the provider's error. With `pexveth/auto`,
+pick a tool-capable model explicitly if fallback would land on one without tools.
+
+`model` may be `auto` / `pexveth/auto` (routes to local, then free models,
+with fallback) or an explicit `provider:model` (no fallback, since you chose
+it). Paid models need a key created with `allowPaid`. A key with
+`allowedModels` gets 403 `model_not_allowed` for anything else. The resolved
+model is returned in the `x-pexveth-model` header and the `model` field.
+
+Errors use OpenAI's shape `{ error: { message, type, param, code } }`:
+401 `authentication_error` (missing, unknown, revoked and expired keys look
+identical), 403 `permission_error`, 404 `not_found_error`, 429
+`rate_limit_error` (per-key limit or provider limit), 5xx `api_error`.
+Provider error bodies are never passed through.
+
+Every accepted request is recorded for usage (model, status, latency,
+provider-reported tokens). Requests refused for authentication or
+validation are not.

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useSession } from "../stores/session";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppShell } from "../layouts/AppShell";
@@ -38,16 +39,19 @@ describe("AppShell", () => {
     expect(screen.getByRole("button", { name: "Chat" }).getAttribute("aria-current")).toBe("page");
     fireEvent.click(screen.getByRole("button", { name: "Studio" }));
     expect(screen.getByRole("button", { name: "Studio" }).getAttribute("aria-current")).toBe("page");
-    expect(await screen.findByRole("heading", { name: "Studio" })).toBeDefined();
+    // Outside the desktop app, Studio explains that it needs native file access.
+    expect(await screen.findByRole("heading", { name: "Studio runs in the desktop app" }, { timeout: 30_000 })).toBeDefined();
   });
 
   it("switches workspace with Ctrl+<n>", async () => {
+    useSession.setState({ status: "signed_out" });
     renderShell();
     act(() => {
       fireEvent.keyDown(window, { key: "3", ctrlKey: true });
     });
     expect(useLayout.getState().activeWorkspace).toBe("api");
-    expect(await screen.findByRole("heading", { name: "API" })).toBeDefined();
+    // Signed out, the API workspace asks for an account before showing keys.
+    expect(await screen.findByText("Sign in to use the PexVeth API", undefined, { timeout: 10_000 })).toBeDefined();
   });
 
   it("shows the backend as offline when it is unreachable (no fake success)", async () => {
@@ -63,9 +67,12 @@ describe("AppShell", () => {
     expect(useLayout.getState().theme).toBe("light");
   });
 
-  it("labels unbuilt workspaces honestly", async () => {
+  it("opens every platform workspace as a real page (no placeholders left)", async () => {
+    useSession.setState({ status: "signed_out" });
+    useLayout.setState({ activeWorkspace: "extensions" });
     renderShell();
-    expect(await screen.findByText("Not available in this build yet.")).toBeDefined();
+    expect(await screen.findByText("Sign in to build your skill library", undefined, { timeout: 10_000 })).toBeDefined();
+    expect(screen.queryByText("Not available in this build yet.")).toBeNull();
   });
 });
 

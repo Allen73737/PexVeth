@@ -1,0 +1,100 @@
+/**
+ * Studio's bridge to the Rust runtime (src-tauri/src/workspace.rs and runner.rs). Every path is
+ * relative to a workspace root the user picked in the native folder dialog; Rust enforces that.
+ */
+import { invoke } from "@tauri-apps/api/core";
+
+export interface WorkspaceRoot {
+  path: string;
+  name: string;
+  /** Commands (terminal, Git) are allowed here. Granted only through a native confirmation. */
+  trusted: boolean;
+}
+
+export interface DirEntry {
+  name: string;
+  path: string;
+  kind: "file" | "dir";
+  size: number;
+}
+
+export interface FileContent {
+  content: string;
+  binary: boolean;
+  size: number;
+  modifiedMs: number;
+}
+
+export interface SearchMatch {
+  path: string;
+  line: number;
+  text: string;
+}
+
+export interface GitStatus {
+  repository: boolean;
+  branch: string | null;
+  changes: { path: string; code: string }[];
+}
+
+export const pickWorkspace = () => invoke<WorkspaceRoot | null>("workspace_pick");
+export const recentWorkspaces = () => invoke<WorkspaceRoot[]>("workspace_recent");
+export const forgetWorkspace = (root: string) => invoke<void>("workspace_forget", { root });
+export const trustWorkspace = (root: string) => invoke<boolean>("workspace_trust", { root });
+export const untrustWorkspace = (root: string) => invoke<void>("workspace_untrust", { root });
+
+export const listDir = (root: string, dir: string) => invoke<DirEntry[]>("fs_list", { root, dir });
+export const readFile = (root: string, path: string) => invoke<FileContent>("fs_read", { root, path });
+export const writeFile = (root: string, path: string, content: string, expectedModifiedMs: number | null) =>
+  invoke<number>("fs_write", { root, path, content, expectedModifiedMs });
+export const createEntry = (root: string, path: string, dir: boolean) => invoke<void>("fs_create", { root, path, dir });
+export const renameEntry = (root: string, from: string, to: string) => invoke<void>("fs_rename", { root, from, to });
+export const trashEntry = (root: string, path: string) => invoke<void>("fs_trash", { root, path });
+export const indexFiles = (root: string) => invoke<string[]>("fs_index", { root });
+export const searchFiles = (root: string, query: string) => invoke<SearchMatch[]>("fs_search", { root, query });
+
+export const spawnProcess = (root: string, command: string) => invoke<number>("process_spawn", { root, command });
+export const killProcess = (id: number) => invoke<boolean>("process_kill", { id });
+
+export const gitStatus = (root: string) => invoke<GitStatus>("git_status", { root });
+export const gitDiff = (root: string, path: string) => invoke<string>("git_diff", { root, path });
+export const gitCommit = (root: string, message: string) => invoke<string>("git_commit", { root, message });
+
+export interface ProcessOutput {
+  id: number;
+  stream: "stdout" | "stderr";
+  data: string;
+}
+
+export interface ProcessExit {
+  id: number;
+  code: number | null;
+}
+
+export async function onProcessEvents(onOutput: (e: ProcessOutput) => void, onExit: (e: ProcessExit) => void) {
+  const { listen } = await import("@tauri-apps/api/event");
+  const offs = await Promise.all([
+    listen<ProcessOutput>("process-output", (e) => onOutput(e.payload)),
+    listen<ProcessExit>("process-exit", (e) => onExit(e.payload)),
+  ]);
+  return () => offs.forEach((off) => off());
+}
+
+/** Native errors arrive as `{ code, message }`; anything else is stringified. */
+export function errorMessage(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) return String((err as { message: unknown }).message);
+  return String(err);
+}
+
+export function errorCode(err: unknown): string | null {
+  return err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : null;
+}
+
+export function basename(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+export function dirname(path: string): string {
+  const i = path.lastIndexOf("/");
+  return i < 0 ? "" : path.slice(0, i);
+}

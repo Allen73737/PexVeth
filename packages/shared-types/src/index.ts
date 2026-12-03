@@ -26,6 +26,7 @@ export const ID_PREFIXES = {
   apiKey: "key",
   task: "tsk",
   agentSession: "ags",
+  skill: "skl",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 

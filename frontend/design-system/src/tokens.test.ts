@@ -65,3 +65,26 @@ describe.each(["dark", "light"] as const)("%s theme", (theme) => {
     expect(contrast("#0b0b0b", p.accent)).toBeGreaterThanOrEqual(7); // on-accent text
   });
 });
+
+describe.each(["dark", "light"] as const)("%s code colours", (theme) => {
+  const block = themeBlock(theme);
+  const bg = cssVar(block, "bg");
+  const names = ["keyword", "string", "number", "comment", "function", "type", "property", "meta"];
+
+  it("are readable on the editor background (WCAG AA)", () => {
+    for (const name of names) expect(contrast(cssVar(block, `code-${name}`), bg), name).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("stay off the forbidden blue, cyan and violet hues", () => {
+    for (const name of names) {
+      const hex = cssVar(block, `code-${name}`);
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      if (max - min < 0.08) continue; // near-neutral greys have no meaningful hue
+      const hue = max === r ? (((g - b) / (max - min)) % 6) * 60 : max === g ? ((b - r) / (max - min) + 2) * 60 : ((r - g) / (max - min) + 4) * 60;
+      const h = (hue + 360) % 360;
+      expect(h >= 170 && h <= 300, `${name} ${hex} hue ${h.toFixed(0)}`).toBe(false);
+    }
+  });
+});

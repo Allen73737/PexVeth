@@ -6,13 +6,30 @@ PexVeth is three equal products in one desktop application, built on shared infr
 
 | Product | What it is |
 |---|---|
-| **Chat** | Multi-model AI workspace: research, documents, vision, Model Arena |
-| **Studio** | Agentic IDE: Monaco editor, terminal, Git, native agent, Claude Code CLI and Antigravity CLI |
-| **API** | Unified AI gateway: OpenAI-compatible `/v1`, API keys, virtual models, usage metering |
+| **Chat** | Multi-model chat with saved, searchable conversations, file attachments and honest free/local/paid labels |
+| **Studio** | Project editor: file explorer, CodeMirror editor, search, Git, terminal, and an assistant that proposes edits you review |
+| **API** | OpenAI-compatible gateway on your PC: API keys, model allow-lists, usage |
 
-> **Status:** Milestone 0, the foundation. The shell, design system, backend, local database and contracts
-> are built and tested. The products themselves arrive in milestones 2–7. See
-> [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md) and [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
+> **Status:** all eight workspaces work: Chat, Studio (with its assistant), API, Projects, Agents, Extensions
+> (Skills), Integrations and Settings. Remaining gaps (code signing, auto-update, MCP, chat branching) are listed in
+> the roadmap and known issues. See [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md) and
+> [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
+
+## Using PexVeth
+
+1. Run the installer (`PexVeth_<version>_x64-setup.exe`). It is not code-signed yet, so Windows SmartScreen may
+   say "Windows protected your PC": choose **More info → Run anyway** (KI-012).
+2. Start PexVeth. It starts its own local engine; nothing else needs installing. Your data stays in
+   `%APPDATA%\com.pexveth.desktop`.
+3. Create a local account (title bar → **Sign in → Create account**).
+4. Add at least one model source in **Settings → Providers**:
+   - a free key from Groq, OpenRouter, NVIDIA or Cloudflare (stored in Windows Credential Manager, never shown again), or
+   - run [Ollama](https://ollama.com) or LM Studio on this PC; PexVeth finds them automatically.
+5. **Chat**: pick a model (paid ones stay off unless you allow them) and start typing.
+   **Studio**: open a project folder; allow commands for it to use the terminal and Git.
+   **API**: create a key and point any OpenAI SDK at `http://127.0.0.1:7410/openai/v1`.
+
+Updating: run the newer installer over the old one; your data is kept.
 
 ## Repository
 
@@ -44,9 +61,12 @@ No PostgreSQL install is needed for development. The backend uses embedded PGlit
 ```powershell
 pnpm install
 pnpm dev:backend     # Fastify on http://127.0.0.1:7410 (embedded Postgres in backend/.data)
-pnpm dev:desktop     # Tauri desktop window (needs Rust + MSVC)
+pnpm dev:desktop     # Tauri desktop window (needs Rust + MSVC); uses the dev backend above
 pnpm dev:web         # UI only, in a browser (native features show as unavailable)
 ```
+
+In development, provider keys come from `backend/.env` (see `.env.example`). In the installed app they come
+from Settings → Providers.
 
 ## Quality gates
 
@@ -54,9 +74,11 @@ pnpm dev:web         # UI only, in a browser (native features show as unavailabl
 pnpm typecheck       # strict TypeScript across all workspaces
 pnpm lint            # ESLint, including architecture-boundary rules
 pnpm test            # Vitest: unit, component, backend integration (real migrations on PGlite)
-pnpm test:rust       # cargo test: local SQLite runtime
+pnpm test:rust       # cargo test: local runtime (SQLite, credentials, workspace guard, runner, engine)
 pnpm build           # production builds
-pnpm build:desktop   # Windows NSIS installer
+pnpm build:runtime   # bundle the local engine (backend + Node.js + PGlite) into src-tauri/runtime
+node scripts/smoke-runtime.mjs   # start the bundled engine on a spare port and check it
+pnpm build:desktop   # engine bundle + Windows NSIS installer
 ```
 
 Gates run sequentially (`--workspace-concurrency=1`) so they fit on 8 GB machines.

@@ -68,3 +68,53 @@ any package entry point and cannot be registered by production config.
 ### D-010 · 2026-11-28 · Accepted: Icons via `lucide-react`
 Tree-shaken ISC-licensed icon set with consistent 1.5px stroke geometry. One
 icon set across all three products.
+
+### D-011 · 2026-12-01 · Accepted: The desktop app ships and supervises its own engine (resolves D-008)
+An installed app must work without anyone starting a server. The backend is
+bundled into one ESM file (`backend/tsup.desktop.config.ts`) and shipped with
+a Node.js runtime and PGlite under the app's resources
+(`scripts/bundle-runtime.mjs`). The Rust runtime (`src-tauri/src/engine.rs`)
+starts it on `127.0.0.1:7410` with `DEPLOYMENT=desktop`, which allows the
+embedded database in production and refuses any host but loopback. Signing
+secrets are generated on first launch and kept in Windows Credential Manager.
+The engine exits by itself when the window process disappears
+(`PEXVETH_PARENT_PID`), and the app stops it on exit. If the port already
+answers (a developer's `pnpm dev:backend`), nothing is started. Local
+providers (Ollama, LM Studio) are reachable because the engine runs on the
+same PC. A hosted, multi-user deployment keeps using PostgreSQL
+(`DEPLOYMENT=server`).
+
+### D-012 · 2026-12-01 · Accepted: Studio file and process access is brokered by Rust, per folder
+The WebView gets no filesystem, shell or HTTP plugin. Studio calls app
+commands that take a workspace root plus a relative path. A root exists only
+after the user picks it in the native folder dialog. Grants are stored under
+the `runtime.` settings prefix, which the WebView cannot read or write.
+Commands (terminal, Git) additionally require the folder to be trusted, which
+is asked in a native Windows message box that page script cannot draw or
+click. Deletes go to the Recycle Bin. Saves are atomic (temp file + rename)
+and refuse to overwrite a file that changed on disk since it was opened.
+
+### D-013 · 2026-12-01 · Accepted: The Studio assistant proposes; the user applies
+The assistant has no tools that act on their own. In Agent mode it is asked
+to put each change in a `pexveth-file path=...` fenced block (complete file)
+and each command in a `pexveth-run` block (one line). The app parses these
+into proposal cards: files show a diff against the current disk contents
+with Apply/Discard, commands show Run/Skip and only run in trusted folders.
+Applying keeps an in-memory checkpoint, so the Agents view can undo an edit
+while the file is unchanged since. This works with every model the router
+can reach, including local models without tool calling. Native tool calling
+can be layered on later without changing the approval model.
+
+### D-014 · 2026-12-02 · Accepted: The desktop engine is stopped gracefully, never killed first
+Windows cannot send SIGTERM to a child process; `Child::kill` is TerminateProcess, which can leave
+PGlite's files damaged (this happened to a development database during M7 work). The app now starts
+the engine with a piped stdin and stops it by closing that pipe. The engine (`DEPLOYMENT=desktop`)
+treats end-of-stdin as a shutdown request: it closes the HTTP server and the database, then exits.
+Only if it has not exited within 8 seconds is it killed. `scripts/smoke-runtime.mjs` checks the
+clean exit and that data survives a restart.
+
+### D-015 · 2026-12-03 · Accepted: Extensions start with Skills; MCP comes later
+"Extensions" ships first as **Skills**: user-owned prompt templates with `{{variable}}` fields,
+stored server-side, usable from the Extensions page and from the composer in Chat. They need no
+code execution and work with every model. Running third-party code (MCP servers, plugins) needs a
+sandbox and permission model of its own and is tracked separately (KI-019).

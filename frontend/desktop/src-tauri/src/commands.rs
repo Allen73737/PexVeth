@@ -4,13 +4,22 @@
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
+use crate::credentials::{self, CredentialError, PROVIDER_FIELDS};
+use crate::engine::{Engine, EngineError, EngineStatus};
 use crate::local_db::{DbError, LocalDb};
+use crate::runner::{self, GitStatus, Runner, RunnerError};
+use crate::workspace::{self, DirEntry, FileContent, SearchMatch, WorkspaceError, WorkspaceRoot};
 
 pub struct AppState {
     pub db: Mutex<LocalDb>,
+    pub engine: Engine,
+    pub runner: Runner,
 }
+
+/// Settings under this prefix are written only by Rust (workspace grants, trust).
+const RESERVED_SETTING_PREFIX: &str = "runtime.";
 
 /// Serialized to the frontend as `{ code, message }`. Never includes paths or secrets.
 #[derive(Debug, Serialize)]
@@ -29,7 +38,74 @@ impl From<DbError> for CommandError {
     }
 }
 
-fn lock(state: &State<'_, AppState>) -> Result<std::sync::MutexGuard<'_, LocalDb>, CommandError> {
+impl From<CredentialError> for CommandError {
+    fn from(err: CredentialError) -> Self {
+        let code = match err {
+            CredentialError::NotAllowed | CredentialError::TooLarge => "invalid_argument",
+            CredentialError::Store(_) => "credential_store_error",
+        };
+        Self { code, message: err.to_string() }
+    }
+}
+
+impl From<EngineError> for CommandError {
+    fn from(err: EngineError) -> Self {
+        match err {
+            EngineError::Credential(e) => e.into(),
+            other => Self { code: "engine_error", message: other.to_string() },
+        }
+    }
+}
+
+impl From<WorkspaceError> for CommandError {
+    fn from(err: WorkspaceError) -> Self {
+        let code = match err {
+            WorkspaceError::NotGranted | WorkspaceError::OutsideRoot | WorkspaceError::NotTrusted => "forbidden",
+            WorkspaceError::NotFound(_) => "not_found",
+            WorkspaceError::AlreadyExists(_) | WorkspaceError::Conflict => "conflict",
+            WorkspaceError::TooLarge => "too_large",
+            WorkspaceError::Io(_) | WorkspaceError::Storage(_) => "io_error",
+        };
+        Self { code, message: err.to_string() }
+    }
+}
+
+impl From<RunnerError> for CommandError {
+    fn from(err: RunnerError) -> Self {
+        let code = match err {
+            RunnerError::InvalidCommand => "invalid_argument",
+            RunnerError::TooMany => "busy",
+            RunnerError::GitMissing => "git_missing",
+            RunnerError::Spawn(_) | RunnerError::Git(_) => "process_error",
+        };
+        Self { code, message: err.to_string() }
+    }
+}
+
+fn invalid(message: &str) -> CommandError {
+    CommandError { code: "invalid_argument", message: message.into() }
+}
+
+fn internal(message: &str) -> CommandError {
+    CommandError { code: "internal_error", message: message.into() }
+}
+
+/// Run blocking work (disk, processes, dialogs) off the main thread so the window stays responsive.
+async fn blocking<T, F>(app: AppHandle, f: F) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(&AppState) -> Result<T, CommandError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || f(&app.state::<AppState>()))
+        .await
+        .map_err(|_| internal("background task was interrupted"))?
+}
+
+fn db_lock(state: &AppState) -> Result<std::sync::MutexGuard<'_, LocalDb>, CommandError> {
+    state.db.lock().map_err(|_| internal("local database lock poisoned"))
+}
+
+fn lock<'a>(state: &'a State<'_, AppState>) -> Result<std::sync::MutexGuard<'a, LocalDb>, CommandError> {
     state.db.lock().map_err(|_| CommandError {
         code: "internal_error",
         message: "local database lock poisoned".into(),
@@ -60,10 +136,342 @@ pub fn app_info(state: State<'_, AppState>) -> Result<AppInfo, CommandError> {
 
 #[tauri::command]
 pub fn get_setting(state: State<'_, AppState>, key: String) -> Result<Option<serde_json::Value>, CommandError> {
+    reject_reserved(&key)?;
     Ok(lock(&state)?.get_setting(&key)?)
 }
 
 #[tauri::command]
 pub fn set_setting(state: State<'_, AppState>, key: String, value: serde_json::Value) -> Result<(), CommandError> {
+    reject_reserved(&key)?;
     Ok(lock(&state)?.set_setting(&key, &value)?)
+}
+
+fn reject_reserved(key: &str) -> Result<(), CommandError> {
+    if key.starts_with(RESERVED_SETTING_PREFIX) {
+        return Err(invalid("this setting is managed by the app"));
+    }
+    Ok(())
+}
+
+// Credential commands. Values are secrets: never log them or include them in errors.
+
+#[tauri::command]
+pub fn credential_get(key: String) -> Result<Option<String>, CommandError> {
+    Ok(credentials::get(&key)?)
+}
+
+#[tauri::command]
+pub fn credential_set(key: String, value: String) -> Result<(), CommandError> {
+    Ok(credentials::set(&key, &value)?)
+}
+
+#[tauri::command]
+pub fn credential_delete(key: String) -> Result<(), CommandError> {
+    Ok(credentials::delete(&key)?)
+}
+
+// Local engine.
+
+#[tauri::command]
+pub fn engine_status(state: State<'_, AppState>) -> EngineStatus {
+    state.engine.status()
+}
+
+/// Restart so the engine picks up changed provider settings. Blocking work runs off the UI thread.
+#[tauri::command]
+pub async fn engine_restart(app: AppHandle) -> Result<EngineStatus, CommandError> {
+    blocking(app, |state| Ok(state.engine.restart())).await
+}
+
+// Provider settings. Write-only from the WebView: it can learn whether a field is set, never its value.
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderFieldStatus {
+    field: &'static str,
+    configured: bool,
+}
+
+#[tauri::command]
+pub fn provider_keys_status() -> Result<Vec<ProviderFieldStatus>, CommandError> {
+    PROVIDER_FIELDS
+        .iter()
+        .map(|(field, _)| {
+            let configured = credentials::runtime_get(&credentials::provider_key_name(field)?)?.is_some();
+            Ok(ProviderFieldStatus { field, configured })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn provider_key_set(field: String, value: String) -> Result<(), CommandError> {
+    let name = credentials::provider_key_name(&field)?;
+    let value = validate_provider_value(&field, &value)?;
+    Ok(credentials::runtime_set(&name, value)?)
+}
+
+#[tauri::command]
+pub fn provider_key_delete(field: String) -> Result<(), CommandError> {
+    Ok(credentials::runtime_delete(&credentials::provider_key_name(&field)?)?)
+}
+
+fn validate_provider_value<'a>(field: &str, value: &'a str) -> Result<&'a str, CommandError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(invalid("value is empty"));
+    }
+    if value.chars().any(|c| c.is_control() || c.is_whitespace()) && field != "custom_name" {
+        return Err(invalid("value must not contain spaces or control characters"));
+    }
+    if value.chars().any(char::is_control) {
+        return Err(invalid("value must not contain control characters"));
+    }
+    if field == "custom_base_url" && !(value.starts_with("https://") || value.starts_with("http://")) {
+        return Err(invalid("base URL must start with http:// or https://"));
+    }
+    if field == "custom_name" && value.chars().count() > 40 {
+        return Err(invalid("name must be 40 characters or fewer"));
+    }
+    Ok(value)
+}
+
+// Studio workspaces. Every path is relative to a folder the user picked (workspace.rs).
+
+#[tauri::command]
+pub async fn workspace_pick(app: AppHandle) -> Result<Option<WorkspaceRoot>, CommandError> {
+    blocking(app, |state| {
+        let Some(folder) = rfd::FileDialog::new().set_title("Open folder in PexVeth Studio").pick_folder() else {
+            return Ok(None);
+        };
+        Ok(Some(workspace::grant(&*db_lock(state)?, &folder)?))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn workspace_recent(state: State<'_, AppState>) -> Result<Vec<WorkspaceRoot>, CommandError> {
+    Ok(workspace::recent(&*lock(&state)?)?)
+}
+
+#[tauri::command]
+pub fn workspace_forget(state: State<'_, AppState>, root: String) -> Result<(), CommandError> {
+    Ok(workspace::forget(&*lock(&state)?, &root)?)
+}
+
+/// Ask, in a native dialog the page cannot draw or click, whether commands may run in `root`.
+#[tauri::command]
+pub async fn workspace_trust(app: AppHandle, root: String) -> Result<bool, CommandError> {
+    blocking(app, move |state| {
+        workspace::granted_root(&*db_lock(state)?, &root)?;
+        let answer = rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Warning)
+            .set_title("Allow commands in this folder?")
+            .set_description(format!(
+                "PexVeth Studio wants to run commands (terminal, Git, build tools) in:\n\n{root}\n\nOnly allow this for folders you trust. Commands suggested by an AI assistant will still ask you before they run."
+            ))
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show();
+        let trusted = matches!(answer, rfd::MessageDialogResult::Yes);
+        if trusted {
+            workspace::set_trusted(&*db_lock(state)?, &root, true)?;
+        }
+        Ok(trusted)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn workspace_untrust(state: State<'_, AppState>, root: String) -> Result<(), CommandError> {
+    Ok(workspace::set_trusted(&*lock(&state)?, &root, false)?)
+}
+
+#[tauri::command]
+pub async fn fs_list(app: AppHandle, root: String, dir: String) -> Result<Vec<DirEntry>, CommandError> {
+    blocking(app, move |state| {
+        let base = workspace::granted_root(&*db_lock(state)?, &root)?;
+        Ok(workspace::list(&base, &dir)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn fs_read(app: AppHandle, root: String, path: String) -> Result<FileContent, CommandError> {
+    blocking(app, move |state| {
+        let base = workspace::granted_root(&*db_lock(state)?, &root)?;
+        Ok(workspace::read(&base, &path)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn fs_write(
+    app: AppHandle,
+    root: String,
+    path: String,
+    content: String,
+    expected_modified_ms: Option<u64>,
+) -> Result<u64, CommandError> {
+    blocking(app, move |state| {
+        let base = workspace::granted_root(&*db_lock(state)?, &root)?;
+        Ok(workspace::write(&base, &path, &content, expected_modified_ms)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn fs_create(app: AppHandle, root: String, path: String, dir: bool) -> Result<(), CommandError> {
+    blocking(app, move |state| {
+        let base = workspace::granted_root(&*db_lock(state)?, &root)?;
+        Ok(workspace::create(&base, &path, dir)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn fs_rename(app: AppHandle, root: String, from: String, to: String) -> Result<(), CommandError> {
+    blocking(app, move |state| {
+        let base = workspace::granted_root(&*db_lock(state)?, &root)?;
+        Ok(workspace::rename(&base, &from, &to)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn fs_trash(app: AppHandle, root: String, path: String) -> Result<(), CommandError> {
+    blocking(app, move |state| {
+        let base = workspace::granted_root(&*db_lock(state)?, &root)?;
+        Ok(workspace::trash(&base, &path)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn fs_index(app: AppHandle, root: String) -> Result<Vec<String>, CommandError> {
+    blocking(app, move |state| {
+        let base = workspace::granted_root(&*db_lock(state)?, &root)?;
+        Ok(workspace::index(&base))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn fs_search(app: AppHandle, root: String, query: String) -> Result<Vec<SearchMatch>, CommandError> {
+    if query.chars().count() > 200 {
+        return Err(invalid("search text is too long"));
+    }
+    blocking(app, move |state| {
+        let base = workspace::granted_root(&*db_lock(state)?, &root)?;
+        Ok(workspace::search(&base, &query, 500))
+    })
+    .await
+}
+
+// Commands and Git: trusted workspaces only (runner.rs).
+
+#[tauri::command]
+pub fn process_spawn(app: AppHandle, state: State<'_, AppState>, root: String, command: String) -> Result<u32, CommandError> {
+    let cwd = workspace::trusted_root(&*lock(&state)?, &root)?;
+    Ok(state.runner.spawn(app, &cwd, &command)?)
+}
+
+#[tauri::command]
+pub fn process_kill(state: State<'_, AppState>, id: u32) -> bool {
+    state.runner.kill(id)
+}
+
+#[tauri::command]
+pub async fn git_status(app: AppHandle, root: String) -> Result<GitStatus, CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        Ok(runner::git_status(&cwd)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_diff(app: AppHandle, root: String, path: String) -> Result<String, CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        // Validates that the path stays inside the workspace before Git sees it.
+        workspace::resolve(&cwd, &path)?;
+        Ok(runner::git_diff(&cwd, &path)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_commit(app: AppHandle, root: String, message: String) -> Result<String, CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        Ok(runner::git_commit(&cwd, &message)?)
+    })
+    .await
+}
+
+// Updates.
+
+/** Releases are published here; nothing else may be opened by this command. */
+const RELEASES_URL: &str = "https://github.com/Allen73737/PexVeth/releases";
+
+/// The URL if it is this project's GitHub releases page (or a page under it) and plainly formed.
+fn release_url(url: &str) -> Option<&str> {
+    let rest = url.strip_prefix(RELEASES_URL)?;
+    let ok = (rest.is_empty() || rest.starts_with('/'))
+        && !rest.contains("..")
+        && rest.len() <= 200
+        && rest.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c));
+    ok.then_some(url)
+}
+
+/// Open a PexVeth release page in the user's default browser.
+#[tauri::command]
+pub fn open_release_page(url: String) -> Result<(), CommandError> {
+    let url = release_url(&url).ok_or_else(|| invalid("only PexVeth release pages can be opened"))?;
+    #[cfg(windows)]
+    {
+        // explorer.exe hands a URL to the default browser; no shell is involved.
+        std::process::Command::new("explorer.exe")
+            .arg(url)
+            .spawn()
+            .map_err(|e| CommandError { code: "process_error", message: e.to_string() })?;
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(url)
+            .spawn()
+            .map_err(|e| CommandError { code: "process_error", message: e.to_string() })?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_provider_value;
+
+    #[test]
+    fn only_project_release_pages_can_be_opened() {
+        use super::release_url;
+        assert!(release_url("https://github.com/Allen73737/PexVeth/releases").is_some());
+        assert!(release_url("https://github.com/Allen73737/PexVeth/releases/tag/v0.2.0").is_some());
+        for bad in [
+            "https://github.com/Allen73737/PexVeth/releasesX",
+            "https://github.com/Allen73737/PexVeth/releases/../../evil",
+            "https://github.com/Allen73737/PexVeth/releases/tag/v1 & calc",
+            "https://evil.example/https://github.com/Allen73737/PexVeth/releases",
+            "file:///C:/Windows/System32/calc.exe",
+        ] {
+            assert!(release_url(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn provider_values_are_trimmed_and_validated() {
+        assert_eq!(validate_provider_value("groq", "  gsk_abc  ").unwrap(), "gsk_abc");
+        assert!(validate_provider_value("groq", "   ").is_err());
+        assert!(validate_provider_value("groq", "gsk abc").is_err());
+        assert!(validate_provider_value("custom_base_url", "ftp://x").is_err());
+        assert!(validate_provider_value("custom_base_url", "http://127.0.0.1:8080/v1").is_ok());
+        assert_eq!(validate_provider_value("custom_name", "My vLLM box").unwrap(), "My vLLM box");
+    }
 }

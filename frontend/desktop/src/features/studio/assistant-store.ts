@@ -1,0 +1,145 @@
+import { create } from "zustand";
+import { notify } from "../../stores/notifications";
+import { errorCode, errorMessage, readFile, writeFile } from "./native";
+import type { AssistantMode } from "./proposals";
+import { useStudio } from "./store";
+
+export interface AssistantMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  /** Resolved model for assistant replies. */
+  model?: string;
+  error?: string;
+  streaming?: boolean;
+}
+
+/** One reviewed action, for the Agents activity log. Checkpoints let an applied change be undone. */
+export interface ActivityEntry {
+  id: string;
+  at: number;
+  workspace: string;
+  kind: "apply" | "run";
+  /** File path or command. */
+  target: string;
+  status: "applied" | "undone" | "ran" | "failed";
+  /** Contents before the change (`null` when the file did not exist). Memory only. */
+  before?: string | null;
+  after?: string;
+  detail?: string;
+}
+
+/** `${messageId}:${index}` → what the user decided about that proposal. */
+export type ProposalDecision = { state: "applied"; activityId: string } | { state: "discarded" } | { state: "ran"; activityId: string };
+
+interface AssistantState {
+  mode: AssistantMode;
+  messages: AssistantMessage[];
+  decisions: Record<string, ProposalDecision>;
+  activity: ActivityEntry[];
+  setMode: (mode: AssistantMode) => void;
+  push: (m: AssistantMessage) => void;
+  patch: (id: string, patch: Partial<AssistantMessage>) => void;
+  clear: () => void;
+  decide: (key: string, decision: ProposalDecision) => void;
+  applyFile: (key: string, path: string, content: string) => Promise<void>;
+  undo: (activityId: string) => Promise<void>;
+  recordRun: (key: string | null, command: string, ok: boolean, detail?: string) => string;
+}
+
+let seq = 0;
+export const newId = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${(seq++).toString(36)}`;
+
+export const useAssistant = create<AssistantState>()((set, get) => ({
+  mode: "agent",
+  messages: [],
+  decisions: {},
+  activity: [],
+  setMode: (mode) => set({ mode }),
+  push: (m) => set((s) => ({ messages: [...s.messages, m] })),
+  patch: (id, patch) => set((s) => ({ messages: s.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) })),
+  clear: () => set({ messages: [], decisions: {} }),
+  decide: (key, decision) => set((s) => ({ decisions: { ...s.decisions, [key]: decision } })),
+
+  applyFile: async (key, path, content) => {
+    const studio = useStudio.getState();
+    const root = studio.root;
+    if (!root) return;
+    try {
+      // Read the current disk state so the checkpoint is exact and the write is conflict-checked.
+      let before: string | null = null;
+      let modifiedMs: number | null = null;
+      try {
+        const current = await readFile(root.path, path);
+        if (current.binary) throw new Error("That file is binary; the assistant can only edit text files.");
+        before = current.content;
+        modifiedMs = current.modifiedMs;
+      } catch (err) {
+        // Only a missing file means "create"; anything else (too large, forbidden) must stop here,
+        // or we would overwrite a file without a checkpoint.
+        if (errorCode(err) !== "not_found") throw err;
+      }
+      const openTab = studio.tabs.find((t) => t.path === path);
+      if (openTab && openTab.content !== openTab.saved) {
+        throw new Error(`${path} has unsaved changes in the editor. Save or revert them first.`);
+      }
+      const nextModified = await writeFile(root.path, path, content, modifiedMs);
+      const activityId = newId("act");
+      const entry: ActivityEntry = { id: activityId, at: Date.now(), workspace: root.name, kind: "apply", target: path, status: "applied", before, after: content };
+      set((s) => ({
+        activity: [entry, ...s.activity].slice(0, 200),
+        decisions: { ...s.decisions, [key]: { state: "applied", activityId } },
+      }));
+      if (openTab) {
+        useStudio.setState((s) => ({
+          tabs: s.tabs.map((t) => (t.path === path ? { ...t, content, saved: content, modifiedMs: nextModified, conflict: false } : t)),
+        }));
+      }
+      studio.touch();
+      notify({ tone: "success", title: `Applied changes to ${path}` });
+    } catch (err) {
+      notify({ tone: "error", title: `Could not apply changes to ${path}`, description: errorMessage(err) });
+    }
+  },
+
+  undo: async (activityId) => {
+    const entry = get().activity.find((a) => a.id === activityId);
+    const root = useStudio.getState().root;
+    if (!entry || entry.kind !== "apply" || entry.status !== "applied" || !root) return;
+    if (entry.workspace !== root.name) {
+      notify({ tone: "warning", title: `Open ${entry.workspace} in Studio to undo this change` });
+      return;
+    }
+    try {
+      const current = await readFile(root.path, entry.target);
+      if (current.content !== entry.after) {
+        throw new Error("The file has changed since this edit was applied, so undoing could lose later work.");
+      }
+      if (entry.before === null || entry.before === undefined) {
+        const { trashEntry } = await import("./native");
+        await trashEntry(root.path, entry.target);
+        useStudio.getState().dropPaths(entry.target);
+      } else {
+        const modifiedMs = await writeFile(root.path, entry.target, entry.before, current.modifiedMs);
+        useStudio.setState((s) => ({
+          tabs: s.tabs.map((t) => (t.path === entry.target ? { ...t, content: entry.before!, saved: entry.before!, modifiedMs } : t)),
+        }));
+        useStudio.getState().touch();
+      }
+      set((s) => ({ activity: s.activity.map((a) => (a.id === activityId ? { ...a, status: "undone" } : a)) }));
+      notify({ tone: "success", title: `Undid the change to ${entry.target}` });
+    } catch (err) {
+      notify({ tone: "error", title: "Could not undo", description: errorMessage(err) });
+    }
+  },
+
+  recordRun: (key, command, ok, detail) => {
+    const activityId = newId("act");
+    const workspace = useStudio.getState().root?.name ?? "";
+    set((s) => ({
+      activity: [{ id: activityId, at: Date.now(), workspace, kind: "run" as const, target: command, status: ok ? ("ran" as const) : ("failed" as const), detail }, ...s.activity].slice(0, 200),
+      decisions: key && ok ? { ...s.decisions, [key]: { state: "ran", activityId } } : s.decisions,
+    }));
+    return activityId;
+  },
+}));

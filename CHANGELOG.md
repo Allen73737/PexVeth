@@ -3,7 +3,49 @@
 All notable changes are recorded here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning: SemVer, pre-1.0 while in milestones.
 
-## [Unreleased]: Milestone 0
+## [Unreleased]: Milestones 1–8
+
+### Added (M8 round)
+- **Tool calling in the API**: OpenAI-style `tools` and `tool_calls`, plain and streaming.
+- **Edit and resend** any earlier message in Chat.
+- **Settings → Updates** (checks GitHub releases) and **Settings → Keyboard shortcuts**.
+
+### Added (M7, UI pass)
+- **Projects**: group chats with shared instructions; start or move chats into a project.
+- **Skills** (Extensions): reusable prompts with fill-in fields, starter library, use from Chat.
+- **Integrations**: live connection status for providers, local runtimes, the API and the engine.
+- **Chat export**: copy or download a conversation as Markdown.
+- Larger, full-width interface: 15 px base type, labelled navigation, card layouts, blurred dialogs.
+
+### Fixed
+- The desktop engine is now shut down gracefully, so its database cannot be left damaged.
+- Loading spinners were invisible; dialog backdrops only covered part of the page.
+
+## [Unreleased]: Milestones 1–6
+
+### Added
+- **Installable app with its own engine** (D-011): the backend, Node.js and PGlite ship inside the app and
+  start automatically on 127.0.0.1; secrets are generated on first run and kept in Windows Credential Manager.
+- **Provider keys in Settings → Providers**, stored in Credential Manager and write-only from the UI.
+- **Accounts**: register, sign in, sessions per device, sign-out of other devices, rate limiting, audit log.
+- **Model providers**: Groq, OpenRouter, NVIDIA NIM, Cloudflare Workers AI, Ollama, LM Studio, any
+  OpenAI-compatible endpoint; free/local/paid labels; retries, circuit breakers, fallback that never
+  picks a paid model without consent.
+- **Chat**: saved conversations, streaming with visible model, stop/regenerate, rename/pin/delete,
+  search across titles and messages, text and code file attachments.
+- **API**: OpenAI-compatible gateway, API keys shown once, model allow-lists, paid opt-in, usage.
+- **Studio** (D-012): open folders, file explorer, CodeMirror editor with brand syntax colours, quick open,
+  search in files, Git status/diff/commit, terminal panel, atomic saves with conflict detection, Recycle
+  Bin deletes, per-folder command trust confirmed in a native dialog.
+- **Studio assistant and Agents view** (D-013): Ask and Agent modes; proposed edits reviewed as diffs and
+  applied with a click, commands run with a click, undo for applied edits.
+
+### Fixed
+- Chat answers were saved after the stream closed, so an immediate refresh could miss them.
+- A streaming user message could appear twice.
+- Studio listed files before folders, and treated `/x` as a workspace path instead of refusing it.
+
+## Milestone 0
 
 ### Added
 - Monorepo with separated `frontend/`, `backend/`, `packages/`, `infrastructure/`, `docs/` (pnpm workspaces).

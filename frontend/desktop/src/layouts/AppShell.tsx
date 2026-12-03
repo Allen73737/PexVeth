@@ -4,6 +4,7 @@ import { Spinner } from "@pexveth/shared-ui";
 import { CommandPalette } from "../components/CommandPalette";
 import { NavRail } from "../components/NavRail";
 import { StatusBar } from "../components/StatusBar";
+import { Toaster } from "../components/Toaster";
 import { TitleBar } from "../components/TitleBar";
 import { useGlobalShortcuts } from "../hooks/useGlobalShortcuts";
 import { useApplyTheme } from "../hooks/useTheme";
@@ -50,6 +51,7 @@ export function AppShell() {
       </div>
       <StatusBar resolvedTheme={resolvedTheme} />
       <CommandPalette />
+      <Toaster />
     </div>
   );
 }

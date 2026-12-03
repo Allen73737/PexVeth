@@ -1,0 +1,286 @@
+import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import type { ConversationDetail, ConversationSummary, StoredMessage, UpdateConversationRequest } from "@pexveth/api-contracts";
+import { createId } from "@pexveth/shared-utils";
+import { AppError } from "../../core/errors";
+import type { Database } from "../../database/client";
+import { conversations, messages, projects, type RouteTrailEntry } from "../../database/schema";
+
+type ConversationRow = typeof conversations.$inferSelect;
+type MessageRow = typeof messages.$inferSelect;
+
+export const DEFAULT_TITLE = "New chat";
+const MAX_HISTORY_MESSAGES = 200;
+
+/** First line of the first message, trimmed to a readable title. */
+export function deriveTitle(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line.length <= 60) return line || DEFAULT_TITLE;
+  const cut = line.slice(0, 60);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 30 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/** Escape LIKE wildcards so user text matches literally (Postgres' default escape is backslash). */
+export function likePattern(query: string): string {
+  return `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/** About `radius` characters either side of the first case-insensitive match, on one line. */
+export function snippetAround(text: string, query: string, radius = 60): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const at = flat.toLowerCase().indexOf(query.toLowerCase());
+  if (at < 0) return flat.slice(0, radius * 2);
+  const start = Math.max(0, at - radius);
+  const end = Math.min(flat.length, at + query.length + radius);
+  return `${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
+}
+
+function toSummary(row: ConversationRow): ConversationSummary {
+  return {
+    id: row.id,
+    title: row.title,
+    modelRef: row.modelRef,
+    pinned: row.pinned,
+    projectId: row.projectId,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function toMessage(row: MessageRow): StoredMessage {
+  return {
+    id: row.id,
+    role: row.role,
+    content: row.content,
+    modelRef: row.modelRef,
+    status: row.status,
+    errorCode: row.errorCode,
+    inputTokens: row.inputTokens,
+    outputTokens: row.outputTokens,
+    latencyMs: row.latencyMs,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export interface AssistantRecord {
+  content: string;
+  modelRef: string | null;
+  routedVia: RouteTrailEntry[];
+  status: "complete" | "cancelled" | "error";
+  errorCode: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  usageSource: "provider_reported" | "estimated" | null;
+  latencyMs: number;
+}
+
+export class ConversationService {
+  constructor(private readonly db: Database) {}
+
+  /** Throws not_found unless the project exists and belongs to `ownerId`. */
+  private async assertProject(ownerId: string, projectId: string): Promise<void> {
+    const [row] = await this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.id, projectId), eq(projects.ownerId, ownerId)))
+      .limit(1);
+    if (!row) throw new AppError("not_found", "Project not found");
+  }
+
+  async list(ownerId: string, query?: string, projectId?: string): Promise<ConversationSummary[]> {
+    const q = query?.trim();
+    if (q) return this.search(ownerId, q);
+    const rows = await this.db
+      .select()
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.ownerId, ownerId),
+          isNull(conversations.archivedAt),
+          projectId ? eq(conversations.projectId, projectId) : undefined,
+        ),
+      )
+      .orderBy(desc(conversations.pinned), desc(conversations.updatedAt))
+      .limit(500);
+    return rows.map(toSummary);
+  }
+
+  /** Conversations whose title or any message contains `query` (case-insensitive), newest first. */
+  private async search(ownerId: string, query: string): Promise<ConversationSummary[]> {
+    const pattern = likePattern(query);
+    const rows = await this.db
+      .select()
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.ownerId, ownerId),
+          isNull(conversations.archivedAt),
+          or(
+            ilike(conversations.title, pattern),
+            exists(
+              this.db
+                .select({ one: sql`1` })
+                .from(messages)
+                .where(and(eq(messages.conversationId, conversations.id), ilike(messages.content, pattern))),
+            ),
+          ),
+        ),
+      )
+      .orderBy(desc(conversations.updatedAt))
+      .limit(50);
+    if (rows.length === 0) return [];
+    const hits = await this.db
+      .select({ conversationId: messages.conversationId, content: messages.content })
+      .from(messages)
+      .where(and(inArray(messages.conversationId, rows.map((r) => r.id)), ilike(messages.content, pattern)))
+      .orderBy(asc(messages.createdAt));
+    const first = new Map<string, string>();
+    for (const h of hits) if (!first.has(h.conversationId)) first.set(h.conversationId, h.content);
+    return rows.map((row) => {
+      const text = first.get(row.id);
+      return { ...toSummary(row), snippet: text ? snippetAround(text, query) : null };
+    });
+  }
+
+  async create(ownerId: string, input: { title?: string; modelRef?: string; projectId?: string }): Promise<ConversationSummary> {
+    if (input.projectId) await this.assertProject(ownerId, input.projectId);
+    const [row] = await this.db
+      .insert(conversations)
+      .values({
+        id: createId("conversation"),
+        ownerId,
+        title: input.title ?? DEFAULT_TITLE,
+        modelRef: input.modelRef ?? null,
+        projectId: input.projectId ?? null,
+      })
+      .returning();
+    if (!row) throw new AppError("internal_error", "Could not create the conversation");
+    return toSummary(row);
+  }
+
+  async get(ownerId: string, id: string): Promise<ConversationDetail> {
+    const row = await this.require(ownerId, id);
+    const rows = await this.db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, id))
+      .orderBy(asc(messages.createdAt), asc(messages.id));
+    return { conversation: { ...toSummary(row), instructions: row.instructions }, messages: rows.map(toMessage) };
+  }
+
+  async update(ownerId: string, id: string, patch: UpdateConversationRequest): Promise<ConversationSummary> {
+    await this.require(ownerId, id);
+    if (patch.projectId) await this.assertProject(ownerId, patch.projectId);
+    const [row] = await this.db
+      .update(conversations)
+      .set({
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+        ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
+        ...(patch.modelRef !== undefined ? { modelRef: patch.modelRef } : {}),
+        ...(patch.projectId !== undefined ? { projectId: patch.projectId } : {}),
+        updatedAt: new Date(),
+        version: sql`${conversations.version} + 1`,
+      })
+      .where(and(eq(conversations.id, id), eq(conversations.ownerId, ownerId)))
+      .returning();
+    if (!row) throw new AppError("not_found", "Conversation not found");
+    return toSummary(row);
+  }
+
+  async remove(ownerId: string, id: string): Promise<void> {
+    const deleted = await this.db
+      .delete(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.ownerId, ownerId)))
+      .returning({ id: conversations.id });
+    if (deleted.length === 0) throw new AppError("not_found", "Conversation not found");
+  }
+
+  /**
+   * Stores the user's message (unless regenerating) and returns the history to send to the model.
+   * Regenerating deletes the chosen assistant message and everything after it.
+   */
+  async prepareReply(
+    ownerId: string,
+    id: string,
+    input: { content: string; modelRef: string; regenerateFrom?: string; editFrom?: string },
+  ): Promise<{ userMessageId: string | null; history: { role: "system" | "user" | "assistant"; content: string }[] }> {
+    const convo = await this.require(ownerId, id);
+    let userMessageId: string | null = null;
+
+    if (input.editFrom) {
+      const [target] = await this.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.id, input.editFrom), eq(messages.conversationId, id)))
+        .limit(1);
+      if (!target || target.role !== "user") throw new AppError("not_found", "Message to edit not found");
+      await this.db.delete(messages).where(and(eq(messages.conversationId, id), gte(messages.createdAt, target.createdAt)));
+      userMessageId = createId("message");
+      await this.db.insert(messages).values({ id: userMessageId, conversationId: id, role: "user", content: input.content });
+    } else if (input.regenerateFrom) {
+      const [target] = await this.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.id, input.regenerateFrom), eq(messages.conversationId, id)))
+        .limit(1);
+      if (!target || target.role !== "assistant") throw new AppError("not_found", "Message to regenerate not found");
+      await this.db.delete(messages).where(and(eq(messages.conversationId, id), gte(messages.createdAt, target.createdAt)));
+    } else {
+      userMessageId = createId("message");
+      await this.db.insert(messages).values({ id: userMessageId, conversationId: id, role: "user", content: input.content });
+    }
+
+    const isFirst = convo.title === DEFAULT_TITLE && !input.regenerateFrom;
+    await this.db
+      .update(conversations)
+      .set({
+        modelRef: input.modelRef,
+        updatedAt: new Date(),
+        version: sql`${conversations.version} + 1`,
+        ...(isFirst ? { title: deriveTitle(input.content) } : {}),
+      })
+      .where(eq(conversations.id, id));
+
+    const rows = await this.db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, id))
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .limit(MAX_HISTORY_MESSAGES);
+    // Failed or cancelled-empty answers are not sent back to the model as context.
+    const history = rows
+      .reverse()
+      .filter((m) => m.status === "complete" || (m.role === "assistant" && m.content.length > 0))
+      .map((m) => ({ role: m.role, content: m.content }));
+    if (convo.instructions?.trim()) history.unshift({ role: "system", content: convo.instructions });
+    // Project instructions come first, so a chat's own instructions can refine them.
+    if (convo.projectId) {
+      const [project] = await this.db
+        .select({ name: projects.name, instructions: projects.instructions })
+        .from(projects)
+        .where(eq(projects.id, convo.projectId))
+        .limit(1);
+      if (project?.instructions.trim()) {
+        history.unshift({ role: "system", content: `Project "${project.name}" instructions:\n${project.instructions}` });
+      }
+    }
+    return { userMessageId, history };
+  }
+
+  async saveAssistant(conversationId: string, id: string, record: AssistantRecord): Promise<void> {
+    await this.db.insert(messages).values({ id, conversationId, role: "assistant", ...record });
+    await this.db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, conversationId));
+  }
+
+  private async require(ownerId: string, id: string): Promise<ConversationRow> {
+    const [row] = await this.db
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.ownerId, ownerId)))
+      .limit(1);
+    // Someone else's conversation looks exactly like a missing one.
+    if (!row) throw new AppError("not_found", "Conversation not found");
+    return row;
+  }
+}

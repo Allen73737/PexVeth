@@ -12,12 +12,13 @@
     "dev:web": "pnpm --filter @pexveth/desktop dev",
     "dev:desktop": "pnpm --filter @pexveth/desktop tauri dev",
     "build": "pnpm -r --workspace-concurrency=1 build",
-    "build:desktop": "pnpm --filter @pexveth/desktop tauri build",
+    "build:desktop": "node scripts/bundle-runtime.mjs && pnpm --filter @pexveth/desktop tauri build",
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
     "lint": "eslint .",
     "test": "pnpm -r --workspace-concurrency=1 test",
     "test:rust": "cargo test --manifest-path frontend/desktop/src-tauri/Cargo.toml",
-    "check": "pnpm typecheck && pnpm lint && pnpm test"
+    "check": "pnpm typecheck && pnpm lint && pnpm test",
+    "build:runtime": "node scripts/bundle-runtime.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

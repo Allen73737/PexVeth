@@ -1,13 +1,654 @@
-import { WorkspaceIntro } from "../../layouts/WorkspaceIntro";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowUp,
+  Bug,
+  Check,
+  ClipboardCopy,
+  Download,
+  Code2,
+  FileText,
+  Lightbulb,
+  MessagesSquare,
+  Paperclip,
+  Pencil,
+  PenLine,
+  Pin,
+  PinOff,
+  Plus,
+  RotateCcw,
+  Search,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
+import type { ConversationDetail, ConversationSummary, StoredMessage } from "@pexveth/api-contracts";
+import { Button, EmptyState, IconButton, Spinner, SplitPane } from "@pexveth/shared-ui";
+import { notify } from "../../stores/notifications";
+import { useSession } from "../../stores/session";
+import { AuthDialog } from "../account/AuthDialog";
+import { chatKeys, createConversation, deleteConversation, getConversation, listConversations, searchConversations, updateConversation } from "./api";
+import { attachmentsSize, composeMessage, MAX_ATTACHMENTS_CHARS, readAttachment, type Attachment } from "./attachments";
+import { Markdown } from "./Markdown";
+import { ModelPicker } from "./ModelPicker";
+import { ProjectPicker } from "./ProjectPicker";
+import { SkillPicker } from "./SkillPicker";
+import { conversationToMarkdown, exportFileName } from "./export";
+import { useChat } from "./store";
+import { useReply } from "./useReply";
 
-const SCOPE = [
-  "Conversations with history, search, folders, pins, branching and export",
-  "Streaming responses from Groq, OpenRouter, NVIDIA NIM, Cloudflare Workers AI, Ollama, LM Studio and custom endpoints",
-  "Capability-aware model selection, routing and visible fallback",
-  "Document, image and spreadsheet analysis; web research with real citations",
-  "Model Arena, parallel answers, synthesis, prompt library and custom assistants",
+/** Starter prompts on an empty chat. Clicking one fills the composer; nothing is sent until you press Enter. */
+const STARTERS = [
+  { icon: Code2, title: "Explain code", prompt: "Explain what this code does, step by step, and point out any bugs:\n\n" },
+  { icon: Bug, title: "Debug an error", prompt: "I'm getting this error. What causes it and how do I fix it?\n\n" },
+  { icon: Lightbulb, title: "Plan a feature", prompt: "Help me plan this feature: goals, data model, API and edge cases.\n\nFeature: " },
+  { icon: PenLine, title: "Write clearly", prompt: "Rewrite this to be clear and concise, keeping the meaning:\n\n" },
 ];
 
 export default function ChatWorkspace() {
-  return <WorkspaceIntro id="chat" milestone={3} scope={SCOPE} />;
+  const status = useSession((s) => s.status);
+  const width = useChat((s) => s.sidebarWidth);
+  const setWidth = useChat((s) => s.setSidebarWidth);
+
+  if (status === "restoring") {
+    return (
+      <div className="shell__loading">
+        <Spinner label="Restoring session" />
+      </div>
+    );
+  }
+  if (status !== "signed_in") return <SignedOutChat />;
+
+  return (
+    <SplitPane side={<ConversationList />} size={width} onSizeChange={setWidth} min={200} max={420} label="Resize conversation list">
+      <ChatView />
+    </SplitPane>
+  );
+}
+
+function SignedOutChat() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="chat-empty">
+      <EmptyState
+        icon={<MessagesSquare size={28} strokeWidth={1.5} />}
+        title="Sign in to start chatting"
+        actions={
+          <Button variant="primary" onClick={() => setOpen(true)}>
+            Sign in
+          </Button>
+        }
+      >
+        Chat runs through the PexVeth service, which keeps your conversations and routes each message to a free or local model
+        unless you allow paid ones.
+      </EmptyState>
+      <AuthDialog open={open} mode="sign_in" onClose={() => setOpen(false)} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar
+// ---------------------------------------------------------------------------
+
+function ConversationList() {
+  const queryClient = useQueryClient();
+  const activeId = useChat((s) => s.activeId);
+  const setActive = useChat((s) => s.setActive);
+  const modelRef = useChat((s) => s.modelRef);
+  const list = useQuery({ queryKey: chatKeys.list, queryFn: listConversations });
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(search.trim()), 250);
+    return () => clearTimeout(t);
+  }, [search]);
+  const results = useQuery({ queryKey: ["chat", "search", query], queryFn: () => searchConversations(query), enabled: query.length > 0 });
+
+  const create = useMutation({
+    mutationFn: () => createConversation(modelRef === "auto" ? undefined : modelRef),
+    onSuccess: (c) => {
+      queryClient.setQueryData<ConversationSummary[]>(chatKeys.list, (old) => [c, ...(old ?? [])]);
+      setActive(c.id);
+    },
+    onError: (err) => notify({ tone: "error", title: "Could not start a chat", description: err.message }),
+  });
+
+  // Drop a remembered selection that no longer exists (deleted elsewhere, other account).
+  useEffect(() => {
+    if (list.data && activeId && !list.data.some((c) => c.id === activeId)) setActive(null);
+  }, [activeId, list.data, setActive]);
+
+  return (
+    <aside className="convos" aria-label="Conversations">
+      <div className="convos__head">
+        <Button variant="primary" className="convos__new" icon={<Plus size={14} strokeWidth={2} />} disabled={create.isPending} onClick={() => create.mutate()}>
+          New chat
+        </Button>
+        <div className="convos__search" role="search">
+          <Search size={13} strokeWidth={1.75} aria-hidden className="convos__search-icon" />
+          <input
+            className="input input--sm"
+            type="search"
+            aria-label="Search conversations"
+            placeholder="Search chats"
+            maxLength={200}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setSearch("")}
+          />
+        </div>
+      </div>
+      {query ? (
+        results.isPending ? (
+          <div className="convos__state">
+            <Spinner label="Searching" />
+          </div>
+        ) : results.isError ? (
+          <p className="convos__state" role="alert">
+            Search failed: {results.error.message}
+          </p>
+        ) : results.data.length === 0 ? (
+          <p className="convos__state muted">No chats match “{query}”.</p>
+        ) : (
+          <ul className="convos__list" aria-label="Search results">
+            {results.data.map((c) => (
+              <li key={c.id}>
+                <button type="button" className="convos__result" data-active={c.id === activeId || undefined} onClick={() => setActive(c.id)}>
+                  <span className="convos__result-title">{c.title}</span>
+                  {c.snippet && <span className="convos__result-snippet">{c.snippet}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )
+      ) : list.isPending ? (
+        <div className="convos__state">
+          <Spinner label="Loading conversations" />
+        </div>
+      ) : list.isError ? (
+        <div className="convos__state" role="alert">
+          <p>Could not load conversations.</p>
+          <Button size="sm" onClick={() => void list.refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : list.data.length === 0 ? (
+        <p className="convos__state muted">No conversations yet.</p>
+      ) : (
+        <ul className="convos__list">
+          {list.data.map((c) => (
+            <ConversationRow key={c.id} convo={c} active={c.id === activeId} onSelect={() => setActive(c.id)} />
+          ))}
+        </ul>
+      )}
+    </aside>
+  );
+}
+
+function ConversationRow({ convo, active, onSelect }: { convo: ConversationSummary; active: boolean; onSelect: () => void }) {
+  const queryClient = useQueryClient();
+  const setActive = useChat((s) => s.setActive);
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(convo.title);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const update = useMutation({
+    mutationFn: (patch: { title?: string; pinned?: boolean }) => updateConversation(convo.id, patch),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: chatKeys.list }),
+    onError: (err) => notify({ tone: "error", title: "Could not update the chat", description: err.message }),
+  });
+  const remove = useMutation({
+    mutationFn: () => deleteConversation(convo.id),
+    onSuccess: () => {
+      if (active) setActive(null);
+      queryClient.removeQueries({ queryKey: chatKeys.detail(convo.id) });
+      void queryClient.invalidateQueries({ queryKey: chatKeys.list });
+    },
+    onError: (err) => notify({ tone: "error", title: "Could not delete the chat", description: err.message }),
+  });
+
+  if (editing) {
+    const save = (e: FormEvent) => {
+      e.preventDefault();
+      const next = title.trim();
+      if (next && next !== convo.title) update.mutate({ title: next });
+      setEditing(false);
+    };
+    return (
+      <li className="convos__item convos__item--editing">
+        <form onSubmit={save} className="convos__rename">
+          <input
+            className="input input--sm"
+            autoFocus
+            aria-label="Chat title"
+            value={title}
+            maxLength={200}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
+            onBlur={save}
+          />
+        </form>
+      </li>
+    );
+  }
+
+  if (confirmDelete) {
+    return (
+      <li className="convos__item convos__item--confirm" role="group" aria-label={`Delete ${convo.title}?`}>
+        <span>Delete this chat?</span>
+        <IconButton label="Confirm delete" onClick={() => remove.mutate()} disabled={remove.isPending}>
+          <Check size={14} />
+        </IconButton>
+        <IconButton label="Cancel delete" onClick={() => setConfirmDelete(false)}>
+          <X size={14} />
+        </IconButton>
+      </li>
+    );
+  }
+
+  return (
+    <li className="convos__item" data-active={active || undefined}>
+      <button type="button" className="convos__select" aria-current={active ? "true" : undefined} onClick={onSelect}>
+        {convo.pinned && <Pin size={12} strokeWidth={2} className="convos__pin" aria-label="Pinned" />}
+        <span className="convos__title">{convo.title}</span>
+      </button>
+      <div className="convos__actions">
+        <IconButton label={convo.pinned ? "Unpin" : "Pin"} onClick={() => update.mutate({ pinned: !convo.pinned })}>
+          {convo.pinned ? <PinOff size={13} /> : <Pin size={13} />}
+        </IconButton>
+        <IconButton
+          label="Rename"
+          onClick={() => {
+            setTitle(convo.title);
+            setEditing(true);
+          }}
+        >
+          <Pencil size={13} />
+        </IconButton>
+        <IconButton label="Delete" onClick={() => setConfirmDelete(true)}>
+          <Trash2 size={13} />
+        </IconButton>
+      </div>
+    </li>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Conversation
+// ---------------------------------------------------------------------------
+
+function ChatView() {
+  const activeId = useChat((s) => s.activeId);
+  const detail = useQuery({
+    queryKey: chatKeys.detail(activeId ?? ""),
+    queryFn: () => getConversation(activeId ?? ""),
+    enabled: !!activeId,
+  });
+
+  return (
+    <section className="chat" aria-label="Conversation">
+      <header className="chat__header">
+        <h1 className="chat__title">{activeId ? (detail.data?.conversation.title ?? "") : "New chat"}</h1>
+        <div className="chat__header-tools">
+          {activeId && detail.data && <ProjectPicker conversationId={activeId} projectId={detail.data.conversation.projectId ?? null} />}
+          {activeId && detail.data && detail.data.messages.length > 0 && <ExportButtons detail={detail.data} />}
+          <ModelPicker />
+        </div>
+      </header>
+      {activeId && detail.isPending ? (
+        <div className="chat__state">
+          <Spinner label="Loading conversation" />
+        </div>
+      ) : activeId && detail.isError ? (
+        <div className="chat__state" role="alert">
+          <p>Could not load this conversation: {detail.error.message}</p>
+          <Button size="sm" onClick={() => void detail.refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : (
+        <Thread conversationId={activeId} messages={detail.data?.messages ?? []} />
+      )}
+      <Composer conversationId={activeId} />
+    </section>
+  );
+}
+
+function Thread({ conversationId, messages }: { conversationId: string | null; messages: StoredMessage[] }) {
+  const streaming = useChat((s) => (s.streaming && s.streaming.conversationId === conversationId ? s.streaming : null));
+  const reply = useReply();
+  const end = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const pinnedToBottom = useRef(true);
+
+  useEffect(() => {
+    if (pinnedToBottom.current) end.current?.scrollIntoView({ block: "end" });
+  }, [messages.length, streaming?.text]);
+
+  if (!conversationId || (messages.length === 0 && !streaming)) {
+    return (
+      <div className="chat__thread chat__thread--empty">
+        <div className="chat__welcome">
+          <p className="page__eyebrow">PexVeth Chat</p>
+          <h2>What are we working on?</h2>
+          <p>Ask anything. Every reply shows which model answered, and any fallback is shown too.</p>
+          <ul className="starters" aria-label="Starter prompts">
+            {STARTERS.map((s) => (
+              <li key={s.title}>
+                <button type="button" className="starter" onClick={() => useChat.getState().setDraft(s.prompt)}>
+                  <s.icon size={18} strokeWidth={1.6} aria-hidden className="starter__icon" />
+                  <span className="starter__title">{s.title}</span>
+                  <span className="starter__text">{s.prompt}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    );
+  }
+
+  const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
+  return (
+    <div
+      className="chat__thread"
+      ref={scroller}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        pinnedToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      }}
+    >
+      <ol className="chat__messages" aria-live="off">
+        {visibleMessages(messages, streaming?.replacesFrom)
+          .filter((m) => m.role !== "system")
+          .map((m) => (
+            <MessageItem
+              key={m.id}
+              message={m}
+              onRegenerate={
+                !streaming && m.id === lastAssistant?.id ? () => void reply(conversationId, { content: "", regenerateFrom: m.id }) : undefined
+              }
+              onEdit={!streaming && m.role === "user" ? (content) => void reply(conversationId, { content, editFrom: m.id }) : undefined}
+            />
+          ))}
+        {streaming?.userText && !messages.some((m) => m.id === streaming.userMessageId) && (
+          <li className="msg msg--user">
+            <div className="msg__body">{streaming.userText}</div>
+          </li>
+        )}
+        {streaming && (
+          <li className="msg msg--assistant" aria-busy="true">
+            <p className="msg__meta">
+              {streaming.modelName ?? "Choosing a model…"}
+              {streaming.fallback && <span className="msg__fallback">fallback</span>}
+              {streaming.retrying && <span className="muted"> · {streaming.retrying}</span>}
+            </p>
+            {streaming.text ? <Markdown text={streaming.text} /> : !streaming.error && <span className="typing" aria-label="Generating" />}
+            {streaming.error && (
+              <p className="msg__error" role="alert">
+                <AlertTriangle size={14} /> {streaming.error.message}
+              </p>
+            )}
+          </li>
+        )}
+      </ol>
+      <div ref={end} />
+    </div>
+  );
+}
+
+/** While an edit or regenerate streams, hide the message being replaced and everything after it. */
+export function visibleMessages(messages: StoredMessage[], replacesFrom: string | undefined): StoredMessage[] {
+  if (!replacesFrom) return messages;
+  const i = messages.findIndex((m) => m.id === replacesFrom);
+  return i < 0 ? messages : messages.slice(0, i);
+}
+
+function MessageItem({
+  message,
+  onRegenerate,
+  onEdit,
+}: {
+  message: StoredMessage;
+  onRegenerate: (() => void) | undefined;
+  onEdit?: ((content: string) => void) | undefined;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(message.content);
+  if (message.role === "user") {
+    if (editing) {
+      const submit = () => {
+        const next = draft.trim();
+        if (!next || !onEdit) return;
+        setEditing(false);
+        onEdit(next);
+      };
+      return (
+        <li className="msg msg--user msg--editing">
+          <textarea
+            className="input input--area msg__edit"
+            aria-label="Edit message"
+            autoFocus
+            rows={Math.min(12, Math.max(3, draft.split("\n").length + 1))}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submit();
+              if (e.key === "Escape") setEditing(false);
+            }}
+          />
+          <div className="msg__edit-bar">
+            <span className="muted">Replies after this message will be replaced.</span>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" variant="primary" disabled={!draft.trim() || draft.trim() === message.content} onClick={submit}>
+              Save and resend
+            </Button>
+          </div>
+        </li>
+      );
+    }
+    return (
+      <li className="msg msg--user">
+        <div className="msg__body pv-selectable">{message.content}</div>
+        {onEdit && (
+          <button
+            type="button"
+            className="msg__action msg__edit-btn"
+            onClick={() => {
+              setDraft(message.content);
+              setEditing(true);
+            }}
+          >
+            <Pencil size={12} /> Edit
+          </button>
+        )}
+      </li>
+    );
+  }
+  const model = message.modelRef?.split(":").slice(1).join(":") ?? null;
+  const tokens = message.outputTokens != null ? `${message.outputTokens} tokens` : null;
+  const time = message.latencyMs != null ? `${(message.latencyMs / 1000).toFixed(1)}s` : null;
+  return (
+    <li className="msg msg--assistant">
+      {model && <p className="msg__meta">{model}</p>}
+      {message.content && (
+        <div className="pv-selectable">
+          <Markdown text={message.content} />
+        </div>
+      )}
+      {message.status === "error" && (
+        <p className="msg__error" role="status">
+          <AlertTriangle size={14} /> This answer failed{message.errorCode ? ` (${message.errorCode.replace(/_/g, " ")})` : ""}.
+        </p>
+      )}
+      {message.status === "cancelled" && <p className="msg__note">Stopped.</p>}
+      <div className="msg__footer">
+        {[tokens, time].filter(Boolean).join(" · ")}
+        {onRegenerate && (
+          <button type="button" className="msg__action" onClick={onRegenerate}>
+            <RotateCcw size={12} /> Regenerate
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Composer({ conversationId }: { conversationId: string | null }) {
+  const queryClient = useQueryClient();
+  const setActive = useChat((s) => s.setActive);
+  const modelRef = useChat((s) => s.modelRef);
+  const streaming = useChat((s) => s.streaming);
+  const reply = useReply();
+  const text = useChat((s) => s.draft);
+  const setText = useChat((s) => s.setDraft);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [starting, setStarting] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+
+  const attach = async (files: FileList | null) => {
+    if (!files) return;
+    const next = [...attachments];
+    for (const file of Array.from(files)) {
+      try {
+        const a = await readAttachment(file);
+        if (attachmentsSize([...next, a]) > MAX_ATTACHMENTS_CHARS) throw new Error("Attachments are too large in total. Remove one first.");
+        next.push(a);
+      } catch (err) {
+        notify({ tone: "warning", title: "Could not attach file", description: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    setAttachments(next);
+    if (picker.current) picker.current.value = "";
+  };
+
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+  }, [text]);
+
+  useEffect(() => area.current?.focus(), [conversationId]);
+  useEffect(() => {
+    const el = area.current;
+    if (el && text && document.activeElement !== el) {
+      el.focus();
+      el.setSelectionRange(text.length, text.length);
+    }
+    // Runs when a starter replaces the draft from outside the textarea.
+  }, [text]);
+
+  async function send(e?: FormEvent) {
+    e?.preventDefault();
+    const typed = text.trim();
+    if ((!typed && attachments.length === 0) || streaming || starting) return;
+    const content = composeMessage(typed || "Please review the attached file.", attachments);
+    let id = conversationId;
+    if (!id) {
+      setStarting(true);
+      try {
+        const c = await createConversation(modelRef === "auto" ? undefined : modelRef);
+        queryClient.setQueryData<ConversationSummary[]>(chatKeys.list, (old) => [c, ...(old ?? [])]);
+        setActive(c.id);
+        id = c.id;
+      } catch (err) {
+        notify({ tone: "error", title: "Could not start a chat", description: err instanceof Error ? err.message : undefined });
+        return;
+      } finally {
+        setStarting(false);
+      }
+    }
+    setText("");
+    setAttachments([]);
+    await reply(id, { content });
+  }
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void send();
+    }
+  };
+
+  const busy = !!streaming || starting;
+  return (
+    <form className="composer" onSubmit={(e) => void send(e)}>
+      {attachments.length > 0 && (
+        <ul className="composer__files" aria-label="Attached files">
+          {attachments.map((a, i) => (
+            <li key={`${a.name}-${i}`} className="composer__file">
+              <FileText size={13} strokeWidth={1.6} aria-hidden />
+              <span>{a.name}</span>
+              <IconButton label={`Remove ${a.name}`} onClick={() => setAttachments(attachments.filter((_, j) => j !== i))}>
+                <X size={12} strokeWidth={1.75} />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="composer__box">
+        <input ref={picker} type="file" multiple hidden onChange={(e) => void attach(e.target.files)} />
+        <IconButton label="Attach text or code files" className="composer__attach" disabled={busy} onClick={() => picker.current?.click()}>
+          <Paperclip size={15} strokeWidth={1.75} />
+        </IconButton>
+        <SkillPicker disabled={busy} />
+        <textarea
+          ref={area}
+          className="composer__input"
+          rows={1}
+          placeholder="Message PexVeth"
+          aria-label="Message"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        {streaming ? (
+          <IconButton label="Stop generating" className="composer__send composer__send--stop" onClick={() => streaming.controller.abort()}>
+            <Square size={13} fill="currentColor" />
+          </IconButton>
+        ) : (
+          <IconButton label="Send message" type="submit" className="composer__send" disabled={(!text.trim() && attachments.length === 0) || busy}>
+            <ArrowUp size={16} strokeWidth={2} />
+          </IconButton>
+        )}
+      </div>
+      <p className="composer__hint">Enter to send · Shift+Enter for a new line · Answers can be wrong; check important facts.</p>
+    </form>
+  );
+}
+
+/** Copy or download the conversation as Markdown. */
+function ExportButtons({ detail }: { detail: ConversationDetail }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(conversationToMarkdown(detail));
+      notify({ tone: "success", title: "Conversation copied as Markdown" });
+    } catch {
+      notify({ tone: "error", title: "Could not copy", description: "Clipboard access was refused." });
+    }
+  };
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([conversationToMarkdown(detail)], { type: "text/markdown" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = exportFileName(detail.conversation.title);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return (
+    <>
+      <IconButton label="Copy conversation as Markdown" onClick={() => void copy()}>
+        <ClipboardCopy size={16} strokeWidth={1.6} />
+      </IconButton>
+      <IconButton label="Download conversation (.md)" onClick={download}>
+        <Download size={16} strokeWidth={1.6} />
+      </IconButton>
+    </>
+  );
 }

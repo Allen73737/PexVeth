@@ -63,3 +63,52 @@ Notes: on this machine tests must run with one worker (`--pool=threads --maxWork
 --no-file-parallelism`, now the default in every package). Two initial failures were
 harness issues, not product defects: missing Testing Library cleanup in shared-ui, and
 a 1 s async timeout that was too short for lazy-chunk transforms.
+
+### Milestones 1–6 (2026-12-01)
+
+| Gate | Result |
+|---|---|
+| `pnpm typecheck` (all workspaces, strict) | ✅ 0 errors |
+| `pnpm lint` | ✅ 0 problems (generated engine bundle in `src-tauri/runtime/` excluded) |
+| backend (Vitest, real migrations on PGlite, fake provider server) | ✅ 79 / 79 |
+| desktop UI (Vitest + Testing Library) | ✅ 46 / 46 |
+| design-system 8, shared-ui 10, shared-utils 12, provider-contracts 12 | ✅ 42 / 42 |
+| `pnpm test:rust` (credentials, engine, workspace guard, runner, local DB, commands) | ✅ 23 / 23 |
+| `node scripts/smoke-runtime.mjs` (packaged engine: health, sign-up, providers, CORS) | ✅ 4 / 4 checks |
+| `pnpm build:desktop` | ✅ `PexVeth_0.1.0_x64-setup.exe`, 28.7 MiB |
+| Release app launch | ✅ engine started by the app (child process), `/health` ok after ~12 s; closing the window stopped the engine and freed port 7410 |
+
+Not covered by automated tests: the native folder picker and trust dialog,
+Credential Manager writes from the UI, and the installer itself (installed
+manually). Real provider calls are never made by tests (D-009).
+
+Tests that caught real defects this round: folders sorted after files in
+Studio; a leading `/` silently reinterpreted as a workspace path; diffs
+listing additions before deletions; quick open ranking folder matches above
+file-name matches.
+
+### Milestone 7 and UI pass (2026-12-03)
+
+| Gate | Result |
+|---|---|
+| `pnpm typecheck` | ✅ 0 errors |
+| `pnpm lint` | ✅ 0 problems |
+| backend | ✅ 86 / 86 (projects 4, skills 3 new) |
+| desktop UI | ✅ 48 / 48 (export 2 new) |
+| `pnpm test:rust` | ✅ 23 / 23 |
+| `node scripts/smoke-runtime.mjs` | ✅ 8 / 8, including clean shutdown on stdin close and data surviving a restart |
+| Visual check | Headless Edge at 1920×1080 of Chat, Projects, API, Extensions (library and run dialog), Integrations, Settings |
+
+Defects found and fixed in this round: the engine was stopped with a hard kill (risk of database
+damage; D-014); loading spinners were invisible (inline element); dialog overlays only dimmed the
+centre of pages; dialog forms used half the dialog width; status pills were title-cased.
+
+### Tool calling, edit and resend, updates (2026-12-04)
+
+| Gate | Result |
+|---|---|
+| backend | ✅ 91 / 91 (gateway tool calling 4, edit and resend 1 new) |
+| desktop UI | ✅ 52 / 52 (versions, update check, edit visibility 4 new) |
+| `pnpm test:rust` | ✅ 24 / 24 (release-URL allow-list new) |
+| lint, typecheck | ✅ clean |
+| Visual check | Settings → Updates after a real check against GitHub (no releases published yet: reported as such) |

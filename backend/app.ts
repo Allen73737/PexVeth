@@ -6,14 +6,31 @@ import type { Config } from "./core/config";
 import type { DatabaseHandle } from "./database/client";
 import { registerErrorHandling } from "./api/plugins/error-handler";
 import { registerHealthRoutes } from "./api/routes/health";
+import { registerAuthRoutes } from "./api/routes/auth";
+import { registerAiRoutes } from "./api/routes/ai";
+import { registerConversationRoutes } from "./api/routes/conversations";
+import { registerProjectRoutes } from "./api/routes/projects";
+import { registerSkillRoutes } from "./api/routes/skills";
+import { registerGatewayRoutes } from "./api/routes/gateway";
+import { registerApiKeyRoutes } from "./api/routes/api-keys";
+import { ApiKeyService } from "./services/api-key-management/service";
+import { ConversationService } from "./services/chat/service";
+import { ProjectService } from "./services/project-management/service";
+import { SkillService } from "./services/extensions/skills";
+import { AuthService } from "./auth/service";
+import { ProviderRegistry, providersFromConfig, type ProviderEntry } from "./providers/registry";
+import { ChatRouter, type RouterOptions } from "./providers/router";
 
 export interface AppDeps {
   config: Config;
   database: DatabaseHandle;
+  /** Override the configured providers (tests point these at a local fake server). */
+  providers?: ProviderEntry[];
+  routerOptions?: RouterOptions;
 }
 
 /** Build the Fastify app without listening, so tests can use `app.inject()`. */
-export async function buildApp({ config, database }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, providers, routerOptions }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     bodyLimit: config.BODY_LIMIT_BYTES,
     requestIdHeader: false,
@@ -26,8 +43,17 @@ export async function buildApp({ config, database }: AppDeps): Promise<FastifyIn
         ? false
         : {
             level: config.LOG_LEVEL,
+            ...(config.LOG_FILE ? { file: config.LOG_FILE } : {}),
             redact: {
-              paths: ['req.headers.authorization', 'req.headers["x-api-key"]', "req.headers.cookie", 'res.headers["set-cookie"]'],
+              paths: [
+                "req.headers.authorization",
+                'req.headers["x-api-key"]',
+                "req.headers.cookie",
+                'res.headers["set-cookie"]',
+                "*.password",
+                "*.refreshToken",
+                "*.accessToken",
+              ],
               censor: "[REDACTED]",
             },
           },
@@ -39,11 +65,28 @@ export async function buildApp({ config, database }: AppDeps): Promise<FastifyIn
 
   await app.register(cors, {
     origin: config.CORS_ORIGINS,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
     exposedHeaders: [REQUEST_ID_HEADER],
   });
 
   registerErrorHandling(app);
   registerHealthRoutes(app, { database, startedAt: Date.now() });
+
+  const auth = new AuthService(database.db, config);
+  if (auth.ephemeralSecret && config.NODE_ENV === "development") {
+    app.log.warn("AUTH_TOKEN_SECRET is not set; using an ephemeral signing key (development only).");
+  }
+  registerAuthRoutes(app, { auth });
+
+  const registry = new ProviderRegistry(providers ?? providersFromConfig(config));
+  const router = new ChatRouter(registry, routerOptions);
+  registerAiRoutes(app, { auth, registry, router });
+  registerConversationRoutes(app, { auth, router, conversations: new ConversationService(database.db) });
+  registerProjectRoutes(app, { auth, projects: new ProjectService(database.db) });
+  registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });
+  const keys = new ApiKeyService(database.db, config);
+  registerApiKeyRoutes(app, { auth, keys });
+  registerGatewayRoutes(app, { keys, registry, router });
 
   return app;
 }

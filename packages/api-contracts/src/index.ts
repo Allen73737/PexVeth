@@ -6,6 +6,29 @@ import { z } from "zod";
 
 export const API_PATHS = {
   health: "/health",
+  authRegister: "/v1/auth/register",
+  authLogin: "/v1/auth/login",
+  authRefresh: "/v1/auth/refresh",
+  authLogout: "/v1/auth/logout",
+  authMe: "/v1/auth/me",
+  authSessions: "/v1/auth/sessions",
+  authSession: "/v1/auth/sessions/:sessionId",
+  providers: "/v1/providers",
+  models: "/v1/models",
+  chatStream: "/v1/chat/stream",
+  conversations: "/v1/conversations",
+  conversation: "/v1/conversations/:conversationId",
+  conversationReply: "/v1/conversations/:conversationId/reply",
+  projects: "/v1/projects",
+  project: "/v1/projects/:projectId",
+  skills: "/v1/skills",
+  skill: "/v1/skills/:skillId",
+  apiKeys: "/v1/api-keys",
+  apiKey: "/v1/api-keys/:keyId",
+  usage: "/v1/usage",
+  /** OpenAI-compatible gateway, authenticated with PexVeth API keys. */
+  gatewayChatCompletions: "/openai/v1/chat/completions",
+  gatewayModels: "/openai/v1/models",
 } as const;
 
 export const DEFAULT_BACKEND_PORT = 7410;
@@ -65,3 +88,384 @@ export const HealthResponseSchema = z.object({
   }),
 });
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Auth (M1). Access tokens are short-lived and bearer-only; refresh tokens are
+// single-use and rotate on every refresh. See docs/SECURITY.md §Authentication.
+// ---------------------------------------------------------------------------
+
+export const PASSWORD_MIN_LENGTH = 10;
+export const PASSWORD_MAX_LENGTH = 256;
+
+const EmailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
+
+export const DeviceInfoSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  platform: z.enum(["windows", "android", "web"]),
+  appVersion: z.string().trim().max(40).optional(),
+});
+export type DeviceInfo = z.infer<typeof DeviceInfoSchema>;
+
+export const RegisterRequestSchema = z.object({
+  email: EmailSchema,
+  password: z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH),
+  displayName: z.string().trim().min(1).max(80).optional(),
+  device: DeviceInfoSchema,
+});
+export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
+
+export const LoginRequestSchema = z.object({
+  email: EmailSchema,
+  password: z.string().min(1).max(PASSWORD_MAX_LENGTH),
+  device: DeviceInfoSchema,
+});
+export type LoginRequest = z.infer<typeof LoginRequestSchema>;
+
+export const RefreshRequestSchema = z.object({ refreshToken: z.string().min(16).max(512) });
+export type RefreshRequest = z.infer<typeof RefreshRequestSchema>;
+
+export const UserProfileSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  displayName: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type UserProfile = z.infer<typeof UserProfileSchema>;
+
+export const AuthTokensSchema = z.object({
+  accessToken: z.string(),
+  accessTokenExpiresAt: z.string(),
+  refreshToken: z.string(),
+  refreshTokenExpiresAt: z.string(),
+  sessionId: z.string(),
+});
+export type AuthTokens = z.infer<typeof AuthTokensSchema>;
+
+export const AuthResponseSchema = z.object({ user: UserProfileSchema, tokens: AuthTokensSchema });
+export type AuthResponse = z.infer<typeof AuthResponseSchema>;
+
+export const SessionSummarySchema = z.object({
+  id: z.string(),
+  current: z.boolean(),
+  device: z.object({ name: z.string(), platform: z.enum(["windows", "android", "web"]), appVersion: z.string().nullable() }).nullable(),
+  createdAt: z.string(),
+  lastSeenAt: z.string().nullable(),
+  expiresAt: z.string(),
+});
+export type SessionSummary = z.infer<typeof SessionSummarySchema>;
+
+export const SessionListResponseSchema = z.object({ sessions: z.array(SessionSummarySchema) });
+export type SessionListResponse = z.infer<typeof SessionListResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Providers, models and streaming chat (M2).
+// ---------------------------------------------------------------------------
+
+export const ProviderSummarySchema = z.object({
+  id: z.string(),
+  displayName: z.string(),
+  locality: z.enum(["cloud", "local"]),
+  status: z.enum(["ok", "unavailable"]),
+  message: z.string().nullable(),
+  latencyMs: z.number().nullable(),
+  modelCount: z.number().int().nonnegative(),
+  circuit: z.enum(["closed", "open"]),
+});
+export type ProviderSummary = z.infer<typeof ProviderSummarySchema>;
+
+export const ProviderListResponseSchema = z.object({ providers: z.array(ProviderSummarySchema) });
+export type ProviderListResponse = z.infer<typeof ProviderListResponseSchema>;
+
+export const ModelSummarySchema = z.object({
+  /** `<provider>:<providerModelId>`; pass this back as `model` when chatting. */
+  ref: z.string(),
+  provider: z.string(),
+  providerName: z.string(),
+  locality: z.enum(["cloud", "local"]),
+  providerModelId: z.string(),
+  displayName: z.string(),
+  capabilities: z.array(z.string()),
+  contextWindow: z.number().nullable(),
+  freeTier: z.boolean(),
+  pricing: z.object({ inputPerMTok: z.number(), outputPerMTok: z.number() }).nullable(),
+});
+export type ModelSummary = z.infer<typeof ModelSummarySchema>;
+
+export const ModelListResponseSchema = z.object({ models: z.array(ModelSummarySchema) });
+export type ModelListResponse = z.infer<typeof ModelListResponseSchema>;
+
+export const ChatTurnSchema = z.object({
+  role: z.enum(["system", "user", "assistant"]),
+  content: z.string().min(1).max(200_000),
+});
+export type ChatTurn = z.infer<typeof ChatTurnSchema>;
+
+export const ChatStreamRequestSchema = z.object({
+  model: z.string().min(1).max(300),
+  messages: z.array(ChatTurnSchema).min(1).max(500),
+  temperature: z.number().min(0).max(2).optional(),
+  maxOutputTokens: z.number().int().min(1).max(64_000).optional(),
+  allowPaid: z.boolean().default(false),
+  allowFallback: z.boolean().default(true),
+});
+export type ChatStreamRequest = z.input<typeof ChatStreamRequestSchema>;
+
+/** One Server-Sent Event `data:` payload from POST /v1/chat/stream. */
+export const ChatStreamEventSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("route"),
+    model: z.string(),
+    provider: z.string(),
+    displayName: z.string(),
+    attempt: z.number(),
+    reason: z.enum(["selected", "fallback"]),
+  }),
+  z.object({ type: z.literal("retry"), model: z.string(), attempt: z.number(), delayMs: z.number(), error: z.string() }),
+  z.object({ type: z.literal("delta"), text: z.string() }),
+  z.object({
+    type: z.literal("done"),
+    finishReason: z.string(),
+    usage: z.object({
+      inputTokens: z.number().nullable(),
+      outputTokens: z.number().nullable(),
+      source: z.enum(["provider_reported", "estimated"]),
+    }),
+    latencyMs: z.number(),
+  }),
+  z.object({ type: z.literal("error"), code: z.string(), message: z.string(), retryable: z.boolean() }),
+  z.object({ type: z.literal("saved"), userMessageId: z.string().nullable(), assistantMessageId: z.string() }),
+]);
+export type ChatStreamEvent = z.infer<typeof ChatStreamEventSchema>;
+
+// ---------------------------------------------------------------------------
+// Conversations (M3). Messages are stored server-side for signed-in users.
+// ---------------------------------------------------------------------------
+
+export const ConversationSummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  modelRef: z.string().nullable(),
+  pinned: z.boolean(),
+  /** The project this chat belongs to; its instructions apply to every reply. */
+  projectId: z.string().nullable().default(null),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  /** Only in search results: text around the first message that matched. */
+  snippet: z.string().nullable().optional(),
+});
+export type ConversationSummary = z.infer<typeof ConversationSummarySchema>;
+
+/** `GET /v1/conversations?q=` searches titles and message text. */
+export const CONVERSATION_SEARCH_MAX_LENGTH = 200;
+
+export const StoredMessageSchema = z.object({
+  id: z.string(),
+  role: z.enum(["system", "user", "assistant"]),
+  content: z.string(),
+  modelRef: z.string().nullable(),
+  status: z.enum(["complete", "cancelled", "error"]),
+  errorCode: z.string().nullable(),
+  inputTokens: z.number().nullable(),
+  outputTokens: z.number().nullable(),
+  latencyMs: z.number().nullable(),
+  createdAt: z.string(),
+});
+export type StoredMessage = z.infer<typeof StoredMessageSchema>;
+
+export const ConversationResponseSchema = z.object({ conversation: ConversationSummarySchema });
+
+export const ConversationListResponseSchema = z.object({ conversations: z.array(ConversationSummarySchema) });
+export type ConversationListResponse = z.infer<typeof ConversationListResponseSchema>;
+
+export const ConversationDetailSchema = z.object({
+  conversation: ConversationSummarySchema.extend({ instructions: z.string().nullable() }),
+  messages: z.array(StoredMessageSchema),
+});
+export type ConversationDetail = z.infer<typeof ConversationDetailSchema>;
+
+export const CreateConversationRequestSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  modelRef: z.string().max(300).optional(),
+  projectId: z.string().max(64).optional(),
+});
+
+export const UpdateConversationRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    pinned: z.boolean().optional(),
+    instructions: z.string().max(20_000).nullable().optional(),
+    modelRef: z.string().max(300).nullable().optional(),
+    /** Move into a project, or `null` to take it out. */
+    projectId: z.string().max(64).nullable().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export type UpdateConversationRequest = z.infer<typeof UpdateConversationRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// Projects (M7). A project groups chats and gives them shared instructions.
+// ---------------------------------------------------------------------------
+
+export const PROJECT_INSTRUCTIONS_MAX = 8_000;
+
+export const ProjectSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  instructions: z.string(),
+  conversationCount: z.number().int(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Project = z.infer<typeof ProjectSchema>;
+
+export const ProjectListResponseSchema = z.object({ projects: z.array(ProjectSchema) });
+export const ProjectResponseSchema = z.object({ project: ProjectSchema });
+
+export const CreateProjectRequestSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(500).default(""),
+  instructions: z.string().trim().max(PROJECT_INSTRUCTIONS_MAX).default(""),
+});
+export type CreateProjectRequest = z.input<typeof CreateProjectRequestSchema>;
+
+export const UpdateProjectRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    description: z.string().trim().max(500).optional(),
+    instructions: z.string().trim().max(PROJECT_INSTRUCTIONS_MAX).optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequestSchema>;
+
+/** Sends a user message and streams the assistant reply (same SSE events as /v1/chat/stream). */
+export const ConversationReplyRequestSchema = z.object({
+  content: z.string().trim().min(1).max(200_000),
+  model: z.string().min(1).max(300),
+  allowPaid: z.boolean().default(false),
+  allowFallback: z.boolean().default(true),
+  temperature: z.number().min(0).max(2).optional(),
+  /** Regenerate: drop messages after (and including) this assistant message before replying. */
+  regenerateFrom: z.string().optional(),
+  /** Edit: replace this user message (and everything after it) with `content`, then reply. */
+  editFrom: z.string().optional(),
+}).refine((v) => !(v.regenerateFrom && v.editFrom), "Use either regenerateFrom or editFrom, not both");
+export type ConversationReplyRequest = z.input<typeof ConversationReplyRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// API hub (M4): developer keys, usage, OpenAI-compatible gateway.
+// ---------------------------------------------------------------------------
+
+export const API_KEY_PREFIX = "pv_live_";
+
+export const ApiKeySummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Non-secret display handle, e.g. "pv_live_Ab3d". */
+  prefix: z.string(),
+  allowedModels: z.array(z.string()).nullable(),
+  allowPaid: z.boolean(),
+  expiresAt: z.string().nullable(),
+  revokedAt: z.string().nullable(),
+  lastUsedAt: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type ApiKeySummary = z.infer<typeof ApiKeySummarySchema>;
+
+export const CreateApiKeyRequestSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  allowedModels: z.array(z.string().min(1).max(300)).max(100).nullable().optional(),
+  allowPaid: z.boolean().default(false),
+  expiresInDays: z.number().int().min(1).max(365).nullable().optional(),
+});
+export type CreateApiKeyRequest = z.input<typeof CreateApiKeyRequestSchema>;
+
+/** `key` is returned exactly once. It cannot be recovered later. */
+export const CreateApiKeyResponseSchema = z.object({ key: z.string(), apiKey: ApiKeySummarySchema });
+export type CreateApiKeyResponse = z.infer<typeof CreateApiKeyResponseSchema>;
+
+export const ApiKeyListResponseSchema = z.object({ apiKeys: z.array(ApiKeySummarySchema) });
+
+export const UsageResponseSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  totals: z.object({
+    requests: z.number(),
+    errors: z.number(),
+    inputTokens: z.number(),
+    outputTokens: z.number(),
+    /** Requests whose provider did not report token usage (not counted above). */
+    requestsWithoutUsage: z.number(),
+  }),
+  byModel: z.array(
+    z.object({ model: z.string(), requests: z.number(), errors: z.number(), inputTokens: z.number(), outputTokens: z.number() }),
+  ),
+  recent: z.array(
+    z.object({
+      id: z.string(),
+      apiKeyId: z.string().nullable(),
+      requestedModel: z.string(),
+      resolvedModel: z.string().nullable(),
+      statusCode: z.number(),
+      errorCode: z.string().nullable(),
+      streamed: z.boolean(),
+      inputTokens: z.number().nullable(),
+      outputTokens: z.number().nullable(),
+      latencyMs: z.number(),
+      createdAt: z.string(),
+    }),
+  ),
+});
+export type UsageResponse = z.infer<typeof UsageResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Skills (M6/M7). Reusable prompt templates with {{variables}}, filled in before use.
+// ---------------------------------------------------------------------------
+
+export const SKILL_TEMPLATE_MAX = 8_000;
+/** `{{name}}` placeholders: letters, digits, spaces, dashes and underscores. */
+export const SKILL_VARIABLE_PATTERN = /\{\{\s*([A-Za-z][\w -]{0,39}?)\s*\}\}/g;
+
+/** Distinct variable names in a template, in order of first appearance. */
+export function skillVariables(template: string): string[] {
+  const seen = new Set<string>();
+  for (const m of template.matchAll(SKILL_VARIABLE_PATTERN)) seen.add(m[1]!.trim());
+  return [...seen];
+}
+
+/** Replace every `{{name}}` with its value. Unknown variables are left as written. */
+export function renderSkill(template: string, values: Record<string, string>): string {
+  return template.replace(SKILL_VARIABLE_PATTERN, (whole, name: string) => values[name.trim()] ?? whole);
+}
+
+export const SkillSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  template: z.string(),
+  variables: z.array(z.string()),
+  useCount: z.number().int(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type Skill = z.infer<typeof SkillSchema>;
+
+export const SkillListResponseSchema = z.object({ skills: z.array(SkillSchema) });
+export const SkillResponseSchema = z.object({ skill: SkillSchema });
+
+export const CreateSkillRequestSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(300).default(""),
+  template: z.string().trim().min(1).max(SKILL_TEMPLATE_MAX),
+});
+export type CreateSkillRequest = z.input<typeof CreateSkillRequestSchema>;
+
+export const UpdateSkillRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60).optional(),
+    description: z.string().trim().max(300).optional(),
+    template: z.string().trim().min(1).max(SKILL_TEMPLATE_MAX).optional(),
+    /** Record one use (the UI sends this when a skill is inserted). */
+    used: z.literal(true).optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export type UpdateSkillRequest = z.infer<typeof UpdateSkillRequestSchema>;

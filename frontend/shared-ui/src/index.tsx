@@ -110,3 +110,5 @@ export function Dialog({ open, onClose, label, children }: DialogProps) {
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
 }
+
+export { SplitPane, clampSize, type SplitPaneProps } from "./SplitPane";

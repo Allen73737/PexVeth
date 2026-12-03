@@ -48,11 +48,31 @@ export const ImagePartSchema = z.object({
 export const ContentPartSchema = z.discriminatedUnion("type", [TextPartSchema, ImagePartSchema]);
 export type ContentPart = z.infer<typeof ContentPartSchema>;
 
+/** A function call requested by the model. `arguments` is the JSON text exactly as the model produced it. */
+export const ToolCallSchema = z.object({
+  id: z.string().min(1).max(200),
+  name: z.string().min(1).max(64),
+  arguments: z.string().max(200_000),
+});
+export type ToolCall = z.infer<typeof ToolCallSchema>;
+
+/** A function the model may call (OpenAI "function" tool). `parameters` is a JSON Schema object. */
+export const ToolDefinitionSchema = z.object({
+  name: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
+  description: z.string().max(4_000).optional(),
+  parameters: z.record(z.string(), z.unknown()).optional(),
+});
+export type ToolDefinition = z.infer<typeof ToolDefinitionSchema>;
+
+export type ToolChoice = "auto" | "none" | "required" | { name: string };
+
 export const ChatMessageSchema = z.object({
   role: ChatRoleSchema,
   content: z.union([z.string(), z.array(ContentPartSchema).min(1)]),
   name: z.string().max(64).optional(),
   toolCallId: z.string().optional(),
+  /** Assistant turns that called tools. */
+  toolCalls: z.array(ToolCallSchema).max(64).optional(),
 });
 export type ChatMessage = z.infer<typeof ChatMessageSchema>;
 

@@ -48,3 +48,44 @@ export async function windowControls() {
     onResized: (cb: () => void) => win.onResized(cb),
   };
 }
+
+/** Mirrors `EngineStatus` in src-tauri/src/engine.rs. */
+export interface EngineStatus {
+  state: "running" | "external" | "unavailable" | "stopped" | "failed";
+  port: number;
+  message: string | null;
+}
+
+export async function getEngineStatus(): Promise<EngineStatus> {
+  return invoke<EngineStatus>("engine_status");
+}
+
+/** Restarts the local engine so it picks up changed provider settings. */
+export async function restartEngine(): Promise<EngineStatus> {
+  return invoke<EngineStatus>("engine_restart");
+}
+
+/** Provider settings fields, mirroring `PROVIDER_FIELDS` in src-tauri/src/credentials.rs. */
+export type ProviderField =
+  | "groq"
+  | "openrouter"
+  | "nvidia"
+  | "cloudflare_account_id"
+  | "cloudflare_api_token"
+  | "custom_base_url"
+  | "custom_api_key"
+  | "custom_name";
+
+/** Which provider fields are stored. Values are write-only: the runtime never returns them. */
+export async function getProviderKeyStatus(): Promise<Record<ProviderField, boolean>> {
+  const rows = await invoke<{ field: ProviderField; configured: boolean }[]>("provider_keys_status");
+  return Object.fromEntries(rows.map((r) => [r.field, r.configured])) as Record<ProviderField, boolean>;
+}
+
+export async function setProviderKey(field: ProviderField, value: string): Promise<void> {
+  await invoke("provider_key_set", { field, value });
+}
+
+export async function deleteProviderKey(field: ProviderField): Promise<void> {
+  await invoke("provider_key_delete", { field });
+}

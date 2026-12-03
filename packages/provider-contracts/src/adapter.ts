@@ -1,4 +1,4 @@
-import type { ChatMessage, ModelCapability, TokenUsage } from "@pexveth/shared-schemas";
+import type { ChatMessage, ModelCapability, TokenUsage, ToolCall, ToolChoice, ToolDefinition } from "@pexveth/shared-schemas";
 
 export type ProviderId =
   | "groq"
@@ -33,6 +33,9 @@ export interface ChatRequest {
   maxOutputTokens?: number;
   /** Request JSON-only output. Adapters must throw invalid_request if unsupported. */
   responseFormat?: { type: "text" } | { type: "json_object" };
+  /** Functions the model may call. Providers or models without tool support reject the request. */
+  tools?: ToolDefinition[];
+  toolChoice?: ToolChoice;
   signal?: AbortSignal;
   /** Correlates provider calls with our request id in logs. */
   requestId: string;
@@ -44,10 +47,14 @@ export interface ChatResult {
   usage: TokenUsage;
   /** Provider's own response id, if returned. */
   providerResponseId?: string;
+  /** Present when the model called tools (finishReason "tool_calls"). */
+  toolCalls?: ToolCall[];
 }
 
 export type ChatStreamEvent =
   | { type: "delta"; text: string }
+  /** A piece of a tool call. Pieces with the same `index` belong to one call; `arguments` arrive in fragments. */
+  | { type: "tool_call"; index: number; id?: string; name?: string; argumentsDelta?: string }
   | { type: "done"; finishReason: ChatResult["finishReason"]; usage: TokenUsage; providerResponseId?: string };
 
 export interface HealthStatus {
