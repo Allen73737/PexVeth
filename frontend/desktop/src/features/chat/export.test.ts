@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ConversationDetail } from "@pexveth/api-contracts";
 import { conversationToMarkdown, exportFileName } from "./export";
 
-const base = { modelRef: null, errorCode: null, inputTokens: null, outputTokens: null, latencyMs: null, createdAt: "2026-12-01T00:00:00Z" };
+const base = { toolCalls: null, toolCallId: null, toolName: null, modelRef: null, errorCode: null, inputTokens: null, outputTokens: null, latencyMs: null, createdAt: "2026-12-01T00:00:00Z" };
 
 describe("chat export", () => {
   it("writes speakers, models and honest failure notes", () => {

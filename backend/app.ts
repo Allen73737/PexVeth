@@ -81,8 +81,9 @@ export async function buildApp({ config, database, providers, routerOptions }: A
   const registry = new ProviderRegistry(providers ?? providersFromConfig(config));
   const router = new ChatRouter(registry, routerOptions);
   registerAiRoutes(app, { auth, registry, router });
-  registerConversationRoutes(app, { auth, router, conversations: new ConversationService(database.db) });
-  registerProjectRoutes(app, { auth, projects: new ProjectService(database.db) });
+  const projects = new ProjectService(database.db);
+  registerConversationRoutes(app, { auth, router, conversations: new ConversationService(database.db), projects });
+  registerProjectRoutes(app, { auth, projects });
   registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });
   const keys = new ApiKeyService(database.db, config);
   registerApiKeyRoutes(app, { auth, keys });

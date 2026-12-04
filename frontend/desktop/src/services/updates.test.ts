@@ -38,6 +38,9 @@ describe("edit and resend", () => {
   const m = (id: string): StoredMessage => ({
     id,
     role: "user",
+    toolCalls: null,
+    toolCallId: null,
+    toolName: null,
     content: id,
     modelRef: null,
     status: "complete",

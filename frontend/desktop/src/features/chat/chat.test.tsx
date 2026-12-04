@@ -122,8 +122,8 @@ describe("Chat workspace", () => {
     const stored: ConversationDetail = {
       conversation: { id: "cnv_1", title: "Hello", modelRef: "groq:llama", pinned: false, projectId: null, createdAt: "2026-11-30T00:00:00Z", updatedAt: "2026-11-30T00:00:00Z", instructions: null },
       messages: [
-        { id: "msg_u", role: "user", content: "Hello", modelRef: null, status: "complete", errorCode: null, inputTokens: null, outputTokens: null, latencyMs: null, createdAt: "2026-11-30T00:00:00Z" },
-        { id: "msg_a", role: "assistant", content: "Hi **there**", modelRef: "groq:llama", status: "complete", errorCode: null, inputTokens: 3, outputTokens: 4, latencyMs: 1200, createdAt: "2026-11-30T00:00:01Z" },
+        { id: "msg_u", toolCalls: null, toolCallId: null, toolName: null, role: "user", content: "Hello", modelRef: null, status: "complete", errorCode: null, inputTokens: null, outputTokens: null, latencyMs: null, createdAt: "2026-11-30T00:00:00Z" },
+        { id: "msg_a", toolCalls: null, toolCallId: null, toolName: null, role: "assistant", content: "Hi **there**", modelRef: "groq:llama", status: "complete", errorCode: null, inputTokens: 3, outputTokens: 4, latencyMs: 1200, createdAt: "2026-11-30T00:00:01Z" },
       ],
     };
     let replyBody: Record<string, unknown> | null = null;

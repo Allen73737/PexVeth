@@ -1,0 +1,137 @@
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type { ChatStreamEvent } from "@pexveth/api-contracts";
+import { createId } from "@pexveth/shared-utils";
+import type { ChatMessage } from "@pexveth/shared-schemas";
+import type { StoredToolCall } from "../database/schema";
+import type { ChatRouter, RouteRequest } from "../providers/router";
+import type { ConversationService } from "../services/chat/service";
+import { AGENT_SYSTEM_PROMPT, CHAT_TOOLS, findTool, parseToolArguments, runTool, type ToolContext } from "../services/chat/tools";
+import { openSse, runModelTurn, type SseChannel, type TurnOutcome } from "./chat-stream";
+
+/** Most model turns one reply may take. Stops a confused model from looping on tools. */
+export const MAX_AGENT_STEPS = 6;
+const PREVIEW_CHARS = 1_200;
+
+export interface AgentRun {
+  router: ChatRouter;
+  conversations: ConversationService;
+  tools: ToolContext;
+  conversationId: string;
+  route: Omit<RouteRequest, "signal" | "requestId" | "messages" | "tools">;
+  /** Called after any resumed tool calls are answered, so their results are part of the history. */
+  loadHistory: () => Promise<ChatMessage[]>;
+  firstAssistantId: string;
+  first?: ChatStreamEvent;
+  /** Continue a reply paused for approval: run approved calls, decline the rest, then carry on. */
+  resume?: { messageId: string; open: StoredToolCall[]; decisions: Map<string, boolean> };
+}
+
+function summary(call: { name: string; arguments: string }): string {
+  const tool = findTool(call.name);
+  if (!tool) return `${call.name}(${call.arguments})`;
+  try {
+    return tool.describe(parseToolArguments(call.arguments));
+  } catch {
+    return `${call.name}(${call.arguments.slice(0, 200)})`;
+  }
+}
+
+async function answerCall(
+  run: AgentRun,
+  channel: SseChannel,
+  call: { id: string; name: string; arguments: string },
+  approved: boolean,
+): Promise<ChatMessage> {
+  const result = approved
+    ? await runTool(call.name, call.arguments, run.tools)
+    : { ok: false, content: "The user declined this tool call. Do not try it again; answer without it or ask the user." };
+  await run.conversations.saveToolResult(run.conversationId, { toolCallId: call.id, toolName: call.name, ...result });
+  channel.send({
+    type: "tool_result",
+    id: call.id,
+    name: call.name,
+    ok: result.ok,
+    content: result.content.length > PREVIEW_CHARS ? `${result.content.slice(0, PREVIEW_CHARS)}…` : result.content,
+  });
+  return { role: "tool", content: result.content, toolCallId: call.id };
+}
+
+async function saveTurn(run: AgentRun, id: string, turn: TurnOutcome, extra: { status?: "awaiting_approval"; toolCalls?: StoredToolCall[] } = {}) {
+  await run.conversations.saveAssistant(run.conversationId, id, {
+    content: turn.text,
+    modelRef: turn.modelRef,
+    routedVia: turn.trail,
+    status: extra.status ?? turn.status,
+    errorCode: turn.errorCode,
+    inputTokens: turn.usage?.inputTokens ?? null,
+    outputTokens: turn.usage?.outputTokens ?? null,
+    usageSource: turn.usage?.source ?? null,
+    latencyMs: turn.latencyMs,
+    ...(extra.toolCalls ? { toolCalls: extra.toolCalls } : {}),
+  });
+}
+
+/**
+ * Agent mode (D-016): the model may call PexVeth's tools. Safe tools run at once and are shown;
+ * tools that reach outside pause the reply until the user decides. Everything is stored, so the
+ * conversation history shows exactly what was called, approved, declined and returned.
+ */
+export async function streamAgentToSse(request: FastifyRequest, reply: FastifyReply, run: AgentRun): Promise<void> {
+  const channel = openSse(request, reply);
+  try {
+    if (run.first) channel.send(run.first);
+
+    if (run.resume) {
+      for (const call of run.resume.open) {
+        if (channel.signal.aborted) return;
+        await answerCall(run, channel, call, run.resume.decisions.get(call.id) === true);
+      }
+      await run.conversations.setMessageStatus(run.resume.messageId, "complete");
+    }
+
+    const messages: ChatMessage[] = [{ role: "system", content: AGENT_SYSTEM_PROMPT }, ...(await run.loadHistory())];
+    const definitions = CHAT_TOOLS.map((t) => t.definition);
+
+    for (let step = 0; step < MAX_AGENT_STEPS; step++) {
+      const turn = await runModelTurn(request, channel, run.router, { ...run.route, messages, tools: definitions });
+      const assistantId = step === 0 ? run.firstAssistantId : createId("message");
+
+      if (turn.status !== "complete" || turn.toolCalls.length === 0) {
+        await saveTurn(run, assistantId, turn);
+        if (turn.status === "complete" && turn.usage) {
+          channel.send({ type: "done", finishReason: turn.finishReason ?? "stop", usage: turn.usage, latencyMs: turn.latencyMs });
+        }
+        return;
+      }
+
+      const calls: StoredToolCall[] = turn.toolCalls.map((c) => ({ ...c, needsApproval: findTool(c.name)?.approval ?? false }));
+      const waiting = calls.filter((c) => c.needsApproval);
+      await saveTurn(run, assistantId, turn, { toolCalls: calls, ...(waiting.length ? { status: "awaiting_approval" as const } : {}) });
+      for (const c of calls) channel.send({ type: "tool_call", id: c.id, name: c.name, arguments: c.arguments, needsApproval: c.needsApproval });
+
+      messages.push({ role: "assistant", content: turn.text, toolCalls: calls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args })) });
+      for (const c of calls.filter((x) => !x.needsApproval)) {
+        if (channel.signal.aborted) return;
+        messages.push(await answerCall(run, channel, c, true));
+      }
+
+      if (waiting.length) {
+        channel.send({ type: "tool_approval", messageId: assistantId, calls: waiting.map((c) => ({ id: c.id, name: c.name, arguments: c.arguments, summary: summary(c) })) });
+        if (turn.usage) channel.send({ type: "done", finishReason: "tool_approval", usage: turn.usage, latencyMs: turn.latencyMs });
+        return;
+      }
+    }
+
+    channel.send({
+      type: "error",
+      code: "tool_limit",
+      message: `The assistant used tools ${MAX_AGENT_STEPS} times without finishing. Ask it to answer with what it has.`,
+      retryable: false,
+    });
+  } catch (err) {
+    request.log.error({ err }, "agent reply failed");
+    channel.send({ type: "error", code: "internal_error", message: "Something went wrong while running tools.", retryable: false });
+  } finally {
+    channel.end();
+  }
+}

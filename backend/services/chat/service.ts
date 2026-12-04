@@ -3,7 +3,8 @@ import type { ConversationDetail, ConversationSummary, StoredMessage, UpdateConv
 import { createId } from "@pexveth/shared-utils";
 import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
-import { conversations, messages, projects, type RouteTrailEntry } from "../../database/schema";
+import { conversations, messages, projects, type RouteTrailEntry, type StoredToolCall } from "../../database/schema";
+import type { ChatMessage } from "@pexveth/shared-schemas";
 
 type ConversationRow = typeof conversations.$inferSelect;
 type MessageRow = typeof messages.$inferSelect;
@@ -58,6 +59,9 @@ function toMessage(row: MessageRow): StoredMessage {
     inputTokens: row.inputTokens,
     outputTokens: row.outputTokens,
     latencyMs: row.latencyMs,
+    toolCalls: row.toolCalls ?? null,
+    toolCallId: row.toolCallId,
+    toolName: row.toolName,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -66,12 +70,13 @@ export interface AssistantRecord {
   content: string;
   modelRef: string | null;
   routedVia: RouteTrailEntry[];
-  status: "complete" | "cancelled" | "error";
+  status: "complete" | "cancelled" | "error" | "awaiting_approval";
   errorCode: string | null;
   inputTokens: number | null;
   outputTokens: number | null;
   usageSource: "provider_reported" | "estimated" | null;
   latencyMs: number;
+  toolCalls?: StoredToolCall[] | null;
 }
 
 export class ConversationService {
@@ -204,7 +209,7 @@ export class ConversationService {
     ownerId: string,
     id: string,
     input: { content: string; modelRef: string; regenerateFrom?: string; editFrom?: string },
-  ): Promise<{ userMessageId: string | null; history: { role: "system" | "user" | "assistant"; content: string }[] }> {
+  ): Promise<{ userMessageId: string | null; history: ChatMessage[] }> {
     const convo = await this.require(ownerId, id);
     let userMessageId: string | null = null;
 
@@ -242,6 +247,12 @@ export class ConversationService {
       })
       .where(eq(conversations.id, id));
 
+    return { userMessageId, history: await this.buildHistory(convo) };
+  }
+
+  /** What the model sees: stored messages (with tool calls and results) plus project and chat instructions. */
+  async buildHistory(convo: ConversationRow): Promise<ChatMessage[]> {
+    const id = convo.id;
     const rows = await this.db
       .select()
       .from(messages)
@@ -249,10 +260,23 @@ export class ConversationService {
       .orderBy(desc(messages.createdAt), desc(messages.id))
       .limit(MAX_HISTORY_MESSAGES);
     // Failed or cancelled-empty answers are not sent back to the model as context.
-    const history = rows
-      .reverse()
-      .filter((m) => m.status === "complete" || (m.role === "assistant" && m.content.length > 0))
-      .map((m) => ({ role: m.role, content: m.content }));
+    const kept = rows.reverse().filter((m) => m.status === "complete" || (m.role === "assistant" && (m.content.length > 0 || m.toolCalls?.length)));
+    // A tool call must be followed by its result; drop calls whose results are missing (e.g. a cancelled turn).
+    const answered = new Set(kept.filter((m) => m.role === "tool" && m.toolCallId).map((m) => m.toolCallId!));
+    const history: ChatMessage[] = [];
+    for (const m of kept) {
+      if (m.role === "tool") {
+        if (m.toolCallId) history.push({ role: "tool", content: m.content, toolCallId: m.toolCallId });
+        continue;
+      }
+      const calls = (m.toolCalls ?? []).filter((c) => answered.has(c.id));
+      if (m.role === "assistant" && !m.content && calls.length === 0) continue;
+      history.push({
+        role: m.role,
+        content: m.content,
+        ...(calls.length ? { toolCalls: calls.map(({ id: callId, name, arguments: args }) => ({ id: callId, name, arguments: args })) } : {}),
+      });
+    }
     if (convo.instructions?.trim()) history.unshift({ role: "system", content: convo.instructions });
     // Project instructions come first, so a chat's own instructions can refine them.
     if (convo.projectId) {
@@ -265,12 +289,54 @@ export class ConversationService {
         history.unshift({ role: "system", content: `Project "${project.name}" instructions:\n${project.instructions}` });
       }
     }
-    return { userMessageId, history };
+    return history;
   }
 
   async saveAssistant(conversationId: string, id: string, record: AssistantRecord): Promise<void> {
     await this.db.insert(messages).values({ id, conversationId, role: "assistant", ...record });
     await this.db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, conversationId));
+  }
+
+  /** Store a tool's result (agent mode). Failures are stored as text the model can read, flagged with errorCode. */
+  async saveToolResult(conversationId: string, result: { toolCallId: string; toolName: string; content: string; ok: boolean }): Promise<string> {
+    const id = createId("message");
+    await this.db.insert(messages).values({
+      id,
+      conversationId,
+      role: "tool",
+      content: result.content,
+      toolCallId: result.toolCallId,
+      toolName: result.toolName,
+      status: "complete",
+      errorCode: result.ok ? null : "tool_error",
+    });
+    return id;
+  }
+
+  async setMessageStatus(messageId: string, status: "complete" | "awaiting_approval"): Promise<void> {
+    await this.db.update(messages).set({ status }).where(eq(messages.id, messageId));
+  }
+
+  /**
+   * The reply waiting for tool approvals, if the conversation's last assistant message is paused.
+   * Returns the calls that still have no result.
+   */
+  async pendingApproval(ownerId: string, id: string): Promise<{ convo: ConversationRow; messageId: string; open: StoredToolCall[] } | null> {
+    const convo = await this.require(ownerId, id);
+    const rows = await this.db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, id))
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .limit(80);
+    const paused = rows.find((m) => m.role === "assistant");
+    if (!paused || paused.status !== "awaiting_approval") return null;
+    const answered = new Set(rows.filter((m) => m.role === "tool").map((m) => m.toolCallId));
+    return { convo, messageId: paused.id, open: (paused.toolCalls ?? []).filter((c) => !answered.has(c.id)) };
+  }
+
+  async requireConversation(ownerId: string, id: string): Promise<ConversationRow> {
+    return this.require(ownerId, id);
   }
 
   private async require(ownerId: string, id: string): Promise<ConversationRow> {

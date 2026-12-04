@@ -31,6 +31,13 @@ export const conversations = pgTable(
   ],
 );
 
+export interface StoredToolCall {
+  id: string;
+  name: string;
+  arguments: string;
+  needsApproval: boolean;
+}
+
 export interface RouteTrailEntry {
   model: string;
   reason: "selected" | "fallback";
@@ -44,18 +51,24 @@ export const messages = pgTable(
     conversationId: text("conversation_id")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
-    role: text("role", { enum: ["system", "user", "assistant"] }).notNull(),
+    role: text("role", { enum: ["system", "user", "assistant", "tool"] }).notNull(),
     content: text("content").notNull(),
     /** Model that produced an assistant message (`provider:model`). */
     modelRef: text("model_ref"),
     /** Every model tried for this answer, in order, including fallbacks. */
     routedVia: jsonb("routed_via").$type<RouteTrailEntry[]>(),
-    status: text("status", { enum: ["complete", "cancelled", "error"] }).notNull().default("complete"),
+    /** `awaiting_approval`: the assistant called a tool that needs the user's yes or no (agent mode). */
+    status: text("status", { enum: ["complete", "cancelled", "error", "awaiting_approval"] }).notNull().default("complete"),
     errorCode: text("error_code"),
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
     usageSource: text("usage_source", { enum: ["provider_reported", "estimated"] }),
     latencyMs: integer("latency_ms"),
+    /** Assistant messages that called tools (agent mode). */
+    toolCalls: jsonb("tool_calls").$type<StoredToolCall[]>(),
+    /** Tool result messages: which call they answer, and the tool's name. */
+    toolCallId: text("tool_call_id"),
+    toolName: text("tool_name"),
     createdAt: createdAt(),
   },
   (t) => [index("messages_conversation_created_idx").on(t.conversationId, t.createdAt)],

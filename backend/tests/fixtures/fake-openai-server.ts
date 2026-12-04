@@ -59,13 +59,19 @@ export async function startFakeProvider(options: { flakyOnce?: string[] } = {}):
         return reply.status(401).send({ error: { message: "Invalid API Key" } });
     }
 
-    const tool = body.model === "tool-model" && body.tools?.[0]?.function.name;
-    const answeredTool = body.messages.some((m) => m.role === "tool");
-    if (tool && !answeredTool && body.stream) {
+    // "TOOL <name> <json args>" in the latest user message picks the tool; otherwise the first offered.
+    const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
+    const directive = typeof lastUser?.content === "string" ? /^TOOL (\w+)\s*(.*)$/s.exec(lastUser.content) : null;
+    const tool = body.model === "tool-model" && (directive?.[1] ?? body.tools?.[0]?.function.name);
+    const toolArgs = directive ? directive[2] || "{}" : '{"city":"Paris"}';
+    const afterUser = body.messages.slice(body.messages.lastIndexOf(lastUser!) + 1);
+    const answeredTool = afterUser.some((m) => m.role === "tool");
+    if (tool && body.tools?.length && !answeredTool && body.stream) {
+      const half = Math.ceil(toolArgs.length / 2);
       reply.raw.writeHead(200, { "content-type": "text/event-stream" });
       reply.raw.write(sse({ id: "cmpl_t", choices: [{ delta: { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: tool, arguments: "" } }] }, finish_reason: null }] }));
-      reply.raw.write(sse({ id: "cmpl_t", choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '{"city":' } }] }, finish_reason: null }] }));
-      reply.raw.write(sse({ id: "cmpl_t", choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"Paris"}' } }] }, finish_reason: null }] }));
+      reply.raw.write(sse({ id: "cmpl_t", choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: toolArgs.slice(0, half) } }] }, finish_reason: null }] }));
+      reply.raw.write(sse({ id: "cmpl_t", choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: toolArgs.slice(half) } }] }, finish_reason: null }] }));
       reply.raw.write(sse({ id: "cmpl_t", choices: [{ delta: {}, finish_reason: "tool_calls" }] }));
       reply.raw.write(sse({ id: "cmpl_t", choices: [], usage: { prompt_tokens: 12, completion_tokens: 8 } }));
       reply.raw.write("data: [DONE]\n\n");

@@ -234,6 +234,16 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("error"), code: z.string(), message: z.string(), retryable: z.boolean() }),
   z.object({ type: z.literal("saved"), userMessageId: z.string().nullable(), assistantMessageId: z.string() }),
+  /** Agent mode: the model called a tool. */
+  z.object({ type: z.literal("tool_call"), id: z.string(), name: z.string(), arguments: z.string(), needsApproval: z.boolean() }),
+  /** A tool finished; `content` is what the model sees (trimmed for display). */
+  z.object({ type: z.literal("tool_result"), id: z.string(), name: z.string(), ok: z.boolean(), content: z.string() }),
+  /** The reply is paused until the user approves or declines these calls. */
+  z.object({
+    type: z.literal("tool_approval"),
+    messageId: z.string(),
+    calls: z.array(z.object({ id: z.string(), name: z.string(), arguments: z.string(), summary: z.string() })),
+  }),
 ]);
 export type ChatStreamEvent = z.infer<typeof ChatStreamEventSchema>;
 
@@ -258,12 +268,24 @@ export type ConversationSummary = z.infer<typeof ConversationSummarySchema>;
 /** `GET /v1/conversations?q=` searches titles and message text. */
 export const CONVERSATION_SEARCH_MAX_LENGTH = 200;
 
+export const StoredToolCallSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  arguments: z.string(),
+  /** Reaches outside PexVeth (e.g. fetch_url): runs only after the user approves it. */
+  needsApproval: z.boolean(),
+});
+export type StoredToolCall = z.infer<typeof StoredToolCallSchema>;
+
 export const StoredMessageSchema = z.object({
   id: z.string(),
-  role: z.enum(["system", "user", "assistant"]),
+  role: z.enum(["system", "user", "assistant", "tool"]),
   content: z.string(),
   modelRef: z.string().nullable(),
-  status: z.enum(["complete", "cancelled", "error"]),
+  status: z.enum(["complete", "cancelled", "error", "awaiting_approval"]),
+  toolCalls: z.array(StoredToolCallSchema).nullable().default(null),
+  toolCallId: z.string().nullable().default(null),
+  toolName: z.string().nullable().default(null),
   errorCode: z.string().nullable(),
   inputTokens: z.number().nullable(),
   outputTokens: z.number().nullable(),
@@ -339,7 +361,12 @@ export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequestSchema>;
 
 /** Sends a user message and streams the assistant reply (same SSE events as /v1/chat/stream). */
 export const ConversationReplyRequestSchema = z.object({
-  content: z.string().trim().min(1).max(200_000),
+  /** Required for a new or edited message; ignored when regenerating or answering tool approvals. */
+  content: z.string().trim().max(200_000).default(""),
+  /** Agent mode: the assistant may use PexVeth's tools (see docs/API_DOCUMENTATION.md §Agent tools). */
+  tools: z.boolean().default(false),
+  /** Answers to a paused reply's tool approvals; continues that reply instead of sending a message. */
+  toolDecisions: z.array(z.object({ id: z.string().min(1).max(200), approve: z.boolean() })).min(1).max(64).optional(),
   model: z.string().min(1).max(300),
   allowPaid: z.boolean().default(false),
   allowFallback: z.boolean().default(true),
@@ -348,7 +375,9 @@ export const ConversationReplyRequestSchema = z.object({
   regenerateFrom: z.string().optional(),
   /** Edit: replace this user message (and everything after it) with `content`, then reply. */
   editFrom: z.string().optional(),
-}).refine((v) => !(v.regenerateFrom && v.editFrom), "Use either regenerateFrom or editFrom, not both");
+})
+  .refine((v) => !(v.regenerateFrom && v.editFrom), "Use either regenerateFrom or editFrom, not both")
+  .refine((v) => v.content.length > 0 || v.regenerateFrom || v.toolDecisions, { message: "Message is empty", path: ["content"] });
 export type ConversationReplyRequest = z.input<typeof ConversationReplyRequestSchema>;
 
 // ---------------------------------------------------------------------------
