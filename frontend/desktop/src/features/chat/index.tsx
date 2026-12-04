@@ -21,6 +21,7 @@ import {
   Search,
   Square,
   Trash2,
+  Wrench,
   X,
 } from "lucide-react";
 import type { ConversationDetail, ConversationSummary, StoredMessage } from "@pexveth/api-contracts";
@@ -34,6 +35,7 @@ import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SkillPicker } from "./SkillPicker";
+import { isDeclined, ToolCards, type ToolCardData } from "./ToolCards";
 import { conversationToMarkdown, exportFileName } from "./export";
 import { useChat } from "./store";
 import { useReply } from "./useReply";
@@ -311,7 +313,10 @@ function ChatView() {
       ) : (
         <Thread conversationId={activeId} messages={detail.data?.messages ?? []} />
       )}
-      <Composer conversationId={activeId} />
+      <Composer
+        conversationId={activeId}
+        awaitingApproval={!!detail.data?.messages.some((m) => m.role === "assistant" && m.status === "awaiting_approval")}
+      />
     </section>
   );
 }
@@ -351,6 +356,7 @@ function Thread({ conversationId, messages }: { conversationId: string | null; m
   }
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
+  const results = new Map(messages.filter((m) => m.role === "tool" && m.toolCallId).map((m) => [m.toolCallId!, m]));
   return (
     <div
       className="chat__thread"
@@ -362,11 +368,17 @@ function Thread({ conversationId, messages }: { conversationId: string | null; m
     >
       <ol className="chat__messages" aria-live="off">
         {visibleMessages(messages, streaming?.replacesFrom)
-          .filter((m) => m.role !== "system")
+          .filter((m) => m.role !== "system" && m.role !== "tool")
           .map((m) => (
             <MessageItem
               key={m.id}
               message={m}
+              tools={m.toolCalls ? toolCardsFor(m, results) : undefined}
+              onDecide={
+                !streaming && m.status === "awaiting_approval"
+                  ? (toolDecisions) => void reply(conversationId, { content: "", toolDecisions })
+                  : undefined
+              }
               onRegenerate={
                 !streaming && m.id === lastAssistant?.id ? () => void reply(conversationId, { content: "", regenerateFrom: m.id }) : undefined
               }
@@ -385,6 +397,7 @@ function Thread({ conversationId, messages }: { conversationId: string | null; m
               {streaming.fallback && <span className="msg__fallback">fallback</span>}
               {streaming.retrying && <span className="muted"> · {streaming.retrying}</span>}
             </p>
+            {streaming.tools.length > 0 && <ToolCards calls={streaming.tools} busy />}
             {streaming.text ? <Markdown text={streaming.text} /> : !streaming.error && <span className="typing" aria-label="Generating" />}
             {streaming.error && (
               <p className="msg__error" role="alert">
@@ -399,6 +412,23 @@ function Thread({ conversationId, messages }: { conversationId: string | null; m
   );
 }
 
+/** Tool cards for a stored assistant message, with each call's stored result. */
+export function toolCardsFor(message: StoredMessage, results: Map<string, StoredMessage>): ToolCardData[] {
+  return (message.toolCalls ?? []).map((c) => {
+    const r = results.get(c.id);
+    const state: ToolCardData["state"] = !r
+      ? message.status === "awaiting_approval" && c.needsApproval
+        ? "waiting"
+        : "error"
+      : isDeclined(r.content)
+        ? "declined"
+        : r.errorCode
+          ? "error"
+          : "done";
+    return { id: c.id, name: c.name, arguments: c.arguments, needsApproval: c.needsApproval, state, ...(r ? { result: r.content } : {}) };
+  });
+}
+
 /** While an edit or regenerate streams, hide the message being replaced and everything after it. */
 export function visibleMessages(messages: StoredMessage[], replacesFrom: string | undefined): StoredMessage[] {
   if (!replacesFrom) return messages;
@@ -410,10 +440,14 @@ function MessageItem({
   message,
   onRegenerate,
   onEdit,
+  tools,
+  onDecide,
 }: {
   message: StoredMessage;
   onRegenerate: (() => void) | undefined;
   onEdit?: ((content: string) => void) | undefined;
+  tools?: ToolCardData[] | undefined;
+  onDecide?: ((decisions: { id: string; approve: boolean }[]) => void) | undefined;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
@@ -475,6 +509,7 @@ function MessageItem({
   return (
     <li className="msg msg--assistant">
       {model && <p className="msg__meta">{model}</p>}
+      {tools && tools.length > 0 && <ToolCards calls={tools} onDecide={onDecide} />}
       {message.content && (
         <div className="pv-selectable">
           <Markdown text={message.content} />
@@ -498,7 +533,7 @@ function MessageItem({
   );
 }
 
-function Composer({ conversationId }: { conversationId: string | null }) {
+function Composer({ conversationId, awaitingApproval = false }: { conversationId: string | null; awaitingApproval?: boolean }) {
   const queryClient = useQueryClient();
   const setActive = useChat((s) => s.setActive);
   const modelRef = useChat((s) => s.modelRef);
@@ -576,9 +611,14 @@ function Composer({ conversationId }: { conversationId: string | null }) {
     }
   };
 
-  const busy = !!streaming || starting;
+  const busy = !!streaming || starting || awaitingApproval;
   return (
     <form className="composer" onSubmit={(e) => void send(e)}>
+      {awaitingApproval && (
+        <p className="composer__notice" role="status">
+          The assistant is waiting for you to approve or deny a request above.
+        </p>
+      )}
       {attachments.length > 0 && (
         <ul className="composer__files" aria-label="Attached files">
           {attachments.map((a, i) => (
@@ -598,6 +638,7 @@ function Composer({ conversationId }: { conversationId: string | null }) {
           <Paperclip size={15} strokeWidth={1.75} />
         </IconButton>
         <SkillPicker disabled={busy} />
+        <ToolsToggle />
         <textarea
           ref={area}
           className="composer__input"
@@ -650,5 +691,22 @@ function ExportButtons({ detail }: { detail: ConversationDetail }) {
         <Download size={16} strokeWidth={1.6} />
       </IconButton>
     </>
+  );
+}
+
+/** Agent mode switch: when on, the assistant may use PexVeth's tools (web fetches still ask first). */
+function ToolsToggle() {
+  const on = useChat((s) => s.toolsEnabled);
+  const set = useChat((s) => s.setToolsEnabled);
+  return (
+    <button
+      type="button"
+      className="composer__tools"
+      aria-pressed={on}
+      title={on ? "Tools on: the assistant can search your chats, calculate, check the time, read projects, and ask to fetch web pages" : "Turn on tools"}
+      onClick={() => set(!on)}
+    >
+      <Wrench size={14} strokeWidth={1.75} aria-hidden /> Tools
+    </button>
   );
 }

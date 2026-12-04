@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ToolCardData } from "./ToolCards";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 export interface StreamingReply {
@@ -17,6 +18,8 @@ export interface StreamingReply {
   controller: AbortController;
   /** When editing: the stored message being replaced. It and everything after it are hidden while streaming. */
   replacesFrom?: string;
+  /** Agent mode: tool calls made during this reply, with their live state. */
+  tools: ToolCardData[];
 }
 
 interface ChatState {
@@ -29,13 +32,16 @@ interface ChatState {
   streaming: StreamingReply | null;
   /** Unsent composer text. Transient: never persisted. */
   draft: string;
+  /** Agent mode: the assistant may use tools. Remembered between launches. */
+  toolsEnabled: boolean;
+  setToolsEnabled: (on: boolean) => void;
   setDraft: (draft: string) => void;
   setActive: (id: string | null) => void;
   setModel: (ref: string) => void;
   setAllowPaid: (allow: boolean) => void;
   setSidebarWidth: (w: number) => void;
   startStream: (
-    s: Omit<StreamingReply, "text" | "model" | "modelName" | "fallback" | "retrying" | "error" | "userMessageId">,
+    s: Omit<StreamingReply, "text" | "model" | "modelName" | "fallback" | "retrying" | "error" | "userMessageId" | "tools">,
   ) => void;
   patchStream: (patch: Partial<StreamingReply>) => void;
   appendText: (text: string) => void;
@@ -50,6 +56,8 @@ export const useChat = create<ChatState>()(
       allowPaid: false,
       draft: "",
       setDraft: (draft) => set({ draft }),
+      toolsEnabled: false,
+      setToolsEnabled: (toolsEnabled) => set({ toolsEnabled }),
       sidebarWidth: 300,
       streaming: null,
       setActive: (activeId) => set({ activeId }),
@@ -57,7 +65,7 @@ export const useChat = create<ChatState>()(
       setAllowPaid: (allowPaid) => set({ allowPaid }),
       setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
       startStream: (s) =>
-        set({ streaming: { ...s, userMessageId: null, text: "", model: null, modelName: null, fallback: false, retrying: null, error: null } }),
+        set({ streaming: { ...s, userMessageId: null, text: "", model: null, modelName: null, fallback: false, retrying: null, error: null, tools: [] } }),
       patchStream: (patch) => set((st) => (st.streaming ? { streaming: { ...st.streaming, ...patch } } : {})),
       appendText: (text) =>
         set((st) => (st.streaming ? { streaming: { ...st.streaming, text: st.streaming.text + text, retrying: null } } : {})),
@@ -67,7 +75,7 @@ export const useChat = create<ChatState>()(
       name: "pexveth.chat",
       version: 1,
       storage: createJSONStorage(() => localStorage),
-      partialize: ({ activeId, modelRef, allowPaid, sidebarWidth }) => ({ activeId, modelRef, allowPaid, sidebarWidth }),
+      partialize: ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled }) => ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled }),
     },
   ),
 );

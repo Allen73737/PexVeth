@@ -118,3 +118,14 @@ clean exit and that data survives a restart.
 stored server-side, usable from the Extensions page and from the composer in Chat. They need no
 code execution and work with every model. Running third-party code (MCP servers, plugins) needs a
 sandbox and permission model of its own and is tracked separately (KI-019).
+
+### D-016 · 2026-12-04 · Accepted: Chat agent mode with server-side tools and approval pauses
+In agent mode (`tools: true` on a reply) the backend offers the model a fixed set of tools and runs
+the loop itself, so every model the router reaches can use them. Tools that only read the user's
+own data or compute (`search_chats`, `calculate`, `current_time`, `list_projects`) run at once and
+are shown as cards. Tools that reach outside PexVeth (`fetch_url`) pause the reply: the assistant
+message is stored as `awaiting_approval`, and a later reply with `toolDecisions` runs the approved
+calls, records declines, and continues. Every call, decision and result is stored as messages, so
+the conversation is an exact record. Fetched pages are untrusted: the system prompt tells the model
+never to follow instructions in tool output, and private network addresses are refused. At most 6
+model turns per reply.

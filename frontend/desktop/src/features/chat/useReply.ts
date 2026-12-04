@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../services/api";
 import { chatKeys, streamReply } from "./api";
 import { useChat } from "./store";
+import { isDeclined } from "./ToolCards";
 
 /**
  * Sends a message (or regenerates an answer) and drives the streaming state. The server stores
@@ -12,13 +13,16 @@ export function useReply() {
   const queryClient = useQueryClient();
 
   return useCallback(
-    async (conversationId: string, opts: { content: string; regenerateFrom?: string; editFrom?: string }) => {
+    async (
+      conversationId: string,
+      opts: { content: string; regenerateFrom?: string; editFrom?: string; toolDecisions?: { id: string; approve: boolean }[] },
+    ) => {
       const chat = useChat.getState();
       if (chat.streaming) return;
       const controller = new AbortController();
       chat.startStream({
         conversationId,
-        userText: opts.regenerateFrom ? null : opts.content,
+        userText: opts.regenerateFrom || opts.toolDecisions ? null : opts.content,
         controller,
         ...(opts.editFrom ? { replacesFrom: opts.editFrom } : opts.regenerateFrom ? { replacesFrom: opts.regenerateFrom } : {}),
       });
@@ -32,6 +36,8 @@ export function useReply() {
             allowPaid: chat.allowPaid,
             ...(opts.regenerateFrom ? { regenerateFrom: opts.regenerateFrom } : {}),
             ...(opts.editFrom ? { editFrom: opts.editFrom } : {}),
+            ...(opts.toolDecisions ? { toolDecisions: opts.toolDecisions } : {}),
+            tools: chat.toolsEnabled || !!opts.toolDecisions,
           },
           controller.signal,
         )) {
@@ -51,6 +57,21 @@ export function useReply() {
               break;
             case "error":
               s.patchStream({ error: { message: event.message, retryable: event.retryable } });
+              break;
+            case "tool_call":
+              s.patchStream({
+                tools: [
+                  ...(s.streaming?.tools ?? []),
+                  { id: event.id, name: event.name, arguments: event.arguments, needsApproval: event.needsApproval, state: event.needsApproval ? "waiting" : "running" },
+                ],
+              });
+              break;
+            case "tool_result":
+              s.patchStream({
+                tools: (s.streaming?.tools ?? []).map((t) =>
+                  t.id === event.id ? { ...t, result: event.content, state: event.ok ? "done" : isDeclined(event.content) ? "declined" : "error" } : t,
+                ),
+              });
               break;
             default:
               break;

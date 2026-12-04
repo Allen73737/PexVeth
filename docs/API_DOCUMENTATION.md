@@ -147,6 +147,25 @@ The assistant message is saved before the stream closes, including partial
 (`cancelled`) and failed (`error`, with `errorCode`) answers, so the stored
 history matches what the user saw. The first message titles a "New chat".
 
+## Agent tools in Chat (M8)
+
+`POST /v1/conversations/:id/reply` with `tools: true` lets the model use PexVeth's tools. Extra SSE
+events: `tool_call` (`id`, `name`, `arguments`, `needsApproval`), `tool_result` (`id`, `ok`,
+`content` preview), and `tool_approval` (`messageId`, `calls` with a one-line `summary`), after which
+the stream ends with `done` (`finishReason: "tool_approval"`).
+
+| Tool | Approval | What it does |
+|---|---|---|
+| `search_chats` | no | Searches the user's own conversations |
+| `calculate` | no | Exact arithmetic (own parser, no code evaluation) |
+| `current_time` | no | Date and time, optional IANA time zone |
+| `list_projects` | no | The user's projects and their instructions |
+| `fetch_url` | **yes** | Public http(s) page as text; private and local addresses refused (also after redirects); 10 s, 2 MB, 20,000 characters |
+
+To continue a paused reply, send `{ model, toolDecisions: [{ id, approve }] }` covering every waiting
+call (400 otherwise; 409 if nothing waits). While a reply waits, new agent-mode messages get 409.
+Stored messages carry `toolCalls` (assistant), and `toolCallId` / `toolName` (role `tool`).
+
 ## Projects (M7)
 
 Session-authenticated. Another user's project returns 404, and cannot be attached to your chats.

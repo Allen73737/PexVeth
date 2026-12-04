@@ -83,7 +83,8 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Studio assistant with Ask and Agent modes using any routed model; context is the open file and selection
 - ✅ Proposed edits as diffs with Apply/Discard; proposed commands with Run/Skip (D-013; 7 unit tests)
 - ✅ Agents view: running commands with stop, applied changes with diff and undo
-- ⬜ Supervised external agent CLIs (KI-015), MCP, extensions
+- ✅ Chat agent mode: tools with approval pauses, stored as an exact record (D-016; 14 tests)
+- ⬜ Supervised external agent CLIs (KI-015), MCP servers as tool sources, extensions
 
 ## Milestone 7: Shared ecosystem ⏳
 - ✅ Projects: shared instructions applied to every reply in a project's chats; move chats in and out;

@@ -5,6 +5,13 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (agent tools)
+- **Tools in Chat**: turn on Tools and the assistant can search your chats, calculate, check the
+  time and read your projects; fetching a web page asks for your approval first.
+
+### Fixed
+- Regenerate sent an empty message that the server rejected.
+
 ### Added (M8 round)
 - **Tool calling in the API**: OpenAI-style `tools` and `tool_calls`, plain and streaming.
 - **Edit and resend** any earlier message in Chat.
