@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (project files)
+- **Files and notes in Projects**: add text and code files or notes; chats in the project
+  automatically use the most relevant parts, and say which files they used.
+
 ### Added (model comparison)
 - **Compare** in Chat: one prompt on 2–4 models side by side, with first-token time, total time,
   tokens and speed; keep the best answer as a new chat.

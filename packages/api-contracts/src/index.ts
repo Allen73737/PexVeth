@@ -22,6 +22,8 @@ export const API_PATHS = {
   conversationReply: "/v1/conversations/:conversationId/reply",
   projects: "/v1/projects",
   project: "/v1/projects/:projectId",
+  projectDocuments: "/v1/projects/:projectId/documents",
+  projectDocument: "/v1/projects/:projectId/documents/:documentId",
   skills: "/v1/skills",
   skill: "/v1/skills/:skillId",
   apiKeys: "/v1/api-keys",
@@ -235,6 +237,8 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("error"), code: z.string(), message: z.string(), retryable: z.boolean() }),
   z.object({ type: z.literal("saved"), userMessageId: z.string().nullable(), assistantMessageId: z.string() }),
+  /** Project files whose excerpts were added to this reply's context. */
+  z.object({ type: z.literal("context"), sources: z.array(z.string()) }),
   /** Agent mode: the model called a tool. */
   z.object({ type: z.literal("tool_call"), id: z.string(), name: z.string(), arguments: z.string(), needsApproval: z.boolean() }),
   /** A tool finished; `content` is what the model sees (trimmed for display). */
@@ -367,6 +371,31 @@ export const UpdateProjectRequestSchema = z
   })
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequestSchema>;
+
+/** Project knowledge: reference files and notes. Text only; limits keep prompts and storage sane. */
+export const PROJECT_DOCUMENT_MAX_CHARS = 200_000;
+export const PROJECT_DOCUMENTS_MAX = 50;
+export const PROJECT_KNOWLEDGE_MAX_CHARS = 2_000_000;
+
+export const ProjectDocumentSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["file", "note"]),
+  name: z.string(),
+  size: z.number().int(),
+  /** First characters, for the list. */
+  preview: z.string(),
+  createdAt: z.string(),
+});
+export type ProjectDocument = z.infer<typeof ProjectDocumentSchema>;
+
+export const ProjectDocumentListResponseSchema = z.object({ documents: z.array(ProjectDocumentSchema) });
+
+export const CreateProjectDocumentRequestSchema = z.object({
+  kind: z.enum(["file", "note"]),
+  name: z.string().trim().min(1).max(200),
+  content: z.string().min(1).max(PROJECT_DOCUMENT_MAX_CHARS),
+});
+export type CreateProjectDocumentRequest = z.infer<typeof CreateProjectDocumentRequestSchema>;
 
 /** Sends a user message and streams the assistant reply (same SSE events as /v1/chat/stream). */
 export const ConversationReplyRequestSchema = z.object({

@@ -1,9 +1,17 @@
-import { and, count, desc, eq, isNull } from "drizzle-orm";
-import type { CreateProjectRequest, Project, UpdateProjectRequest } from "@pexveth/api-contracts";
+import { and, asc, count, desc, eq, isNull, sum } from "drizzle-orm";
+import {
+  PROJECT_DOCUMENTS_MAX,
+  PROJECT_KNOWLEDGE_MAX_CHARS,
+  type CreateProjectDocumentRequest,
+  type CreateProjectRequest,
+  type Project,
+  type ProjectDocument,
+  type UpdateProjectRequest,
+} from "@pexveth/api-contracts";
 import { createId } from "@pexveth/shared-utils";
 import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
-import { conversations, projects } from "../../database/schema";
+import { conversations, projectDocuments, projects } from "../../database/schema";
 
 type ProjectRow = typeof projects.$inferSelect;
 
@@ -92,5 +100,52 @@ export class ProjectService {
       .where(and(eq(projects.id, id), eq(projects.ownerId, ownerId)))
       .returning({ id: projects.id });
     if (deleted.length === 0) throw new AppError("not_found", "Project not found");
+  }
+
+  // Knowledge: reference files and notes.
+
+  async listDocuments(ownerId: string, projectId: string): Promise<ProjectDocument[]> {
+    await this.require(ownerId, projectId);
+    const rows = await this.db
+      .select()
+      .from(projectDocuments)
+      .where(eq(projectDocuments.projectId, projectId))
+      .orderBy(asc(projectDocuments.kind), asc(projectDocuments.name));
+    return rows.map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      name: r.name,
+      size: r.size,
+      preview: r.content.replace(/\s+/g, " ").trim().slice(0, 160),
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  async addDocument(ownerId: string, projectId: string, input: CreateProjectDocumentRequest): Promise<ProjectDocument> {
+    await this.require(ownerId, projectId);
+    const [totals] = (await this.db
+      .select({ n: count(), chars: sum(projectDocuments.size) })
+      .from(projectDocuments)
+      .where(eq(projectDocuments.projectId, projectId))) as [{ n: number; chars: string | null }];
+    if (Number(totals.n) >= PROJECT_DOCUMENTS_MAX) throw new AppError("conflict", `A project can hold at most ${PROJECT_DOCUMENTS_MAX} files and notes`);
+    if (Number(totals.chars ?? 0) + input.content.length > PROJECT_KNOWLEDGE_MAX_CHARS) {
+      throw new AppError("payload_too_large", "This project's files are full (2 million characters). Remove a file first.");
+    }
+    const [row] = await this.db
+      .insert(projectDocuments)
+      .values({ id: createId("document"), projectId, ownerId, kind: input.kind, name: input.name, content: input.content, size: input.content.length })
+      .returning();
+    if (!row) throw new AppError("internal_error", "Could not save the file");
+    await this.db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, projectId));
+    return { id: row.id, kind: row.kind, name: row.name, size: row.size, preview: row.content.replace(/\s+/g, " ").trim().slice(0, 160), createdAt: row.createdAt.toISOString() };
+  }
+
+  async removeDocument(ownerId: string, projectId: string, documentId: string): Promise<void> {
+    await this.require(ownerId, projectId);
+    const deleted = await this.db
+      .delete(projectDocuments)
+      .where(and(eq(projectDocuments.id, documentId), eq(projectDocuments.projectId, projectId)))
+      .returning({ id: projectDocuments.id });
+    if (deleted.length === 0) throw new AppError("not_found", "File not found");
   }
 }

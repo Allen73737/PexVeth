@@ -58,6 +58,9 @@ export function useReply() {
             case "error":
               s.patchStream({ error: { message: event.message, retryable: event.retryable } });
               break;
+            case "context":
+              s.patchStream({ sources: event.sources });
+              break;
             case "tool_call":
               s.patchStream({
                 tools: [

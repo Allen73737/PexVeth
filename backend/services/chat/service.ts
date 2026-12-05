@@ -3,7 +3,8 @@ import type { ConversationDetail, ConversationSummary, StoredMessage, UpdateConv
 import { createId } from "@pexveth/shared-utils";
 import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
-import { conversations, messages, projects, type RouteTrailEntry, type StoredToolCall } from "../../database/schema";
+import { conversations, messages, projectDocuments, projects, type RouteTrailEntry, type StoredToolCall } from "../../database/schema";
+import { excerptsMessage, selectExcerpts } from "../project-management/retrieval";
 import type { ChatMessage } from "@pexveth/shared-schemas";
 
 type ConversationRow = typeof conversations.$inferSelect;
@@ -231,7 +232,7 @@ export class ConversationService {
     ownerId: string,
     id: string,
     input: { content: string; modelRef: string; regenerateFrom?: string; editFrom?: string },
-  ): Promise<{ userMessageId: string | null; history: ChatMessage[] }> {
+  ): Promise<{ userMessageId: string | null; history: ChatMessage[]; sources: string[] }> {
     const convo = await this.require(ownerId, id);
     let userMessageId: string | null = null;
 
@@ -269,11 +270,15 @@ export class ConversationService {
       })
       .where(eq(conversations.id, id));
 
-    return { userMessageId, history: await this.buildHistory(convo) };
+    const built = await this.buildHistory(convo);
+    return { userMessageId, history: built.messages, sources: built.sources };
   }
 
-  /** What the model sees: stored messages (with tool calls and results) plus project and chat instructions. */
-  async buildHistory(convo: ConversationRow): Promise<ChatMessage[]> {
+  /**
+   * What the model sees: stored messages (with tool calls and results), project and chat
+   * instructions, and the project files most relevant to the latest user message.
+   */
+  async buildHistory(convo: ConversationRow): Promise<{ messages: ChatMessage[]; sources: string[] }> {
     const id = convo.id;
     const rows = await this.db
       .select()
@@ -301,17 +306,28 @@ export class ConversationService {
     }
     if (convo.instructions?.trim()) history.unshift({ role: "system", content: convo.instructions });
     // Project instructions come first, so a chat's own instructions can refine them.
+    let sources: string[] = [];
     if (convo.projectId) {
       const [project] = await this.db
         .select({ name: projects.name, instructions: projects.instructions })
         .from(projects)
         .where(eq(projects.id, convo.projectId))
         .limit(1);
+      const docs = await this.db
+        .select({ name: projectDocuments.name, kind: projectDocuments.kind, content: projectDocuments.content })
+        .from(projectDocuments)
+        .where(eq(projectDocuments.projectId, convo.projectId));
+      const query = [...kept].reverse().find((m) => m.role === "user")?.content ?? "";
+      const excerpts = project && docs.length ? selectExcerpts(query, docs) : [];
+      if (excerpts.length && project) {
+        history.unshift({ role: "system", content: excerptsMessage(project.name, excerpts) });
+        sources = [...new Set(excerpts.map((e) => e.name))];
+      }
       if (project?.instructions.trim()) {
         history.unshift({ role: "system", content: `Project "${project.name}" instructions:\n${project.instructions}` });
       }
     }
-    return history;
+    return { messages: history, sources };
   }
 
   async saveAssistant(conversationId: string, id: string, record: AssistantRecord): Promise<void> {

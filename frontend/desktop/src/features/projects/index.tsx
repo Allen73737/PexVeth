@@ -9,6 +9,7 @@ import { useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
 import { chatKeys, createConversation } from "../chat/api";
 import { useChat } from "../chat/store";
+import { Knowledge } from "./Knowledge";
 import { createProject, deleteProject, listProjectConversations, listProjects, projectKeys, updateProject } from "./api";
 
 const relative = (iso: string) => {
@@ -346,6 +347,8 @@ function ProjectDetail({ id, onBack }: { id: string; onBack: () => void }) {
           )}
         </section>
       </div>
+
+      <Knowledge projectId={project.id} />
 
       <Dialog open={confirmDelete} onClose={() => setConfirmDelete(false)} label="Delete project">
         <div className="auth">

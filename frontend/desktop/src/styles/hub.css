@@ -527,3 +527,66 @@
 .skills__search .convos__search-icon {
   left: 12px;
 }
+
+/* Project files and notes */
+.knowledge {
+  margin-top: var(--pv-space-5);
+}
+.knowledge__lede {
+  max-width: 80ch;
+  margin: var(--pv-space-1) 0 0;
+  line-height: 1.55;
+}
+.knowledge__note {
+  display: grid;
+  grid-template-columns: minmax(180px, 260px) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--pv-space-3);
+  margin: var(--pv-space-5) 0;
+}
+.knowledge__note .input--area {
+  min-height: 42px;
+}
+.knowledge__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.knowledge__item {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-3);
+  padding: var(--pv-space-3) 0;
+  border-bottom: 1px solid var(--pv-border);
+  color: var(--pv-text-3);
+}
+.knowledge__body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.knowledge__name {
+  color: var(--pv-text-1);
+  font-weight: 500;
+}
+.knowledge__preview {
+  overflow: hidden;
+  font-size: var(--pv-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.knowledge__size {
+  flex: none;
+  font-size: var(--pv-text-xs);
+}
+.knowledge__foot {
+  margin: var(--pv-space-3) 0 0;
+  font-size: var(--pv-text-xs);
+}
+@media (max-width: 900px) {
+  .knowledge__note {
+    grid-template-columns: 1fr;
+  }
+}

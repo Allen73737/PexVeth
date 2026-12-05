@@ -26,8 +26,8 @@ export function looksBinary(bytes: Uint8Array): boolean {
   return false;
 }
 
-export async function readAttachment(file: File): Promise<Attachment> {
-  if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(`${file.name} is larger than ${MAX_ATTACHMENT_BYTES / 1024} KB.`);
+export async function readAttachment(file: File, maxBytes = MAX_ATTACHMENT_BYTES): Promise<Attachment> {
+  if (file.size > maxBytes) throw new Error(`${file.name} is larger than ${Math.round(maxBytes / 1024)} KB.`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (looksBinary(bytes)) throw new Error(`${file.name} is not a text file. Only text and code files can be attached.`);
   return { name: file.name, text: new TextDecoder().decode(bytes) };

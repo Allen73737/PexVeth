@@ -1181,3 +1181,12 @@
     grid-template-columns: 1fr !important;
   }
 }
+
+.msg__sources {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--pv-space-2);
+  color: var(--pv-text-3);
+  font-size: var(--pv-text-xs);
+}

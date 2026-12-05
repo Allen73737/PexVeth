@@ -411,6 +411,11 @@ function Thread({ conversationId, messages }: { conversationId: string | null; m
               {streaming.fallback && <span className="msg__fallback">fallback</span>}
               {streaming.retrying && <span className="muted"> · {streaming.retrying}</span>}
             </p>
+            {streaming.sources && streaming.sources.length > 0 && (
+              <p className="msg__sources">
+                <FileText size={13} strokeWidth={1.6} aria-hidden /> Using project files: {streaming.sources.join(", ")}
+              </p>
+            )}
             {streaming.tools.length > 0 && <ToolCards calls={streaming.tools} busy />}
             {streaming.text ? <Markdown text={streaming.text} /> : !streaming.error && <span className="typing" aria-label="Generating" />}
             {streaming.error && (

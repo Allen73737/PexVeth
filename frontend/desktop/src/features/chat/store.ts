@@ -20,6 +20,8 @@ export interface StreamingReply {
   replacesFrom?: string;
   /** Agent mode: tool calls made during this reply, with their live state. */
   tools: ToolCardData[];
+  /** Project files whose excerpts were added to this reply. */
+  sources?: string[];
 }
 
 interface ChatState {

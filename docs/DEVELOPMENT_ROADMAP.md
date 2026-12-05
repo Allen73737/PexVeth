@@ -94,7 +94,8 @@ note. ⏳ means in progress, ⬜ means not started.
   insert into Chat from the composer (3 tests)
 - ✅ Integrations: live status of every provider, local runtime, the API and the engine (real checks only)
 - ✅ Chat export as Markdown (copy or download; tests)
-- ⬜ MCP servers and third-party extensions (KI-019), sync across devices, project-scoped memory
+- ✅ Project files and notes: relevant excerpts added to project chats, shown as “Using project files” (6 tests)
+- ⬜ MCP servers and third-party extensions (KI-019), sync across devices, semantic (embedding) retrieval
 ## Milestone 8: Stabilization & Windows beta ⏳
 - ✅ Graceful engine shutdown so the local database is never left damaged (D-014; smoke test)
 - ✅ Large-screen UI pass: 15 px base type, full-width layouts, labelled navigation, cards with depth

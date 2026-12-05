@@ -82,7 +82,7 @@ export function registerConversationRoutes(
         tools,
         conversationId: id,
         route,
-        loadHistory: () => conversations.buildHistory(pending.convo),
+        loadHistory: async () => (await conversations.buildHistory(pending.convo)).messages,
         firstAssistantId: assistantMessageId,
         first: { type: "saved", userMessageId: null, assistantMessageId },
         resume: { messageId: pending.messageId, open: pending.open, decisions },
@@ -96,7 +96,7 @@ export function registerConversationRoutes(
       }
     }
 
-    const { userMessageId, history } = await conversations.prepareReply(ownerId, id, {
+    const { userMessageId, history, sources } = await conversations.prepareReply(ownerId, id, {
       content: body.content,
       modelRef: body.model,
       ...(body.regenerateFrom ? { regenerateFrom: body.regenerateFrom } : {}),
@@ -105,16 +105,15 @@ export function registerConversationRoutes(
     const assistantMessageId = createId("message");
 
     if (body.tools) {
-      const convo = await conversations.requireConversation(ownerId, id);
       await streamAgentToSse(request, reply, {
         router: deps.router,
         conversations,
         tools,
         conversationId: id,
         route,
-        loadHistory: () => conversations.buildHistory(convo),
+        loadHistory: async () => history,
         firstAssistantId: assistantMessageId,
-        first: { type: "saved", userMessageId, assistantMessageId },
+        first: [{ type: "saved", userMessageId, assistantMessageId }, ...(sources.length ? [{ type: "context" as const, sources }] : [])],
       });
       return;
     }
@@ -130,7 +129,7 @@ export function registerConversationRoutes(
         allowFallback: body.allowFallback,
         ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
       },
-      { type: "saved", userMessageId, assistantMessageId },
+      [{ type: "saved", userMessageId, assistantMessageId }, ...(sources.length ? [{ type: "context" as const, sources }] : [])],
       // Persist exactly what the user saw, including partial or failed answers, marked as such.
       (outcome) =>
         conversations.saveAssistant(id, assistantMessageId, {

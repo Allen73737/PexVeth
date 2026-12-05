@@ -149,12 +149,12 @@ export async function streamChatToSse(
   reply: FastifyReply,
   router: ChatRouter,
   route: Omit<RouteRequest, "signal" | "requestId">,
-  first?: ChatStreamEvent,
+  first?: ChatStreamEvent | ChatStreamEvent[],
   /** Runs before the stream is closed, so a client that refetches on close sees the saved result. */
   beforeClose?: (outcome: StreamOutcome) => Promise<void>,
 ): Promise<StreamOutcome> {
   const channel = openSse(request, reply);
-  if (first) channel.send(first);
+  for (const e of first === undefined ? [] : Array.isArray(first) ? first : [first]) channel.send(e);
   const outcome = await runModelTurn(request, channel, router, route);
   if (outcome.status === "complete" && outcome.usage) {
     channel.send({ type: "done", finishReason: outcome.finishReason ?? "stop", usage: outcome.usage, latencyMs: outcome.latencyMs });

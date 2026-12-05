@@ -191,6 +191,19 @@ Chats: `POST /v1/conversations` accepts `projectId`; `PATCH /v1/conversations/:i
 `projectId` (or `null` to remove); `GET /v1/conversations?projectId=` filters. A project's
 instructions are sent as the first system message of every reply in its chats.
 
+### Project files and notes
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/projects/:id/documents` | none | `{ documents }` (kind, name, size, preview) |
+| `POST /v1/projects/:id/documents` | `{ kind: "file" \| "note", name, content (≤ 200,000 chars) }` | 201 `{ document }`. At most 50 per project and 2,000,000 characters in total. |
+| `DELETE /v1/projects/:id/documents/:documentId` | none | 204 |
+
+In a project chat, every reply adds a reference message built from the project: all notes, plus the
+file excerpts that best match the latest user message (BM25 keyword ranking over overlapping
+chunks; up to 5 excerpts and 6,000 characters). This is keyword matching, not semantic search. The
+stream sends `{ type: "context", sources: [names] }` before the answer.
+
 ## Skills (M7)
 
 Session-authenticated, owner-only.

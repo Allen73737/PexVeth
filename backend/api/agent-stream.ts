@@ -21,7 +21,7 @@ export interface AgentRun {
   /** Called after any resumed tool calls are answered, so their results are part of the history. */
   loadHistory: () => Promise<ChatMessage[]>;
   firstAssistantId: string;
-  first?: ChatStreamEvent;
+  first?: ChatStreamEvent | ChatStreamEvent[];
   /** Continue a reply paused for approval: run approved calls, decline the rest, then carry on. */
   resume?: { messageId: string; open: StoredToolCall[]; decisions: Map<string, boolean> };
 }
@@ -79,7 +79,7 @@ async function saveTurn(run: AgentRun, id: string, turn: TurnOutcome, extra: { s
 export async function streamAgentToSse(request: FastifyRequest, reply: FastifyReply, run: AgentRun): Promise<void> {
   const channel = openSse(request, reply);
   try {
-    if (run.first) channel.send(run.first);
+    for (const e of run.first === undefined ? [] : Array.isArray(run.first) ? run.first : [run.first]) channel.send(e);
 
     if (run.resume) {
       for (const call of run.resume.open) {
