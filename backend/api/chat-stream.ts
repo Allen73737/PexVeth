@@ -27,6 +27,8 @@ export interface StreamOutcome {
 
 export interface SseChannel {
   send(event: ChatStreamEvent): void;
+  /** Any JSON payload as one event (for streams with their own event types, e.g. comparisons). */
+  write(payload: unknown): void;
   /** Aborted when the client disconnects. */
   signal: AbortSignal;
   end(): void;
@@ -51,10 +53,12 @@ export function openSse(request: FastifyRequest, reply: FastifyReply): SseChanne
   const keepAlive = setInterval(() => {
     if (!raw.writableEnded) raw.write(": keep-alive\n\n");
   }, 15_000);
+  const write = (payload: unknown) => {
+    if (!raw.writableEnded && !raw.destroyed) raw.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
   return {
-    send: (event) => {
-      if (!raw.writableEnded && !raw.destroyed) raw.write(`data: ${JSON.stringify(event)}\n\n`);
-    },
+    send: write,
+    write,
     signal: abort.signal,
     end: () => {
       clearInterval(keepAlive);

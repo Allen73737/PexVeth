@@ -16,6 +16,7 @@ export const API_PATHS = {
   providers: "/v1/providers",
   models: "/v1/models",
   chatStream: "/v1/chat/stream",
+  chatCompare: "/v1/chat/compare",
   conversations: "/v1/conversations",
   conversation: "/v1/conversations/:conversationId",
   conversationReply: "/v1/conversations/:conversationId/reply",
@@ -309,6 +310,14 @@ export const CreateConversationRequestSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   modelRef: z.string().max(300).optional(),
   projectId: z.string().max(64).optional(),
+  /** Start with an exchange that already happened (e.g. the answer kept from a model comparison). */
+  seed: z
+    .object({
+      user: z.string().trim().min(1).max(200_000),
+      assistant: z.string().min(1).max(400_000),
+      modelRef: z.string().min(1).max(300),
+    })
+    .optional(),
 });
 
 export const UpdateConversationRequestSchema = z
@@ -498,3 +507,31 @@ export const UpdateSkillRequestSchema = z
   })
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 export type UpdateSkillRequest = z.infer<typeof UpdateSkillRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// Model comparison (M8): one prompt, several models, side by side.
+// ---------------------------------------------------------------------------
+
+export const COMPARE_MAX_MODELS = 4;
+
+export const CompareRequestSchema = z.object({
+  prompt: z.string().trim().min(1).max(100_000),
+  /** Explicit `provider:model` refs. Choosing a model is consent to use it; there is no fallback. */
+  models: z
+    .array(z.string().min(1).max(300))
+    .min(2)
+    .max(COMPARE_MAX_MODELS)
+    .refine((m) => new Set(m).size === m.length, "Pick different models")
+    .refine((m) => !m.includes("auto"), "Pick specific models to compare"),
+  /** Optional system instructions applied to every model. */
+  instructions: z.string().max(20_000).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+});
+export type CompareRequest = z.input<typeof CompareRequestSchema>;
+
+/** Every event of one model's answer, tagged with its column. */
+export const CompareStreamEventSchema = z.union([
+  z.object({ type: z.literal("lane"), lane: z.number().int().min(0), event: ChatStreamEventSchema }),
+  z.object({ type: z.literal("compare_done") }),
+]);
+export type CompareStreamEvent = z.infer<typeof CompareStreamEventSchema>;

@@ -147,8 +147,30 @@ export class ConversationService {
     });
   }
 
-  async create(ownerId: string, input: { title?: string; modelRef?: string; projectId?: string }): Promise<ConversationSummary> {
+  async create(
+    ownerId: string,
+    input: { title?: string; modelRef?: string; projectId?: string; seed?: { user: string; assistant: string; modelRef: string } },
+  ): Promise<ConversationSummary> {
     if (input.projectId) await this.assertProject(ownerId, input.projectId);
+    if (input.seed) {
+      const summary = await this.create(ownerId, {
+        title: input.title ?? deriveTitle(input.seed.user),
+        modelRef: input.seed.modelRef,
+        ...(input.projectId ? { projectId: input.projectId } : {}),
+      });
+      const userId = createId("message");
+      await this.db.insert(messages).values({ id: userId, conversationId: summary.id, role: "user", content: input.seed.user });
+      // A separate statement keeps created_at strictly after the user message.
+      await this.db.insert(messages).values({
+        id: createId("message"),
+        conversationId: summary.id,
+        role: "assistant",
+        content: input.seed.assistant,
+        modelRef: input.seed.modelRef,
+        createdAt: new Date(Date.now() + 1),
+      });
+      return summary;
+    }
     const [row] = await this.db
       .insert(conversations)
       .values({

@@ -10,6 +10,7 @@ import { registerAuthRoutes } from "./api/routes/auth";
 import { registerAiRoutes } from "./api/routes/ai";
 import { registerConversationRoutes } from "./api/routes/conversations";
 import { registerProjectRoutes } from "./api/routes/projects";
+import { registerCompareRoutes } from "./api/routes/compare";
 import { registerSkillRoutes } from "./api/routes/skills";
 import { registerGatewayRoutes } from "./api/routes/gateway";
 import { registerApiKeyRoutes } from "./api/routes/api-keys";
@@ -81,6 +82,7 @@ export async function buildApp({ config, database, providers, routerOptions }: A
   const registry = new ProviderRegistry(providers ?? providersFromConfig(config));
   const router = new ChatRouter(registry, routerOptions);
   registerAiRoutes(app, { auth, registry, router });
+  registerCompareRoutes(app, { auth, router });
   const projects = new ProjectService(database.db);
   registerConversationRoutes(app, { auth, router, conversations: new ConversationService(database.db), projects });
   registerProjectRoutes(app, { auth, projects });

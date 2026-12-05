@@ -33,8 +33,13 @@ export async function getConversation(id: string) {
   return ConversationDetailSchema.parse(await sessionActions.request(path(API_PATHS.conversation, id)));
 }
 
-export async function createConversation(modelRef?: string, projectId?: string) {
-  const payload = { ...(modelRef ? { modelRef } : {}), ...(projectId ? { projectId } : {}) };
+export async function createConversation(
+  modelRef?: string,
+  projectId?: string,
+  /** Start with an exchange that already happened, e.g. an answer kept from a comparison. */
+  seed?: { user: string; assistant: string; modelRef: string },
+) {
+  const payload = { ...(modelRef ? { modelRef } : {}), ...(projectId ? { projectId } : {}), ...(seed ? { seed } : {}) };
   const body = await sessionActions.request(API_PATHS.conversations, { method: "POST", body: payload });
   return ConversationResponseSchema.parse(body).conversation;
 }
@@ -52,8 +57,13 @@ export async function listModels() {
   return ModelListResponseSchema.parse(await sessionActions.request(API_PATHS.models)).models;
 }
 
-/** Parses an SSE body into events. Unknown or malformed events are skipped, never guessed at. */
-export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<ChatStreamEvent> {
+/** Parses an SSE body into chat events. Unknown or malformed events are skipped, never guessed at. */
+export function readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<ChatStreamEvent> {
+  return readSse(body, ChatStreamEventSchema);
+}
+
+/** Parses an SSE body into events validated by `schema`. Unknown or malformed events are skipped. */
+export async function* readSse<T>(body: ReadableStream<Uint8Array>, schema: { safeParse(v: unknown): { success: true; data: T } | { success: false } }): AsyncGenerator<T> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -72,7 +82,7 @@ export async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenera
           .join("\n");
         if (!data) continue;
         try {
-          const parsed = ChatStreamEventSchema.safeParse(JSON.parse(data));
+          const parsed = schema.safeParse(JSON.parse(data));
           if (parsed.success) yield parsed.data;
         } catch {
           // ignore malformed event

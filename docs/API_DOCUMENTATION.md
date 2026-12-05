@@ -147,6 +147,15 @@ The assistant message is saved before the stream closes, including partial
 (`cancelled`) and failed (`error`, with `errorCode`) answers, so the stored
 history matches what the user saw. The first message titles a "New chat".
 
+## Model comparison (M8)
+
+`POST /v1/chat/compare` with `{ prompt, models: [2–4 explicit provider:model refs], instructions?, temperature? }`
+streams every model's answer in one SSE response: `{ type: "lane", lane, event }` (the usual chat
+events per column), then `{ type: "compare_done" }`. Choosing a model is consent to use it, so paid
+models are allowed; there is no fallback, so each column is exactly the model chosen. `auto` and
+duplicates are rejected. Nothing is stored. To keep an answer, create a conversation with
+`seed: { user, assistant, modelRef }` (POST /v1/conversations).
+
 ## Agent tools in Chat (M8)
 
 `POST /v1/conversations/:id/reply` with `tools: true` lets the model use PexVeth's tools. Extra SSE

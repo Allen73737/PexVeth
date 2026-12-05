@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (model comparison)
+- **Compare** in Chat: one prompt on 2–4 models side by side, with first-token time, total time,
+  tokens and speed; keep the best answer as a new chat.
+
 ### Added (agent tools)
 - **Tools in Chat**: turn on Tools and the assistant can search your chats, calculate, check the
   time and read your projects; fetching a web page asks for your approval first.

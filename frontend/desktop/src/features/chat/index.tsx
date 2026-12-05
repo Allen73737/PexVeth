@@ -8,6 +8,7 @@ import {
   ClipboardCopy,
   Download,
   Code2,
+  Columns3,
   FileText,
   Lightbulb,
   MessagesSquare,
@@ -35,6 +36,7 @@ import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SkillPicker } from "./SkillPicker";
+import { CompareView } from "./Compare";
 import { isDeclined, ToolCards, type ToolCardData } from "./ToolCards";
 import { conversationToMarkdown, exportFileName } from "./export";
 import { useChat } from "./store";
@@ -283,11 +285,20 @@ function ConversationRow({ convo, active, onSelect }: { convo: ConversationSumma
 
 function ChatView() {
   const activeId = useChat((s) => s.activeId);
+  const [comparing, setComparing] = useState(false);
   const detail = useQuery({
     queryKey: chatKeys.detail(activeId ?? ""),
     queryFn: () => getConversation(activeId ?? ""),
     enabled: !!activeId,
   });
+
+  if (comparing) {
+    return (
+      <section className="chat" aria-label="Compare models">
+        <CompareView onClose={() => setComparing(false)} />
+      </section>
+    );
+  }
 
   return (
     <section className="chat" aria-label="Conversation">
@@ -296,6 +307,9 @@ function ChatView() {
         <div className="chat__header-tools">
           {activeId && detail.data && <ProjectPicker conversationId={activeId} projectId={detail.data.conversation.projectId ?? null} />}
           {activeId && detail.data && detail.data.messages.length > 0 && <ExportButtons detail={detail.data} />}
+          <Button size="sm" variant="ghost" icon={<Columns3 size={15} strokeWidth={1.6} />} onClick={() => setComparing(true)}>
+            Compare
+          </Button>
           <ModelPicker />
         </div>
       </header>
