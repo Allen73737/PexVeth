@@ -269,3 +269,9 @@
   background: var(--pv-accent);
   outline: none;
 }
+
+.pv-dialog--wide {
+  width: min(1180px, calc(100vw - 48px));
+  height: min(820px, 86vh);
+  max-height: 86vh;
+}

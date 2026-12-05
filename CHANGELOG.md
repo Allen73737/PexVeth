@@ -5,6 +5,13 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (model browser)
+- **Model browser** (from the model picker or Ctrl+K → Browse models): search every model PexVeth
+  can reach, filter by local, free or paid and by capability, and sort by context size or price.
+  Prices are the providers' published rates; unknown values are shown as unknown.
+- Pick a model for Chat from the browser, or copy its id for API requests. Paid models stay
+  unselectable until you turn on "Allow paid models".
+
 ### Added (multi-file assistant)
 - Studio's assistant now sees **every open file**, not just the active one: the active file comes
   first, then the others, within a size budget. The composer shows which files are included and

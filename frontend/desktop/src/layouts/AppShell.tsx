@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentType, type LazyExoticComponent } from "re
 import type { WorkspaceId } from "@pexveth/shared-types";
 import { Spinner } from "@pexveth/shared-ui";
 import { CommandPalette } from "../components/CommandPalette";
+import { ModelBrowser } from "../features/models/ModelBrowser";
 import { NavRail } from "../components/NavRail";
 import { StatusBar } from "../components/StatusBar";
 import { Toaster } from "../components/Toaster";
@@ -51,6 +52,7 @@ export function AppShell() {
       </div>
       <StatusBar resolvedTheme={resolvedTheme} />
       <CommandPalette />
+      <ModelBrowser />
       <Toaster />
     </div>
   );

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, ChevronDown, RefreshCw, Search, Sparkles } from "lucide-react";
+import { Check, ChevronDown, Library, RefreshCw, Search, Sparkles } from "lucide-react";
 import type { ModelSummary } from "@pexveth/api-contracts";
 import { Spinner } from "@pexveth/shared-ui";
 import { chatKeys, listModels } from "./api";
+import { useLayout } from "../../stores/layout";
 import { useChat } from "./store";
 
 export function costLabel(m: Pick<ModelSummary, "locality" | "freeTier">): "Local" | "Free" | "Paid" {
@@ -135,6 +136,16 @@ export function ModelPicker() {
               </li>
             ))}
           </ul>
+          <button
+            type="button"
+            className="model-picker__browse"
+            onClick={() => {
+              setOpen(false);
+              useLayout.getState().setModelBrowserOpen(true);
+            }}
+          >
+            <Library size={13} strokeWidth={1.75} aria-hidden /> Browse and compare all models
+          </button>
           <label className="model-picker__paid">
             <input type="checkbox" checked={allowPaid} onChange={(e) => setAllowPaid(e.target.checked)} />
             Allow paid models

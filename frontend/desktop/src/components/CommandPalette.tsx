@@ -1,6 +1,6 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link2, MessageSquare, MessageSquarePlus, Monitor, Moon, Search, Settings2, Sun, Wand2, Wrench } from "lucide-react";
+import { Library, Link2, MessageSquare, MessageSquarePlus, Monitor, Moon, Search, Settings2, Sun, Wand2, Wrench } from "lucide-react";
 import type { Skill } from "@pexveth/api-contracts";
 import { Dialog, Kbd } from "@pexveth/shared-ui";
 import { chatKeys, listConversations } from "../features/chat/api";
@@ -117,6 +117,14 @@ function useCommands(onSkill: (s: Skill) => void): PaletteCommand[] {
           run: () => setActive(w.id),
         };
       }),
+      {
+        id: "models.browse",
+        title: "Browse models",
+        hint: "Compare context, price and capabilities",
+        icon: <Library size={15} strokeWidth={1.6} />,
+        keywords: "model catalog pricing vision tools",
+        run: () => useLayout.getState().setModelBrowserOpen(true),
+      },
       ...SETTINGS.map((s) => ({
         id: `settings.${s.id}`,
         title: `Settings: ${s.label}`,

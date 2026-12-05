@@ -75,10 +75,12 @@ export interface DialogProps {
   onClose: () => void;
   label: string;
   children: ReactNode;
+  /** `wide` for browsers and tables; default sizes to the content. */
+  size?: "auto" | "wide";
 }
 
 /** Modal dialog: closes on Escape and scrim click, restores focus to the opener. */
-export function Dialog({ open, onClose, label, children }: DialogProps) {
+export function Dialog({ open, onClose, label, children, size = "auto" }: DialogProps) {
   const opener = useRef<Element | null>(null);
 
   useEffect(() => {
@@ -100,7 +102,7 @@ export function Dialog({ open, onClose, label, children }: DialogProps) {
   if (!open) return null;
   return (
     <div className="pv-dialog-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="pv-dialog" role="dialog" aria-modal="true" aria-label={label}>
+      <div className={cx("pv-dialog", size === "wide" && "pv-dialog--wide")} role="dialog" aria-modal="true" aria-label={label}>
         {children}
       </div>
     </div>

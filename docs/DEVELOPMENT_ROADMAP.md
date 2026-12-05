@@ -104,6 +104,8 @@ note. ⏳ means in progress, ⬜ means not started.
   insert into Chat from the composer (3 tests)
 - ✅ Skill files: export and import skills as versioned JSON (`pexveth.skills` v1); imports are
   previewed and never overwrite (exact copies skipped, name clashes renamed) (5 tests)
+- ✅ Model browser: every reachable model with search, cost and capability filters, sort by context or price;
+  Use in Chat (paid only when allowed) and Copy id for the API (6 tests)
 - ✅ Command palette actions: new chat, open any chat, use a skill, agent tools on/off, settings
   pages, copy the API base URL (5 tests)
 - ✅ Integrations: live status of every provider, local runtime, the API and the engine (real checks only)

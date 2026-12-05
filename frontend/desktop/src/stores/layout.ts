@@ -14,6 +14,9 @@ interface LayoutState {
   settingsSection: SettingsSectionId;
   theme: ThemePreference;
   paletteOpen: boolean;
+  /** The model browser dialog. Transient. */
+  modelBrowserOpen: boolean;
+  setModelBrowserOpen: (open: boolean) => void;
   setActiveWorkspace: (id: WorkspaceId) => void;
   setTheme: (theme: ThemePreference) => void;
   setPaletteOpen: (open: boolean) => void;
@@ -28,6 +31,8 @@ export const useLayout = create<LayoutState>()(
       settingsSection: "appearance",
       theme: "dark",
       paletteOpen: false,
+      modelBrowserOpen: false,
+      setModelBrowserOpen: (modelBrowserOpen) => set({ modelBrowserOpen, paletteOpen: false }),
       setActiveWorkspace: (activeWorkspace) => set({ activeWorkspace, paletteOpen: false }),
       setTheme: (theme) => set({ theme }),
       setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
