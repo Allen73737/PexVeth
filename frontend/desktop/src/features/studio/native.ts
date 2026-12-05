@@ -53,12 +53,23 @@ export const trashEntry = (root: string, path: string) => invoke<void>("fs_trash
 export const indexFiles = (root: string) => invoke<string[]>("fs_index", { root });
 export const searchFiles = (root: string, query: string) => invoke<SearchMatch[]>("fs_search", { root, query });
 
-export const spawnProcess = (root: string, command: string) => invoke<number>("process_spawn", { root, command });
+export const spawnProcess = (root: string, command: string, dir = "", interactive = false) =>
+  invoke<number>("process_spawn", { root, command, dir, interactive });
+export const writeProcess = (id: number, line: string) => invoke<void>("process_write", { id, line });
+export const closeProcessInput = (id: number) => invoke<boolean>("process_close_input", { id });
 export const killProcess = (id: number) => invoke<boolean>("process_kill", { id });
 
 export const gitStatus = (root: string) => invoke<GitStatus>("git_status", { root });
 export const gitDiff = (root: string, path: string) => invoke<string>("git_diff", { root, path });
-export const gitCommit = (root: string, message: string) => invoke<string>("git_commit", { root, message });
+export const gitCommit = (root: string, message: string, stageAll: boolean) => invoke<string>("git_commit", { root, message, stageAll });
+export const gitStage = (root: string, paths: string[]) => invoke<void>("git_stage", { root, paths });
+export const gitUnstage = (root: string, paths: string[]) => invoke<void>("git_unstage", { root, paths });
+export interface GitBranchInfo {
+  name: string;
+  current: boolean;
+}
+export const gitBranches = (root: string) => invoke<GitBranchInfo[]>("git_branches", { root });
+export const gitSwitch = (root: string, name: string, create: boolean) => invoke<void>("git_switch", { root, name, create });
 
 export interface ProcessOutput {
   id: number;

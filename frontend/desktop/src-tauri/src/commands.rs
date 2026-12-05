@@ -77,6 +77,8 @@ impl From<RunnerError> for CommandError {
             RunnerError::TooMany => "busy",
             RunnerError::GitMissing => "git_missing",
             RunnerError::Spawn(_) | RunnerError::Git(_) => "process_error",
+            RunnerError::NoInput => "conflict",
+            RunnerError::InputTooLong => "invalid_argument",
         };
         Self { code, message: err.to_string() }
     }
@@ -368,10 +370,39 @@ pub async fn fs_search(app: AppHandle, root: String, query: String) -> Result<Ve
 
 // Commands and Git: trusted workspaces only (runner.rs).
 
+/// `dir` is a folder inside the workspace (the terminal's `cd`); `interactive` lets the user type
+/// input into the command. The assistant's commands are always run at the root without input.
 #[tauri::command]
-pub fn process_spawn(app: AppHandle, state: State<'_, AppState>, root: String, command: String) -> Result<u32, CommandError> {
-    let cwd = workspace::trusted_root(&*lock(&state)?, &root)?;
-    Ok(state.runner.spawn(app, &cwd, &command)?)
+pub fn process_spawn(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    root: String,
+    command: String,
+    dir: Option<String>,
+    interactive: Option<bool>,
+) -> Result<u32, CommandError> {
+    let root_dir = workspace::trusted_root(&*lock(&state)?, &root)?;
+    let cwd = match dir.as_deref().filter(|d| !d.is_empty()) {
+        Some(d) => {
+            let p = workspace::resolve(&root_dir, d)?;
+            if !p.is_dir() {
+                return Err(CommandError { code: "not_found", message: "that folder doesn't exist".into() });
+            }
+            p
+        }
+        None => root_dir,
+    };
+    Ok(state.runner.spawn(app, &cwd, &command, interactive.unwrap_or(false))?)
+}
+
+#[tauri::command]
+pub fn process_write(state: State<'_, AppState>, id: u32, line: String) -> Result<(), CommandError> {
+    Ok(state.runner.write_line(id, &line)?)
+}
+
+#[tauri::command]
+pub fn process_close_input(state: State<'_, AppState>, id: u32) -> bool {
+    state.runner.close_input(id)
 }
 
 #[tauri::command]
@@ -400,10 +431,56 @@ pub async fn git_diff(app: AppHandle, root: String, path: String) -> Result<Stri
 }
 
 #[tauri::command]
-pub async fn git_commit(app: AppHandle, root: String, message: String) -> Result<String, CommandError> {
+pub async fn git_commit(app: AppHandle, root: String, message: String, stage_all: Option<bool>) -> Result<String, CommandError> {
     blocking(app, move |state| {
         let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
-        Ok(runner::git_commit(&cwd, &message)?)
+        Ok(runner::git_commit(&cwd, &message, stage_all.unwrap_or(true))?)
+    })
+    .await
+}
+
+/// Every path must stay inside the workspace before Git sees it.
+fn checked_paths(cwd: &std::path::Path, paths: &[String]) -> Result<(), CommandError> {
+    for p in paths {
+        workspace::resolve(cwd, p)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn git_stage(app: AppHandle, root: String, paths: Vec<String>) -> Result<(), CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        checked_paths(&cwd, &paths)?;
+        Ok(runner::git_stage(&cwd, &paths)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_unstage(app: AppHandle, root: String, paths: Vec<String>) -> Result<(), CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        checked_paths(&cwd, &paths)?;
+        Ok(runner::git_unstage(&cwd, &paths)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_branches(app: AppHandle, root: String) -> Result<Vec<runner::GitBranch>, CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        Ok(runner::git_branches(&cwd)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_switch(app: AppHandle, root: String, name: String, create: bool) -> Result<(), CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        Ok(runner::git_switch(&cwd, &name, create)?)
     })
     .await
 }

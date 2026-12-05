@@ -189,7 +189,7 @@ pub fn trusted_root(db: &LocalDb, root: &str) -> Result<PathBuf, WorkspaceError>
 /// ancestor is canonicalised, so a symlink pointing outside the root is caught.
 pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, WorkspaceError> {
     // Only trailing separators are tolerated; a leading one means an absolute path, which is refused.
-    let rel = rel.trim_end_matches(|c| c == '/' || c == '\\');
+    let rel = rel.trim_end_matches(['/', '\\']);
     let mut joined = root.to_path_buf();
     for part in Path::new(rel).components() {
         match part {

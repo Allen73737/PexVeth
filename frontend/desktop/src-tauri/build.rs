@@ -39,9 +39,15 @@ fn main() {
         "fs_search",
         "process_spawn",
         "process_kill",
+        "process_write",
+        "process_close_input",
         "git_status",
         "git_diff",
         "git_commit",
+        "git_stage",
+        "git_unstage",
+        "git_branches",
+        "git_switch",
         "open_release_page",
     ])))
     .expect("failed to run tauri-build");

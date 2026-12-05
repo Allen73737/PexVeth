@@ -5,6 +5,18 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (terminal input and cd)
+- Studio's terminal: a running command shows an input box. Press Enter to send a line, or Ctrl+Z
+  (or **End input**) to close its input. Prompts and simple interactive programs now work.
+- `cd` now carries over to later commands, never leaves the project folder, and shows the
+  working folder in the terminal header.
+
+### Added (Git staging and branches)
+- Studio's source control now separates **Staged** and **Changes**. Stage or unstage single files or
+  everything at once, and commit only what's staged (with nothing staged, Commit all works as before).
+- **Branch switcher**: list branches, switch, or create a new branch and switch to it. If Git refuses
+  (for example, uncommitted changes would be overwritten), its message is shown and nothing is touched.
+
 ### Added (skill files, palette actions)
 - **Export and import skills** from Extensions → Skills as a small JSON file. Only names,
   descriptions and templates are included. Imports show what will happen first and never overwrite:

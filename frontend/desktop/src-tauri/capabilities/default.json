@@ -40,9 +40,15 @@
     "allow-fs-search",
     "allow-process-spawn",
     "allow-process-kill",
+    "allow-process-write",
+    "allow-process-close-input",
     "allow-git-status",
     "allow-git-diff",
     "allow-git-commit",
+    "allow-git-stage",
+    "allow-git-unstage",
+    "allow-git-branches",
+    "allow-git-switch",
     "allow-open-release-page"
   ]
 }

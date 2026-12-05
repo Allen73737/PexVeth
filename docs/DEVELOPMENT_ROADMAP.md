@@ -81,8 +81,12 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Atomic saves with on-disk conflict detection (reload or overwrite)
 - ✅ Quick open (Ctrl+P, file-name-first fuzzy ranking) and search in files
 - ✅ Source control: branch, changes, per-file diff, commit all, `git init` (trusted folders)
+- ✅ Git staging and branches: Staged and Changes lists, stage/unstage per file or all, commit only
+  what's staged, switch and create branches (Git's refusals shown as-is; nothing stashed) (Rust + 4 UI tests)
 - ✅ Terminal panel: commands in the folder with live output, stop, history (not a TTY, KI-013)
-- ⬜ Interactive terminal (ConPTY), staging individual files, branches, history
+- ✅ Terminal input and `cd`: type input into a running command (Enter sends a line, Ctrl+Z ends input); `cd` changes the folder
+  for later commands and can't leave the project; assistant commands always run at the root without input (Rust + 5 tests)
+- ⬜ Full TTY terminal (ConPTY + xterm.js), commit history view
 
 ## Milestone 6: Agent ecosystem ⏳
 - ✅ Studio assistant with Ask and Agent modes using any routed model; context is the open file and selection

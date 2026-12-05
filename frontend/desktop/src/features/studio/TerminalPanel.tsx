@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronDown, Eraser, Square, TerminalSquare } from "lucide-react";
-import { IconButton } from "@pexveth/shared-ui";
+import { ChevronDown, CornerDownLeft, Eraser, Square, TerminalSquare } from "lucide-react";
+import { Button, IconButton } from "@pexveth/shared-ui";
 import { killProcess, onProcessEvents } from "./native";
-import { useStudio, type TerminalRun } from "./store";
+import { joinRoot, useStudio, type TerminalRun } from "./store";
 import { TrustPrompt } from "./TrustPrompt";
 
 /**
- * Command runner: each command runs in the workspace root through cmd.exe, with output streamed
- * live. Not an interactive TTY (no prompts or full-screen programs); see KNOWN_ISSUES KI-013.
+ * Command runner: each command runs through cmd.exe in the terminal's folder (changed with `cd`,
+ * never outside the project), with output streamed live. Running commands accept typed input
+ * line by line. It is not a TTY, so full-screen programs don't work; see KNOWN_ISSUES KI-013.
  */
 export function TerminalPanel() {
   const root = useStudio((s) => s.root)!;
   const runs = useStudio((s) => s.runs);
+  const cwd = useStudio((s) => s.cwd);
+  const here = joinRoot(root.path, cwd);
   const [command, setCommand] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -50,8 +53,8 @@ export function TerminalPanel() {
       <div className="terminal__head">
         <TerminalSquare size={14} strokeWidth={1.6} aria-hidden />
         <span className="terminal__title">Terminal</span>
-        <span className="terminal__cwd" title={root.path}>
-          {root.path}
+        <span className="terminal__cwd" title={here} aria-label={`Working folder: ${here}`}>
+          {here}
         </span>
         <IconButton label="Clear finished commands" onClick={() => useStudio.getState().clearRuns()}>
           <Eraser size={14} strokeWidth={1.6} />
@@ -65,7 +68,11 @@ export function TerminalPanel() {
       ) : (
         <>
           <div className="terminal__log pv-selectable" ref={log}>
-            {runs.length === 0 && <p className="terminal__hint">Run a command in {root.name}, e.g. `git status` or `pnpm test`.</p>}
+            {runs.length === 0 && (
+              <p className="terminal__hint">
+                Run a command in {root.name}, e.g. `git status` or `pnpm test`. Use `cd` to move between folders; a running command can take typed input.
+              </p>
+            )}
             {runs.map((r) => (
               <RunView key={r.id} run={r} />
             ))}
@@ -126,6 +133,41 @@ function RunView({ run }: { run: TerminalRun }) {
         </span>
       </div>
       {run.output && <pre className="terminal__out">{run.output}</pre>}
+      {run.running && run.acceptsInput && <RunInput run={run} />}
     </div>
+  );
+}
+
+function RunInput({ run }: { run: TerminalRun }) {
+  const [line, setLine] = useState("");
+  const send = (e: FormEvent) => {
+    e.preventDefault();
+    const text = line;
+    setLine("");
+    void useStudio.getState().sendInput(run.id, text);
+  };
+  return (
+    <form className="terminal__stdin" onSubmit={send}>
+      <CornerDownLeft size={12} strokeWidth={1.8} aria-hidden />
+      <input
+        className="terminal__stdin-input"
+        aria-label={`Input for ${run.command}`}
+        placeholder="Type input for this command, then Enter"
+        spellCheck={false}
+        autoComplete="off"
+        value={line}
+        onChange={(e) => setLine(e.target.value)}
+        onKeyDown={(e) => {
+          // Ctrl+Z (Windows) or Ctrl+D: end of input, like a real console.
+          if (e.ctrlKey && (e.key === "z" || e.key === "d")) {
+            e.preventDefault();
+            void useStudio.getState().closeInput(run.id);
+          }
+        }}
+      />
+      <Button size="sm" variant="ghost" onClick={() => void useStudio.getState().closeInput(run.id)} title="Close input (Ctrl+Z)">
+        End input
+      </Button>
+    </form>
   );
 }

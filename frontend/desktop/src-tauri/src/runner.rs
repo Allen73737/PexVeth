@@ -7,9 +7,9 @@
 //! finishes with one `process-exit` event.
 
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -19,12 +19,20 @@ use tauri::{AppHandle, Emitter};
 const MAX_RUNNING: usize = 8;
 const MAX_COMMAND_CHARS: usize = 8_000;
 
+struct Proc {
+    pid: u32,
+    /// Present while the command accepts typed input (user commands only, until closed).
+    stdin: Option<ChildStdin>,
+}
+
 #[derive(Default)]
 pub struct Runner {
     next_id: AtomicU32,
-    /// Process ID → OS process ID, for cancellation.
-    running: Arc<Mutex<HashMap<u32, u32>>>,
+    /// Process ID → OS process, for input and cancellation.
+    running: Arc<Mutex<HashMap<u32, Proc>>>,
 }
+
+const MAX_INPUT_CHARS: usize = 8_000;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +61,10 @@ pub enum RunnerError {
     GitMissing,
     #[error("{0}")]
     Git(String),
+    #[error("that command has finished or no longer accepts input")]
+    NoInput,
+    #[error("input is too long")]
+    InputTooLong,
 }
 
 fn shell(command: &str, cwd: &Path) -> Command {
@@ -82,13 +94,15 @@ pub fn validate_command(command: &str) -> Result<&str, RunnerError> {
 }
 
 impl Runner {
-    pub fn spawn(&self, app: AppHandle, cwd: &Path, command: &str) -> Result<u32, RunnerError> {
+    /// `interactive` gives the command a stdin the user can type into. Commands the assistant
+    /// runs never get one, so a program waiting for input can't hang an assistant step.
+    pub fn spawn(&self, app: AppHandle, cwd: &Path, command: &str, interactive: bool) -> Result<u32, RunnerError> {
         let command = validate_command(command)?;
         if self.running.lock().map(|m| m.len()).unwrap_or(0) >= MAX_RUNNING {
             return Err(RunnerError::TooMany);
         }
         let mut child = shell(command, cwd)
-            .stdin(Stdio::null())
+            .stdin(if interactive { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .env("FORCE_COLOR", "0")
@@ -96,8 +110,9 @@ impl Runner {
             .spawn()
             .map_err(|e| RunnerError::Spawn(e.to_string()))?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        let stdin = child.stdin.take();
         if let Ok(mut map) = self.running.lock() {
-            map.insert(id, child.id());
+            map.insert(id, Proc { pid: child.id(), stdin });
         }
 
         let pipes: Vec<(Box<dyn Read + Send>, &'static str)> = vec![
@@ -135,9 +150,33 @@ impl Runner {
         Ok(id)
     }
 
+    /// Send one line of typed input. The line ending is added here, so a line can't carry more.
+    pub fn write_line(&self, id: u32, line: &str) -> Result<(), RunnerError> {
+        if line.chars().count() > MAX_INPUT_CHARS || line.contains(['\0', '\r', '\n']) {
+            return Err(RunnerError::InputTooLong);
+        }
+        let mut map = self.running.lock().map_err(|_| RunnerError::NoInput)?;
+        let stdin = map.get_mut(&id).and_then(|p| p.stdin.as_mut()).ok_or(RunnerError::NoInput)?;
+        let ending = if cfg!(windows) { "\r\n" } else { "\n" };
+        let ok = stdin.write_all(line.as_bytes()).and_then(|_| stdin.write_all(ending.as_bytes())).and_then(|_| stdin.flush());
+        if ok.is_err() {
+            // The program closed its input; stop offering it.
+            if let Some(p) = map.get_mut(&id) {
+                p.stdin = None;
+            }
+            return Err(RunnerError::NoInput);
+        }
+        Ok(())
+    }
+
+    /// Close the command's input (end of file), for programs that read until it ends.
+    pub fn close_input(&self, id: u32) -> bool {
+        self.running.lock().ok().and_then(|mut m| m.get_mut(&id).and_then(|p| p.stdin.take())).is_some()
+    }
+
     /// Stop a command and everything it started.
     pub fn kill(&self, id: u32) -> bool {
-        let Some(pid) = self.running.lock().ok().and_then(|m| m.get(&id).copied()) else {
+        let Some(pid) = self.running.lock().ok().and_then(|m| m.get(&id).map(|p| p.pid)) else {
             return false;
         };
         kill_tree(pid);
@@ -145,7 +184,7 @@ impl Runner {
     }
 
     pub fn kill_all(&self) {
-        let pids: Vec<u32> = self.running.lock().map(|m| m.values().copied().collect()).unwrap_or_default();
+        let pids: Vec<u32> = self.running.lock().map(|m| m.values().map(|p| p.pid).collect()).unwrap_or_default();
         for pid in pids {
             kill_tree(pid);
         }
@@ -254,14 +293,85 @@ pub fn git_diff(cwd: &Path, rel: &str) -> Result<String, RunnerError> {
     })
 }
 
-/// Stage everything and commit. The author is whatever the user's Git config says.
-pub fn git_commit(cwd: &Path, message: &str) -> Result<String, RunnerError> {
+/// Commit. With `stage_all`, everything is staged first; otherwise only what is already staged
+/// is committed. The author is whatever the user's Git config says.
+pub fn git_commit(cwd: &Path, message: &str, stage_all: bool) -> Result<String, RunnerError> {
     let message = message.trim();
     if message.is_empty() {
         return Err(RunnerError::Git("commit message is empty".into()));
     }
-    git(cwd, &["add", "-A"])?;
+    if stage_all {
+        git(cwd, &["add", "-A"])?;
+    } else if git(cwd, &["diff", "--cached", "--quiet"]).is_ok() {
+        // `--quiet` exits 0 when nothing is staged.
+        return Err(RunnerError::Git("nothing is staged; stage some files first".into()));
+    }
     git(cwd, &["commit", "-m", message])
+}
+
+const MAX_PATHS: usize = 500;
+
+/// Paths are passed after `--` so none can be read as an option; the caller has already checked
+/// each one stays inside the workspace.
+fn path_args<'a>(head: &[&'a str], paths: &'a [String]) -> Result<Vec<&'a str>, RunnerError> {
+    if paths.is_empty() || paths.len() > MAX_PATHS {
+        return Err(RunnerError::Git(format!("choose between 1 and {MAX_PATHS} files")));
+    }
+    let mut args: Vec<&str> = head.to_vec();
+    args.push("--");
+    args.extend(paths.iter().map(String::as_str));
+    Ok(args)
+}
+
+pub fn git_stage(cwd: &Path, paths: &[String]) -> Result<(), RunnerError> {
+    // `-A` also stages deletions of the listed paths.
+    git(cwd, &path_args(&["add", "-A"], paths)?).map(|_| ())
+}
+
+pub fn git_unstage(cwd: &Path, paths: &[String]) -> Result<(), RunnerError> {
+    let has_head = git(cwd, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
+    let head: &[&str] = if has_head { &["restore", "--staged"] } else { &["rm", "--cached", "--quiet", "-r"] };
+    git(cwd, &path_args(head, paths)?).map(|_| ())
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranch {
+    pub name: String,
+    pub current: bool,
+}
+
+pub fn git_branches(cwd: &Path) -> Result<Vec<GitBranch>, RunnerError> {
+    let out = git(cwd, &["branch", "--list", "--no-color", "--format=%(HEAD)%09%(refname:short)"])?;
+    Ok(parse_branches(&out))
+}
+
+fn parse_branches(out: &str) -> Vec<GitBranch> {
+    out.lines()
+        .filter_map(|line| {
+            let (head, name) = line.split_once('\t')?;
+            // Detached HEAD shows as "(HEAD detached at …)": not a branch you can switch to.
+            (!name.is_empty() && !name.starts_with('(')).then(|| GitBranch { name: name.to_string(), current: head == "*" })
+        })
+        .collect()
+}
+
+/// A branch name Git accepts and that can't be mistaken for an option.
+pub fn validate_branch(cwd: &Path, name: &str) -> Result<String, RunnerError> {
+    let name = name.trim();
+    if name.is_empty() || name.len() > 200 || name.starts_with('-') || name.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(RunnerError::Git("that isn't a valid branch name".into()));
+    }
+    git(cwd, &["check-ref-format", "--branch", name]).map_err(|_| RunnerError::Git("that isn't a valid branch name".into()))?;
+    Ok(name.to_string())
+}
+
+/// Switch branches. Git refuses if uncommitted changes would be overwritten, and that message is
+/// shown as-is; nothing is stashed or discarded behind the user's back.
+pub fn git_switch(cwd: &Path, name: &str, create: bool) -> Result<(), RunnerError> {
+    let name = validate_branch(cwd, name)?;
+    let args: Vec<&str> = if create { vec!["switch", "-c", &name] } else { vec!["switch", &name] };
+    git(cwd, &args).map(|_| ())
 }
 
 #[cfg(test)]
@@ -279,6 +389,73 @@ mod tests {
     }
 
     #[test]
+    fn parses_branch_list() {
+        let out = "*\tmain\n \tfeature/x\n*\t(HEAD detached at 1a2b3c)\n";
+        assert_eq!(
+            parse_branches(out),
+            vec![GitBranch { name: "main".into(), current: true }, GitBranch { name: "feature/x".into(), current: false }]
+        );
+    }
+
+    #[test]
+    fn stages_commits_and_switches_branches_in_a_real_repository() {
+        if git(Path::new("."), &["--version"]).is_err() {
+            return; // Git not installed on this machine.
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let cwd = dir.path();
+        git(cwd, &["init", "-q", "-b", "main"]).unwrap();
+        git(cwd, &["config", "user.email", "t@example.com"]).unwrap();
+        git(cwd, &["config", "user.name", "T"]).unwrap();
+        std::fs::write(cwd.join("a.txt"), "a").unwrap();
+        std::fs::write(cwd.join("b.txt"), "b").unwrap();
+
+        assert!(git_commit(cwd, "nothing staged", false).is_err());
+        git_stage(cwd, &["a.txt".into()]).unwrap();
+        git_unstage(cwd, &["a.txt".into()]).unwrap(); // works before the first commit too
+        git_stage(cwd, &["a.txt".into()]).unwrap();
+        git_commit(cwd, "only a", false).unwrap();
+        let st = git_status(cwd).unwrap();
+        assert_eq!(st.changes.iter().map(|c| (c.code.as_str(), c.path.as_str())).collect::<Vec<_>>(), vec![("??", "b.txt")]);
+
+        std::fs::write(cwd.join("a.txt"), "a2").unwrap();
+        git_stage(cwd, &["a.txt".into()]).unwrap();
+        git_unstage(cwd, &["a.txt".into()]).unwrap();
+        assert!(git_status(cwd).unwrap().changes.iter().any(|c| c.code == " M"));
+
+        assert!(path_args(&["add"], &[]).is_err());
+        for bad in ["", "-x", "has space", "a..b", "x~1"] {
+            assert!(git_switch(cwd, bad, true).is_err(), "{bad:?}");
+        }
+        git_switch(cwd, "feature/one", true).unwrap();
+        assert_eq!(git_status(cwd).unwrap().branch.as_deref(), Some("feature/one"));
+        git_switch(cwd, "main", false).unwrap();
+        let names: Vec<_> = git_branches(cwd).unwrap().into_iter().map(|b| (b.name, b.current)).collect();
+        assert_eq!(names, vec![("feature/one".to_string(), false), ("main".to_string(), true)]);
+    }
+
+    #[test]
+    fn typed_input_reaches_the_program_and_closing_ends_it() {
+        // `sort` reads until end of input, so it proves both the lines and the close arrive.
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = shell("sort", dir.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let r = Runner::default();
+        r.running.lock().unwrap().insert(7, Proc { pid: child.id(), stdin: child.stdin.take() });
+        r.write_line(7, "pear").unwrap();
+        r.write_line(7, "apple").unwrap();
+        assert!(r.close_input(7));
+        assert!(matches!(r.write_line(7, "late"), Err(RunnerError::NoInput)));
+        let out = child.wait_with_output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let lines: Vec<_> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        assert_eq!(lines, vec!["apple", "pear"]);
+    }
+
+    #[test]
     fn validates_commands_before_spawning() {
         let long = "x".repeat(MAX_COMMAND_CHARS + 1);
         for bad in ["", "   ", long.as_str(), "echo a\nshutdown /s", "echo\0"] {
@@ -286,5 +463,9 @@ mod tests {
         }
         assert_eq!(validate_command("  pnpm test  ").unwrap(), "pnpm test");
         assert!(!Runner::default().kill(42));
+        let r = Runner::default();
+        assert!(matches!(r.write_line(1, "hi"), Err(RunnerError::NoInput)));
+        assert!(matches!(r.write_line(1, "a\nb"), Err(RunnerError::InputTooLong)));
+        assert!(!r.close_input(1));
     }
 }

@@ -2,13 +2,27 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { notify } from "../../stores/notifications";
 import {
+  closeProcessInput,
   errorCode,
   errorMessage,
+  listDir,
   readFile,
   spawnProcess,
   writeFile,
+  writeProcess,
   type WorkspaceRoot,
 } from "./native";
+import { parseCd, resolveCd } from "./terminal-cd";
+
+/** Ids for runs handled without a process (`cd`); negative so they never clash with real ones. */
+let localRunId = 0;
+
+/** Display path for a folder inside the root, with Windows separators when the root uses them. */
+export function joinRoot(root: string, dir: string): string {
+  if (!dir) return root;
+  const sep = root.includes("\\") ? "\\" : "/";
+  return `${root.replace(/[\\/]+$/, "")}${sep}${dir.split("/").join(sep)}`;
+}
 
 export interface EditorTab {
   path: string;
@@ -33,6 +47,10 @@ export interface TerminalRun {
   exitCode: number | null;
   running: boolean;
   startedAt: number;
+  /** Folder it ran in, relative to the root ("" is the root). */
+  dir: string;
+  /** The user can type input into it (user commands, until input is closed). */
+  acceptsInput: boolean;
 }
 
 export type SidebarView = "files" | "search" | "git";
@@ -49,6 +67,8 @@ interface StudioState {
   assistantSize: number;
   terminalOpen: boolean;
   runs: TerminalRun[];
+  /** The terminal's working folder relative to the root, changed with `cd`. */
+  cwd: string;
   /** Bumped when files change on disk through Studio, so trees and Git refresh. */
   revision: number;
   /** Requested cursor position after opening a file from search. */
@@ -75,6 +95,9 @@ interface StudioState {
   run: (command: string, origin: TerminalRun["origin"]) => Promise<number | null>;
   appendOutput: (id: number, data: string) => void;
   finishRun: (id: number, code: number | null) => void;
+  /** Send a line of input to a running user command; it's echoed into the output. */
+  sendInput: (id: number, line: string) => Promise<void>;
+  closeInput: (id: number) => Promise<void>;
   clearRuns: () => void;
 }
 
@@ -96,11 +119,12 @@ export const useStudio = create<StudioState>()(
         assistantSize: 380,
         terminalOpen: false,
         runs: [],
+        cwd: "",
         revision: 0,
         reveal: null,
 
-        openRoot: (root) => set({ root, tabs: [], activePath: null, runs: [], revision: get().revision + 1 }),
-        closeRoot: () => set({ root: null, tabs: [], activePath: null, runs: [] }),
+        openRoot: (root) => set({ root, tabs: [], activePath: null, runs: [], cwd: "", revision: get().revision + 1 }),
+        closeRoot: () => set({ root: null, tabs: [], activePath: null, runs: [], cwd: "" }),
         setRootTrusted: (trusted) => set((s) => (s.root ? { root: { ...s.root, trusted } } : {})),
 
         openFile: async (path, line) => {
@@ -189,10 +213,39 @@ export const useStudio = create<StudioState>()(
           const root = get().root;
           if (!root) return null;
           set({ terminalOpen: true });
-          try {
-            const id = await spawnProcess(root.path, command);
+          const user = origin === "user";
+          // The assistant's commands always run at the root, exactly as approved.
+          const dir = user ? get().cwd : "";
+          const local = (output: string, exitCode: number) =>
             set((s) => ({
-              runs: [...s.runs.slice(-19), { id, command, origin, output: "", exitCode: null, running: true, startedAt: Date.now() }],
+              runs: [
+                ...s.runs.slice(-19),
+                { id: -(++localRunId), command, origin, output, exitCode, running: false, startedAt: Date.now(), dir, acceptsInput: false },
+              ],
+            }));
+          const cdArg = user ? parseCd(command) : null;
+          if (cdArg !== null) {
+            const target = resolveCd(dir, cdArg);
+            if (target.kind === "print") local(`${joinRoot(root.path, dir)}\n`, 0);
+            else if (target.kind === "error") local(`${target.message}\n`, 1);
+            else {
+              try {
+                await listDir(root.path, target.dir);
+                set({ cwd: target.dir });
+                local(`${joinRoot(root.path, target.dir)}\n`, 0);
+              } catch (err) {
+                local(`${errorMessage(err)}\n`, 1);
+              }
+            }
+            return null;
+          }
+          try {
+            const id = await spawnProcess(root.path, command, dir, user);
+            set((s) => ({
+              runs: [
+                ...s.runs.slice(-19),
+                { id, command, origin, output: "", exitCode: null, running: true, startedAt: Date.now(), dir, acceptsInput: user },
+              ],
             }));
             return id;
           } catch (err) {
@@ -208,9 +261,24 @@ export const useStudio = create<StudioState>()(
 
         finishRun: (id, exitCode) =>
           set((s) => ({
-            runs: s.runs.map((r) => (r.id === id ? { ...r, exitCode, running: false } : r)),
+            runs: s.runs.map((r) => (r.id === id ? { ...r, exitCode, running: false, acceptsInput: false } : r)),
             revision: s.revision + 1,
           })),
+
+        sendInput: async (id, line) => {
+          try {
+            await writeProcess(id, line);
+            get().appendOutput(id, `${line}\n`);
+          } catch (err) {
+            set((s) => ({ runs: s.runs.map((r) => (r.id === id ? { ...r, acceptsInput: false } : r)) }));
+            notify({ tone: "error", title: "Input not sent", description: errorMessage(err) });
+          }
+        },
+
+        closeInput: async (id) => {
+          await closeProcessInput(id).catch(() => false);
+          set((s) => ({ runs: s.runs.map((r) => (r.id === id ? { ...r, acceptsInput: false } : r)) }));
+        },
 
         clearRuns: () => set((s) => ({ runs: s.runs.filter((r) => r.running) })),
       };

@@ -59,9 +59,15 @@ pub fn run() {
             commands::fs_search,
             commands::process_spawn,
             commands::process_kill,
+            commands::process_write,
+            commands::process_close_input,
             commands::git_status,
             commands::git_diff,
             commands::git_commit,
+            commands::git_stage,
+            commands::git_unstage,
+            commands::git_branches,
+            commands::git_switch,
             commands::open_release_page,
         ])
         .build(tauri::generate_context!())
