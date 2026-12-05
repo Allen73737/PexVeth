@@ -15,6 +15,11 @@ const ConfigSchema = z
      * the Windows app starts itself (D-012). It uses the embedded database and loopback only.
      */
     DEPLOYMENT: z.enum(["server", "desktop"]).default("server"),
+    /** MCP servers run programs on the machine, so only the desktop engine may start them (D-017). */
+    MCP_ENABLED: z
+      .enum(["true", "false"])
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v === "true")),
     /** Desktop engine only: exit when this process (the PexVeth window) is gone. */
     PEXVETH_PARENT_PID: z.coerce.number().int().positive().optional(),
     /** Overrides where SQL migrations are read from (the packaged engine ships them beside its bundle). */
@@ -80,6 +85,9 @@ const ConfigSchema = z
     if (cfg.DEPLOYMENT === "desktop" && cfg.HOST !== "127.0.0.1") {
       ctx.addIssue({ code: "custom", path: ["HOST"], message: "the desktop engine listens on 127.0.0.1 only" });
     }
+    if (cfg.MCP_ENABLED === true && cfg.DEPLOYMENT !== "desktop" && cfg.NODE_ENV === "production") {
+      ctx.addIssue({ code: "custom", path: ["MCP_ENABLED"], message: "MCP servers run programs on this machine; only the desktop engine may enable them" });
+    }
     if (cfg.NODE_ENV === "production" && !cfg.API_KEY_PEPPER) {
       ctx.addIssue({ code: "custom", path: ["API_KEY_PEPPER"], message: "required in production" });
     }
@@ -98,4 +106,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     throw new Error(`Invalid backend configuration:\n${problems}`);
   }
   return parsed.data;
+}
+
+/** Whether this engine may start MCP servers: on by default only in the desktop engine (D-017). */
+export function mcpEnabled(cfg: Pick<Config, "MCP_ENABLED" | "DEPLOYMENT">): boolean {
+  return cfg.MCP_ENABLED ?? cfg.DEPLOYMENT === "desktop";
 }

@@ -29,6 +29,7 @@ export const ID_PREFIXES = {
   skill: "skl",
   document: "doc",
   modelAlias: "mal",
+  mcpServer: "mcp",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 

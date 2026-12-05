@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Calculator, CheckCircle2, ChevronDown, Clock, FolderKanban, Globe, Loader2, Search, ShieldAlert, Wrench, XCircle } from "lucide-react";
+import { Calculator, CheckCircle2, ChevronDown, Clock, FolderKanban, Globe, Loader2, Plug, Search, ShieldAlert, Wrench, XCircle } from "lucide-react";
 import { Button } from "@pexveth/shared-ui";
 
 /** One tool call as the UI shows it, from a stored message or the live stream. */
@@ -73,10 +73,16 @@ export function ToolCards({
   );
 }
 
+/** `mcp__files__read_file` → "files · read_file"; built-in tools use their labels. */
+export function toolLabel(name: string): string {
+  const mcp = /^mcp__([a-z0-9-]+)__(.+)$/.exec(name);
+  return mcp ? `${mcp[1]} · ${mcp[2]}` : (LABELS[name] ?? name);
+}
+
 function ToolCard({ call, decided, onDecide }: { call: ToolCardData; decided?: boolean; onDecide?: (approve: boolean) => void }) {
   const [open, setOpen] = useState(false);
-  const Icon = ICONS[call.name] ?? Wrench;
-  const label = LABELS[call.name] ?? call.name;
+  const Icon = ICONS[call.name] ?? (call.name.startsWith("mcp__") ? Plug : Wrench);
+  const label = toolLabel(call.name);
   const stateIcon =
     call.state === "running" ? (
       <Loader2 size={14} className="tools__spin" aria-label="Running" />

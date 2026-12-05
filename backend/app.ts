@@ -2,7 +2,6 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import { REQUEST_ID_HEADER, REQUEST_ID_PATTERN } from "@pexveth/api-contracts";
 import { createId } from "@pexveth/shared-utils";
-import type { Config } from "./core/config";
 import type { DatabaseHandle } from "./database/client";
 import { registerErrorHandling } from "./api/plugins/error-handler";
 import { registerHealthRoutes } from "./api/routes/health";
@@ -14,6 +13,10 @@ import { registerCompareRoutes } from "./api/routes/compare";
 import { registerModelAliasRoutes } from "./api/routes/model-aliases";
 import { ModelAliasService } from "./services/api-key-management/aliases";
 import { registerSkillRoutes } from "./api/routes/skills";
+import { registerMcpRoutes } from "./api/routes/mcp";
+import { McpService } from "./services/extensions/mcp/service";
+import { mcpEnabled, type Config } from "./core/config";
+import type { McpClientOptions } from "./services/extensions/mcp/client";
 import { registerGatewayRoutes } from "./api/routes/gateway";
 import { registerApiKeyRoutes } from "./api/routes/api-keys";
 import { ApiKeyService } from "./services/api-key-management/service";
@@ -30,10 +33,12 @@ export interface AppDeps {
   /** Override the configured providers (tests point these at a local fake server). */
   providers?: ProviderEntry[];
   routerOptions?: RouterOptions;
+  /** Tests launch a fixture MCP server through Node. */
+  mcpOptions?: McpClientOptions;
 }
 
 /** Build the Fastify app without listening, so tests can use `app.inject()`. */
-export async function buildApp({ config, database, providers, routerOptions }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, providers, routerOptions, mcpOptions }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     bodyLimit: config.BODY_LIMIT_BYTES,
     requestIdHeader: false,
@@ -86,7 +91,10 @@ export async function buildApp({ config, database, providers, routerOptions }: A
   registerAiRoutes(app, { auth, registry, router });
   registerCompareRoutes(app, { auth, router });
   const projects = new ProjectService(database.db);
-  registerConversationRoutes(app, { auth, router, conversations: new ConversationService(database.db), projects });
+  const mcp = new McpService(database.db, mcpEnabled(config), mcpOptions);
+  app.addHook("onClose", async () => mcp.closeAll());
+  registerConversationRoutes(app, { auth, router, conversations: new ConversationService(database.db), projects, mcp });
+  registerMcpRoutes(app, { auth, mcp });
   registerProjectRoutes(app, { auth, projects });
   registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });
   const keys = new ApiKeyService(database.db, config);

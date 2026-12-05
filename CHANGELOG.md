@@ -5,6 +5,15 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (MCP servers)
+- **Extensions → MCP servers**: add a local Model Context Protocol server (a program and its
+  arguments). **Test** starts it and lists its tools, and you can turn it on or off, edit it or
+  remove it.
+- Tools from enabled servers appear in Chat's agent mode as "server · tool". PexVeth asks before
+  **every** call. A server gets none of PexVeth's keys or secrets and can't ask PexVeth to run a
+  model or read files. It starts when needed and stops after 10 idle minutes.
+- This works only in the desktop app: a shared PexVeth server never starts programs.
+
 ### Changed (light theme and accessibility)
 - Muted text, accent text and warnings were darkened in the light theme, and muted text was
   lightened in the dark theme, so all text meets WCAG AA contrast on every surface. A test now

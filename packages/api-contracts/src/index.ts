@@ -27,6 +27,9 @@ export const API_PATHS = {
   projectDocument: "/v1/projects/:projectId/documents/:documentId",
   skills: "/v1/skills",
   skill: "/v1/skills/:skillId",
+  mcpServers: "/v1/mcp-servers",
+  mcpServer: "/v1/mcp-servers/:serverId",
+  mcpServerTest: "/v1/mcp-servers/:serverId/test",
   apiKeys: "/v1/api-keys",
   modelAliases: "/v1/model-aliases",
   modelAlias: "/v1/model-aliases/:aliasId",
@@ -648,3 +651,54 @@ export const UpdateModelAliasRequestSchema = z
   })
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 export type UpdateModelAliasRequest = z.infer<typeof UpdateModelAliasRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// MCP servers (D-017): local tool servers the user adds; desktop engine only.
+// ---------------------------------------------------------------------------
+
+export const MCP_MAX_SERVERS = 10;
+/** Lowercase letters, digits and dashes; becomes part of each tool's name. */
+export const MCP_SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
+
+export const McpServerSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  command: z.string(),
+  args: z.array(z.string()),
+  enabled: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type McpServer = z.infer<typeof McpServerSchema>;
+
+export const McpServerListResponseSchema = z.object({
+  servers: z.array(McpServerSchema),
+  /** False when this engine can't run MCP servers (a hosted server, or turned off). */
+  available: z.boolean(),
+});
+export const McpServerResponseSchema = z.object({ server: McpServerSchema });
+
+export const CreateMcpServerRequestSchema = z.object({
+  name: z.string().trim().regex(MCP_SERVER_NAME, "Use 1–24 lowercase letters, digits or dashes"),
+  command: z.string().trim().min(1).max(500),
+  args: z.array(z.string().max(1000)).max(32).default([]),
+});
+export type CreateMcpServerRequest = z.input<typeof CreateMcpServerRequestSchema>;
+
+export const UpdateMcpServerRequestSchema = z
+  .object({
+    command: z.string().trim().min(1).max(500).optional(),
+    args: z.array(z.string().max(1000)).max(32).optional(),
+    enabled: z.boolean().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export type UpdateMcpServerRequest = z.infer<typeof UpdateMcpServerRequestSchema>;
+
+export const McpToolSummarySchema = z.object({ name: z.string(), description: z.string() });
+export const McpServerTestResponseSchema = z.object({
+  ok: z.boolean(),
+  serverName: z.string().optional(),
+  tools: z.array(McpToolSummarySchema).default([]),
+  error: z.string().optional(),
+});
+export type McpServerTestResponse = z.infer<typeof McpServerTestResponseSchema>;

@@ -6,7 +6,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 
 export interface FakeProvider {
   baseUrl: string;
-  calls: { path: string; model?: string; auth?: string; stream?: boolean; messages?: { role: string; content: unknown }[] }[];
+  calls: { path: string; model?: string; auth?: string; stream?: boolean; messages?: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[];
   close(): Promise<void>;
 }
 
@@ -45,7 +45,7 @@ export async function startFakeProvider(options: { flakyOnce?: string[] } = {}):
       messages: { role: string; content: unknown }[];
       tools?: { function: { name: string } }[];
     };
-    calls.push({ path: "/chat/completions", model: body.model, auth: req.headers.authorization, stream: body.stream, messages: body.messages });
+    calls.push({ path: "/chat/completions", model: body.model, auth: req.headers.authorization, stream: body.stream, messages: body.messages, tools: body.tools });
 
     if (flaky.delete(body.model)) {
       return reply.status(503).send({ error: { message: "temporarily overloaded" } });

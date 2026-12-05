@@ -15,6 +15,8 @@ import type { ChatRouter } from "../../providers/router";
 import type { ConversationService } from "../../services/chat/service";
 import type { ProjectService } from "../../services/project-management/service";
 import { streamAgentToSse } from "../agent-stream";
+import { CHAT_TOOLS } from "../../services/chat/tools";
+import type { McpService } from "../../services/extensions/mcp/service";
 import { streamChatToSse } from "../chat-stream";
 import { assertRoutable } from "./ai";
 import { authContext, parseBody, requireAuth } from "./auth";
@@ -23,7 +25,7 @@ type IdParams = { Params: { conversationId: string } };
 
 export function registerConversationRoutes(
   app: FastifyInstance,
-  deps: { auth: AuthService; conversations: ConversationService; router: ChatRouter; projects: ProjectService },
+  deps: { auth: AuthService; conversations: ConversationService; router: ChatRouter; projects: ProjectService; mcp?: McpService },
 ): void {
   const { conversations } = deps;
   const guard = { preHandler: requireAuth(deps.auth) };
@@ -78,6 +80,7 @@ export function registerConversationRoutes(
       ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
     };
     const tools = { ownerId, conversations, projects: deps.projects };
+    const toolset = async () => [...CHAT_TOOLS, ...(deps.mcp ? await deps.mcp.chatTools(ownerId) : [])];
 
     // Continue a reply that paused for tool approvals.
     if (body.toolDecisions) {
@@ -91,6 +94,7 @@ export function registerConversationRoutes(
         router: deps.router,
         conversations,
         tools,
+        toolset: await toolset(),
         conversationId: id,
         route,
         loadHistory: async () => (await conversations.buildHistory(pending.convo)).messages,
@@ -122,6 +126,7 @@ export function registerConversationRoutes(
         router: deps.router,
         conversations,
         tools,
+        toolset: await toolset(),
         conversationId: id,
         route: visionRoute,
         loadHistory: async () => history,

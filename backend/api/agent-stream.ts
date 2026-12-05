@@ -5,7 +5,7 @@ import type { ChatMessage } from "@pexveth/shared-schemas";
 import type { StoredToolCall } from "../database/schema";
 import type { ChatRouter, RouteRequest } from "../providers/router";
 import type { ConversationService } from "../services/chat/service";
-import { AGENT_SYSTEM_PROMPT, CHAT_TOOLS, findTool, parseToolArguments, runTool, type ToolContext } from "../services/chat/tools";
+import { AGENT_SYSTEM_PROMPT, CHAT_TOOLS, findTool, parseToolArguments, runTool, type ChatTool, type ToolContext } from "../services/chat/tools";
 import { openSse, runModelTurn, type SseChannel, type TurnOutcome } from "./chat-stream";
 
 /** Most model turns one reply may take. Stops a confused model from looping on tools. */
@@ -16,6 +16,8 @@ export interface AgentRun {
   router: ChatRouter;
   conversations: ConversationService;
   tools: ToolContext;
+  /** Tools offered for this reply: the built-in ones plus any from the user's MCP servers. */
+  toolset?: readonly ChatTool[];
   conversationId: string;
   route: Omit<RouteRequest, "signal" | "requestId" | "messages" | "tools">;
   /** Called after any resumed tool calls are answered, so their results are part of the history. */
@@ -26,8 +28,8 @@ export interface AgentRun {
   resume?: { messageId: string; open: StoredToolCall[]; decisions: Map<string, boolean> };
 }
 
-function summary(call: { name: string; arguments: string }): string {
-  const tool = findTool(call.name);
+function summary(call: { name: string; arguments: string }, toolset: readonly ChatTool[]): string {
+  const tool = findTool(call.name, toolset);
   if (!tool) return `${call.name}(${call.arguments})`;
   try {
     return tool.describe(parseToolArguments(call.arguments));
@@ -43,7 +45,7 @@ async function answerCall(
   approved: boolean,
 ): Promise<ChatMessage> {
   const result = approved
-    ? await runTool(call.name, call.arguments, run.tools)
+    ? await runTool(call.name, call.arguments, run.tools, run.toolset ?? CHAT_TOOLS)
     : { ok: false, content: "The user declined this tool call. Do not try it again; answer without it or ask the user." };
   await run.conversations.saveToolResult(run.conversationId, { toolCallId: call.id, toolName: call.name, ...result });
   channel.send({
@@ -90,7 +92,8 @@ export async function streamAgentToSse(request: FastifyRequest, reply: FastifyRe
     }
 
     const messages: ChatMessage[] = [{ role: "system", content: AGENT_SYSTEM_PROMPT }, ...(await run.loadHistory())];
-    const definitions = CHAT_TOOLS.map((t) => t.definition);
+    const toolset = run.toolset ?? CHAT_TOOLS;
+    const definitions = toolset.map((t) => t.definition);
 
     for (let step = 0; step < MAX_AGENT_STEPS; step++) {
       const turn = await runModelTurn(request, channel, run.router, { ...run.route, messages, tools: definitions });
@@ -104,7 +107,7 @@ export async function streamAgentToSse(request: FastifyRequest, reply: FastifyRe
         return;
       }
 
-      const calls: StoredToolCall[] = turn.toolCalls.map((c) => ({ ...c, needsApproval: findTool(c.name)?.approval ?? false }));
+      const calls: StoredToolCall[] = turn.toolCalls.map((c) => ({ ...c, needsApproval: findTool(c.name, toolset)?.approval ?? false }));
       const waiting = calls.filter((c) => c.needsApproval);
       await saveTurn(run, assistantId, turn, { toolCalls: calls, ...(waiting.length ? { status: "awaiting_approval" as const } : {}) });
       for (const c of calls) channel.send({ type: "tool_call", id: c.id, name: c.name, arguments: c.arguments, needsApproval: c.needsApproval });
@@ -116,7 +119,7 @@ export async function streamAgentToSse(request: FastifyRequest, reply: FastifyRe
       }
 
       if (waiting.length) {
-        channel.send({ type: "tool_approval", messageId: assistantId, calls: waiting.map((c) => ({ id: c.id, name: c.name, arguments: c.arguments, summary: summary(c) })) });
+        channel.send({ type: "tool_approval", messageId: assistantId, calls: waiting.map((c) => ({ id: c.id, name: c.name, arguments: c.arguments, summary: summary(c, toolset) })) });
         if (turn.usage) channel.send({ type: "done", finishReason: "tool_approval", usage: turn.usage, latencyMs: turn.latencyMs });
         return;
       }

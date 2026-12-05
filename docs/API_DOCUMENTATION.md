@@ -245,6 +245,19 @@ model without a published price, has unknown cost: it is counted in `unpricedThi
 guessed. `/v1/usage` totals add `costUsd` and `requestsWithoutCost` the same way.
 | `GET /v1/usage?days=1..90` | none | Totals, per-model breakdown and recent requests. Token counts are provider-reported only; requests without usage are counted in `requestsWithoutUsage`. |
 
+## MCP servers (D-017)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/mcp-servers` | none | `{ servers, available }`. `available` is false when this engine can't run MCP servers |
+| `POST /v1/mcp-servers` | `{ name (a-z0-9-, ≤ 24), command, args?: string[] (≤ 32) }` | 201 `{ server }`; 403 if not available; 409 on a duplicate name or more than 10 servers |
+| `PATCH /v1/mcp-servers/:id` | `{ command?, args?, enabled? }` | `{ server }` (a running server is stopped) |
+| `DELETE /v1/mcp-servers/:id` | none | 204 (the server is stopped) |
+| `POST /v1/mcp-servers/:id/test` | none | `{ ok, serverName?, tools: [{ name, description }], error? }`. This starts the server |
+
+In Chat agent mode, tools from enabled servers are offered as `mcp__<server>__<tool>` and every call
+waits for approval (`tool_approval`).
+
 ## Model aliases (M8)
 
 | Method & path | Body | Success |

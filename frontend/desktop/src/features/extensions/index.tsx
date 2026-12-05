@@ -7,6 +7,7 @@ import { notify } from "../../stores/notifications";
 import { useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
 import { createSkill, deleteSkill, listSkills, skillKeys, STARTER_SKILLS, updateSkill } from "./api";
+import { McpPanel } from "./Mcp";
 import { SkillRunner } from "./SkillRunner";
 import { exportSkills, parseSkillFile, planImport, skillFileName, type ImportStep } from "./transfer";
 
@@ -41,7 +42,46 @@ export default function ExtensionsWorkspace() {
       </div>
     );
   }
-  return <SkillLibrary />;
+  return <ExtensionsTabs />;
+}
+
+type Tab = "skills" | "mcp";
+
+function ExtensionsTabs() {
+  const [tab, setTab] = useState<Tab>("skills");
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "skills", label: "Skills" },
+    { id: "mcp", label: "MCP servers" },
+  ];
+  return (
+    <div className="extensions">
+      <div className="segmented extensions__tabs" role="tablist" aria-label="Extensions">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            id={`ext-tab-${t.id}`}
+            aria-selected={tab === t.id}
+            aria-controls={`ext-panel-${t.id}`}
+            className="segmented__item"
+            onClick={() => setTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`ext-panel-${tab}`} aria-labelledby={`ext-tab-${tab}`}>
+        {tab === "skills" ? (
+          <SkillLibrary />
+        ) : (
+          <div className="hub">
+            <McpPanel />
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function SkillLibrary() {

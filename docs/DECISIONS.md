@@ -129,3 +129,24 @@ calls, records declines, and continues. Every call, decision and result is store
 the conversation is an exact record. Fetched pages are untrusted: the system prompt tells the model
 never to follow instructions in tool output, and private network addresses are refused. At most 6
 model turns per reply.
+
+### D-017 · 2026-12-05 · Accepted: MCP servers as Chat tools, desktop engine only, approval per call
+PexVeth can use tools from local MCP servers (stdio transport) in Chat's agent mode. Because a server
+is a program running with the user's Windows permissions:
+- **Desktop engine only.** Servers start only when `MCP_ENABLED` is true, which by default means
+  `DEPLOYMENT=desktop` (the engine on 127.0.0.1). A production server can't turn it on. A hosted
+  engine never starts programs for its users.
+- **Explicit launch line, no shell features.** The user enters a program and arguments (one per line).
+  `& | < > ^ % ! "` and line breaks are refused. On Windows the line goes through `cmd.exe /d /s /c`
+  only so that `.cmd` shims such as `npx` start, so nothing can be reinterpreted.
+- **Minimal environment.** A server inherits only an allowlist of system variables (PATH, SYSTEMROOT,
+  TEMP, the user profile folders, and similar). Provider keys, PexVeth secrets and other environment
+  values never reach it. Only the launch line is stored, never environment values.
+- **Approval for every call.** MCP tools are named `mcp__<server>__<tool>` and always pause the reply
+  for approval (D-016). Their output is untrusted, like web pages.
+- **Narrow client.** PexVeth supports initialize, tools/list (with paging, up to 64 tools) and
+  tools/call. Server-to-client requests such as sampling, roots and elicitation are refused, so a
+  server can't make PexVeth run a model or read files for it.
+- **Lifecycle.** A server starts when its tools are first needed or tested. It stops after 10 idle
+  minutes, when it is disabled, edited or removed, and when the engine shuts down. Calls time out
+  after 120 s and starting times out after 60 s.

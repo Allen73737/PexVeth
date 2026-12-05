@@ -111,7 +111,9 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Integrations: live status of every provider, local runtime, the API and the engine (real checks only)
 - ✅ Chat export as Markdown (copy or download; tests)
 - ✅ Project files and notes: relevant excerpts added to project chats, shown as “Using project files” (6 tests)
-- ⬜ MCP servers and third-party extensions (KI-019), sync across devices, semantic (embedding) retrieval
+- ✅ MCP servers (D-017): add local stdio servers, test them and list their tools, offer them in Chat agent
+  mode with approval for every call; desktop engine only (11 tests)
+- ⬜ MCP resources/prompts and remote servers, per-server secrets (KI-019), sync across devices, semantic (embedding) retrieval
 ## Milestone 8: Stabilization & Windows beta ⏳
 - ✅ Graceful engine shutdown so the local database is never left damaged (D-014; smoke test)
 - ✅ Large-screen UI pass: 15 px base type, full-width layouts, labelled navigation, cards with depth

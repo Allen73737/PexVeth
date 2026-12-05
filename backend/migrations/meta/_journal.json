@@ -78,6 +78,13 @@
       "when": 1796446434869,
       "tag": "0010_key_budgets",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796453435893,
+      "tag": "0011_mcp_servers",
+      "breakpoints": true
     }
   ]
 }
