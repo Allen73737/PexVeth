@@ -100,3 +100,9 @@ export async function* streamReply(id: string, request: ConversationReplyRequest
   if (!res.body) throw new Error("The service returned an empty response.");
   yield* readEvents(res.body);
 }
+
+/** Copy the chat up to `fromMessageId` into a new chat; the original is untouched. */
+export async function branchConversation(id: string, fromMessageId: string) {
+  const body = await sessionActions.request(path(API_PATHS.conversationBranch, id), { method: "POST", body: { fromMessageId } });
+  return ConversationResponseSchema.parse(body).conversation;
+}

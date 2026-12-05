@@ -66,6 +66,8 @@ export const messages = pgTable(
     latencyMs: integer("latency_ms"),
     /** Assistant messages that called tools (agent mode). */
     toolCalls: jsonb("tool_calls").$type<StoredToolCall[]>(),
+    /** Images attached to a user message, as data: URLs. */
+    images: jsonb("images").$type<string[]>(),
     /** Tool result messages: which call they answer, and the tool's name. */
     toolCallId: text("tool_call_id"),
     toolName: text("tool_name"),

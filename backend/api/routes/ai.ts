@@ -68,7 +68,7 @@ export function registerAiRoutes(
 /** Validate routing before committing to a stream, so bad input gets a normal error response. */
 export async function assertRoutable(
   router: ChatRouter,
-  req: Pick<RouteRequest, "model" | "allowPaid" | "allowFallback">,
+  req: Pick<RouteRequest, "model" | "allowPaid" | "allowFallback" | "requireCapability">,
 ): Promise<void> {
   try {
     await router.candidates(req);

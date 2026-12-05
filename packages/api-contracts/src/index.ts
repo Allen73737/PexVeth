@@ -20,6 +20,7 @@ export const API_PATHS = {
   conversations: "/v1/conversations",
   conversation: "/v1/conversations/:conversationId",
   conversationReply: "/v1/conversations/:conversationId/reply",
+  conversationBranch: "/v1/conversations/:conversationId/branch",
   projects: "/v1/projects",
   project: "/v1/projects/:projectId",
   projectDocuments: "/v1/projects/:projectId/documents",
@@ -289,6 +290,8 @@ export const StoredMessageSchema = z.object({
   modelRef: z.string().nullable(),
   status: z.enum(["complete", "cancelled", "error", "awaiting_approval"]),
   toolCalls: z.array(StoredToolCallSchema).nullable().default(null),
+  /** Images on a user message (data: URLs). */
+  images: z.array(z.string()).nullable().default(null),
   toolCallId: z.string().nullable().default(null),
   toolName: z.string().nullable().default(null),
   errorCode: z.string().nullable(),
@@ -335,6 +338,9 @@ export const UpdateConversationRequestSchema = z
   })
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 export type UpdateConversationRequest = z.infer<typeof UpdateConversationRequestSchema>;
+
+/** Copy a conversation up to (and including) one message into a new conversation. */
+export const BranchConversationRequestSchema = z.object({ fromMessageId: z.string().min(1).max(64) });
 
 // ---------------------------------------------------------------------------
 // Projects (M7). A project groups chats and gives them shared instructions.
@@ -398,9 +404,19 @@ export const CreateProjectDocumentRequestSchema = z.object({
 export type CreateProjectDocumentRequest = z.infer<typeof CreateProjectDocumentRequestSchema>;
 
 /** Sends a user message and streams the assistant reply (same SSE events as /v1/chat/stream). */
+/** Images in chat: PNG, JPEG, WebP or GIF as base64 data: URLs, up to 4 per message and ~5 MB each. */
+export const CHAT_IMAGES_MAX = 4;
+export const CHAT_IMAGE_MAX_CHARS = 7_000_000;
+export const ChatImageSchema = z
+  .string()
+  .max(CHAT_IMAGE_MAX_CHARS, "Image is too large (max about 5 MB)")
+  .regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/, "Images must be PNG, JPEG, WebP or GIF");
+
 export const ConversationReplyRequestSchema = z.object({
   /** Required for a new or edited message; ignored when regenerating or answering tool approvals. */
   content: z.string().trim().max(200_000).default(""),
+  /** Images to send with the message, for models that can read them. */
+  images: z.array(ChatImageSchema).max(CHAT_IMAGES_MAX).optional(),
   /** Agent mode: the assistant may use PexVeth's tools (see docs/API_DOCUMENTATION.md §Agent tools). */
   tools: z.boolean().default(false),
   /** Answers to a paused reply's tool approvals; continues that reply instead of sending a message. */
@@ -415,7 +431,7 @@ export const ConversationReplyRequestSchema = z.object({
   editFrom: z.string().optional(),
 })
   .refine((v) => !(v.regenerateFrom && v.editFrom), "Use either regenerateFrom or editFrom, not both")
-  .refine((v) => v.content.length > 0 || v.regenerateFrom || v.toolDecisions, { message: "Message is empty", path: ["content"] });
+  .refine((v) => v.content.length > 0 || (v.images?.length ?? 0) > 0 || v.regenerateFrom || v.toolDecisions, { message: "Message is empty", path: ["content"] });
 export type ConversationReplyRequest = z.input<typeof ConversationReplyRequestSchema>;
 
 // ---------------------------------------------------------------------------

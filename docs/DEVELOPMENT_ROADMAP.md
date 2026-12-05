@@ -58,7 +58,9 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Text and code file attachments (read locally, binary refused, safe fences; tests)
 - ✅ Edit any earlier message and resend (replaces the rest of the thread; tests)
 - ✅ Model comparison: one prompt on 2–4 models side by side, speed and token stats, keep the best as a chat (6 tests)
-- ⬜ Folders, branch trees, research with citations
+- ✅ Images in messages for vision models (paste or attach; stored; vision-only routing; 6 tests)
+- ✅ Branch any answer into a new chat (5 tests)
+- ⬜ Folders, research with citations
 
 ## Milestone 4: PexVeth API ⏳
 - ✅ API keys: shown once, HMAC-SHA256 digest with pepper, prefix display, expiry, revoke,

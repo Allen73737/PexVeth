@@ -10,7 +10,7 @@ const msg = (over: Partial<StoredMessage>): StoredMessage => ({
   content: "",
   modelRef: null,
   status: "complete",
-  toolCalls: null,
+  toolCalls: null, images: null,
   toolCallId: null,
   toolName: null,
   errorCode: null,

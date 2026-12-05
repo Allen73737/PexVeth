@@ -20,6 +20,8 @@ export const FAKE_MODELS = [
   { id: "bad-key", pricing: { prompt: "0", completion: "0" } },
   // Calls the first tool it is offered (streamed in fragments, as real providers do).
   { id: "tool-model", pricing: { prompt: "0", completion: "0" } },
+  // Detected as image-capable from its name.
+  { id: "vision-model", pricing: { prompt: "0", completion: "0" } },
   { id: "text-embedding-3-small" },
 ];
 

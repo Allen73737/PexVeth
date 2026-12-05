@@ -10,6 +10,8 @@ import {
   Code2,
   Columns3,
   FileText,
+  GitBranch,
+  ImagePlus,
   Lightbulb,
   MessagesSquare,
   Paperclip,
@@ -30,13 +32,14 @@ import { Button, EmptyState, IconButton, Spinner, SplitPane } from "@pexveth/sha
 import { notify } from "../../stores/notifications";
 import { useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
-import { chatKeys, createConversation, deleteConversation, getConversation, listConversations, searchConversations, updateConversation } from "./api";
+import { branchConversation, chatKeys, createConversation, deleteConversation, getConversation, listConversations, searchConversations, updateConversation } from "./api";
 import { attachmentsSize, composeMessage, MAX_ATTACHMENTS_CHARS, readAttachment, type Attachment } from "./attachments";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SkillPicker } from "./SkillPicker";
 import { CompareView } from "./Compare";
+import { CHAT_IMAGES_MAX, isSupportedImage, readImage } from "./images";
 import { isDeclined, ToolCards, type ToolCardData } from "./ToolCards";
 import { conversationToMarkdown, exportFileName } from "./export";
 import { useChat } from "./store";
@@ -336,6 +339,7 @@ function ChatView() {
 }
 
 function Thread({ conversationId, messages }: { conversationId: string | null; messages: StoredMessage[] }) {
+  const queryClient = useQueryClient();
   const streaming = useChat((s) => (s.streaming && s.streaming.conversationId === conversationId ? s.streaming : null));
   const reply = useReply();
   const end = useRef<HTMLDivElement>(null);
@@ -371,6 +375,16 @@ function Thread({ conversationId, messages }: { conversationId: string | null; m
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
   const results = new Map(messages.filter((m) => m.role === "tool" && m.toolCallId).map((m) => [m.toolCallId!, m]));
+  const branchFrom = async (messageId: string) => {
+    try {
+      const copy = await branchConversation(conversationId, messageId);
+      await queryClient.invalidateQueries({ queryKey: chatKeys.list });
+      useChat.getState().setActive(copy.id);
+      notify({ tone: "success", title: "Branched into a new chat", description: "The original conversation is unchanged." });
+    } catch (err) {
+      notify({ tone: "error", title: "Could not branch", description: err instanceof Error ? err.message : String(err) });
+    }
+  };
   return (
     <div
       className="chat__thread"
@@ -388,6 +402,7 @@ function Thread({ conversationId, messages }: { conversationId: string | null; m
               key={m.id}
               message={m}
               tools={m.toolCalls ? toolCardsFor(m, results) : undefined}
+              onBranch={!streaming && m.role === "assistant" ? () => void branchFrom(m.id) : undefined}
               onDecide={
                 !streaming && m.status === "awaiting_approval"
                   ? (toolDecisions) => void reply(conversationId, { content: "", toolDecisions })
@@ -399,9 +414,10 @@ function Thread({ conversationId, messages }: { conversationId: string | null; m
               onEdit={!streaming && m.role === "user" ? (content) => void reply(conversationId, { content, editFrom: m.id }) : undefined}
             />
           ))}
-        {streaming?.userText && !messages.some((m) => m.id === streaming.userMessageId) && (
+        {streaming && (streaming.userText || streaming.userImages?.length) && !messages.some((m) => m.id === streaming.userMessageId) && (
           <li className="msg msg--user">
-            <div className="msg__body">{streaming.userText}</div>
+            {streaming.userImages?.length ? <MessageImages images={streaming.userImages} /> : null}
+            {streaming.userText && <div className="msg__body">{streaming.userText}</div>}
           </li>
         )}
         {streaming && (
@@ -461,12 +477,14 @@ function MessageItem({
   onEdit,
   tools,
   onDecide,
+  onBranch,
 }: {
   message: StoredMessage;
   onRegenerate: (() => void) | undefined;
   onEdit?: ((content: string) => void) | undefined;
   tools?: ToolCardData[] | undefined;
   onDecide?: ((decisions: { id: string; approve: boolean }[]) => void) | undefined;
+  onBranch?: (() => void) | undefined;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
@@ -506,7 +524,8 @@ function MessageItem({
     }
     return (
       <li className="msg msg--user">
-        <div className="msg__body pv-selectable">{message.content}</div>
+        {message.images?.length ? <MessageImages images={message.images} /> : null}
+        {message.content && <div className="msg__body pv-selectable">{message.content}</div>}
         {onEdit && (
           <button
             type="button"
@@ -547,6 +566,11 @@ function MessageItem({
             <RotateCcw size={12} /> Regenerate
           </button>
         )}
+        {onBranch && message.status !== "awaiting_approval" && (
+          <button type="button" className="msg__action" onClick={onBranch} title="Continue from here in a new chat; this one stays as it is">
+            <GitBranch size={12} /> Branch
+          </button>
+        )}
       </div>
     </li>
   );
@@ -564,11 +588,32 @@ function Composer({ conversationId, awaitingApproval = false }: { conversationId
   const [starting, setStarting] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const imagePicker = useRef<HTMLInputElement>(null);
+
+  const [images, setImages] = useState<string[]>([]);
+  const addImages = async (files: File[]) => {
+    const next = [...images];
+    for (const file of files) {
+      if (next.length >= CHAT_IMAGES_MAX) {
+        notify({ tone: "warning", title: `At most ${CHAT_IMAGES_MAX} images per message` });
+        break;
+      }
+      try {
+        next.push(await readImage(file));
+      } catch (err) {
+        notify({ tone: "warning", title: "Could not add image", description: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    setImages(next);
+  };
 
   const attach = async (files: FileList | null) => {
     if (!files) return;
+    const all = Array.from(files);
+    const pictures = all.filter(isSupportedImage);
+    if (pictures.length) await addImages(pictures);
     const next = [...attachments];
-    for (const file of Array.from(files)) {
+    for (const file of all.filter((f) => !isSupportedImage(f))) {
       try {
         const a = await readAttachment(file);
         if (attachmentsSize([...next, a]) > MAX_ATTACHMENTS_CHARS) throw new Error("Attachments are too large in total. Remove one first.");
@@ -601,8 +646,8 @@ function Composer({ conversationId, awaitingApproval = false }: { conversationId
   async function send(e?: FormEvent) {
     e?.preventDefault();
     const typed = text.trim();
-    if ((!typed && attachments.length === 0) || streaming || starting) return;
-    const content = composeMessage(typed || "Please review the attached file.", attachments);
+    if ((!typed && attachments.length === 0 && images.length === 0) || streaming || starting) return;
+    const content = attachments.length ? composeMessage(typed || "Please review the attached file.", attachments) : typed;
     let id = conversationId;
     if (!id) {
       setStarting(true);
@@ -618,9 +663,11 @@ function Composer({ conversationId, awaitingApproval = false }: { conversationId
         setStarting(false);
       }
     }
+    const sent = images;
     setText("");
     setAttachments([]);
-    await reply(id, { content });
+    setImages([]);
+    await reply(id, { content, ...(sent.length ? { images: sent } : {}) });
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -633,6 +680,18 @@ function Composer({ conversationId, awaitingApproval = false }: { conversationId
   const busy = !!streaming || starting || awaitingApproval;
   return (
     <form className="composer" onSubmit={(e) => void send(e)}>
+      {images.length > 0 && (
+        <ul className="composer__images" aria-label="Attached images">
+          {images.map((src, i) => (
+            <li key={i} className="composer__image">
+              <img src={src} alt={`Attached image ${i + 1}`} />
+              <IconButton label={`Remove image ${i + 1}`} onClick={() => setImages(images.filter((_, j) => j !== i))}>
+                <X size={12} strokeWidth={1.75} />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
       {awaitingApproval && (
         <p className="composer__notice" role="status">
           The assistant is waiting for you to approve or deny a request above.
@@ -653,9 +712,23 @@ function Composer({ conversationId, awaitingApproval = false }: { conversationId
       )}
       <div className="composer__box">
         <input ref={picker} type="file" multiple hidden onChange={(e) => void attach(e.target.files)} />
-        <IconButton label="Attach text or code files" className="composer__attach" disabled={busy} onClick={() => picker.current?.click()}>
+        <IconButton label="Attach files or images" className="composer__attach" disabled={busy} onClick={() => picker.current?.click()}>
           <Paperclip size={15} strokeWidth={1.75} />
         </IconButton>
+        <IconButton label="Add images" className="composer__attach" disabled={busy || images.length >= CHAT_IMAGES_MAX} onClick={() => imagePicker.current?.click()}>
+          <ImagePlus size={15} strokeWidth={1.75} />
+        </IconButton>
+        <input
+          ref={imagePicker}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          multiple
+          hidden
+          onChange={(e) => {
+            void addImages(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
         <SkillPicker disabled={busy} />
         <ToolsToggle />
         <textarea
@@ -667,13 +740,20 @@ function Composer({ conversationId, awaitingApproval = false }: { conversationId
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={(e) => {
+            const pasted = Array.from(e.clipboardData.files).filter(isSupportedImage);
+            if (pasted.length) {
+              e.preventDefault();
+              void addImages(pasted);
+            }
+          }}
         />
         {streaming ? (
           <IconButton label="Stop generating" className="composer__send composer__send--stop" onClick={() => streaming.controller.abort()}>
             <Square size={13} fill="currentColor" />
           </IconButton>
         ) : (
-          <IconButton label="Send message" type="submit" className="composer__send" disabled={(!text.trim() && attachments.length === 0) || busy}>
+          <IconButton label="Send message" type="submit" className="composer__send" disabled={(!text.trim() && attachments.length === 0 && images.length === 0) || busy}>
             <ArrowUp size={16} strokeWidth={2} />
           </IconButton>
         )}
@@ -727,5 +807,26 @@ function ToolsToggle() {
     >
       <Wrench size={14} strokeWidth={1.75} aria-hidden /> Tools
     </button>
+  );
+}
+
+/** Thumbnails of a message's images; click one to see it full size. */
+function MessageImages({ images }: { images: string[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <>
+      <div className="msg__images">
+        {images.map((src, i) => (
+          <button key={i} type="button" className="msg__image" onClick={() => setOpen(src)} aria-label={`View image ${i + 1}`}>
+            <img src={src} alt={`Image ${i + 1}`} />
+          </button>
+        ))}
+      </div>
+      {open && (
+        <div className="pv-dialog-scrim" onMouseDown={() => setOpen(null)} role="dialog" aria-modal="true" aria-label="Image">
+          <img className="lightbox" src={open} alt="Full size" />
+        </div>
+      )}
+    </>
   );
 }

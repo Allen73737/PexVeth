@@ -1,5 +1,5 @@
 import { ProviderError, type ChatStreamEvent, type ModelDescriptor, type ProviderId } from "@pexveth/provider-contracts";
-import type { ChatMessage, ToolChoice, ToolDefinition } from "@pexveth/shared-schemas";
+import type { ChatMessage, ModelCapability, ToolChoice, ToolDefinition } from "@pexveth/shared-schemas";
 import { backoffDelay } from "@pexveth/shared-utils";
 import type { ProviderRegistry } from "./registry";
 
@@ -23,6 +23,8 @@ export interface RouteRequest {
   maxOutputTokens?: number;
   tools?: ToolDefinition[];
   toolChoice?: ToolChoice;
+  /** Only models with this capability (e.g. "vision" when the conversation contains images). */
+  requireCapability?: ModelCapability;
   /** Fallback to models not documented as free requires explicit consent. Never inferred. */
   allowPaid: boolean;
   /** Try other models when the chosen one fails with a fallback-eligible error. */
@@ -98,11 +100,12 @@ export class ChatRouter {
     this.random = options.random ?? Math.random;
   }
 
-  async candidates(req: Pick<RouteRequest, "model" | "allowPaid" | "allowFallback">): Promise<ModelDescriptor[]> {
+  async candidates(req: Pick<RouteRequest, "model" | "allowPaid" | "allowFallback" | "requireCapability">): Promise<ModelDescriptor[]> {
     const catalog = await this.registry.catalog();
     const all = catalog.filter((c) => c.health.ok).flatMap((c) => c.models);
     const locality = (p: ProviderId) => this.registry.get(p)?.locality ?? "cloud";
-    const allowed = (m: ModelDescriptor) => req.allowPaid || m.freeTier;
+    const capable = (m: ModelDescriptor) => !req.requireCapability || m.capabilities.has(req.requireCapability);
+    const allowed = (m: ModelDescriptor) => (req.allowPaid || m.freeTier) && capable(m);
 
     let primary: ModelDescriptor | undefined;
     if (req.model !== "auto") {
@@ -111,6 +114,13 @@ export class ChatRouter {
       primary = await this.registry.findModel(ref.provider, ref.modelId);
       if (!primary) {
         throw new ProviderError("not_found", "That model is not available right now", { provider: ref.provider });
+      }
+      if (!capable(primary)) {
+        throw new ProviderError(
+          "invalid_request",
+          req.requireCapability === "vision" ? "This model can't read images. Pick a model marked Vision, or use Auto." : `This model lacks ${req.requireCapability} support.`,
+          { provider: ref.provider },
+        );
       }
       // An explicit choice is the user's consent for that model, paid or not.
       if (!req.allowFallback) return [primary];
@@ -121,7 +131,11 @@ export class ChatRouter {
     if (list.length === 0) {
       throw new ProviderError(
         "not_found",
-        req.allowPaid ? "No models are available. Configure a provider or start a local model server." : "No free models are available. Configure a provider, start a local model server, or allow paid models.",
+        req.requireCapability === "vision"
+          ? "No available model can read images. Add a provider with vision models, or remove the images."
+          : req.allowPaid
+            ? "No models are available. Configure a provider or start a local model server."
+            : "No free models are available. Configure a provider, start a local model server, or allow paid models.",
         { provider: "router" },
       );
     }

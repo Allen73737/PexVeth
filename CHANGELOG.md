@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (images, branching)
+- **Images in Chat**: paste or attach up to 4 images; vision models read them, others are refused clearly.
+- **Branch** any answer into a new chat to try another direction without losing the original.
+
 ### Added (project files)
 - **Files and notes in Projects**: add text and code files or notes; chats in the project
   automatically use the most relevant parts, and say which files they used.

@@ -22,6 +22,8 @@ export interface StreamingReply {
   tools: ToolCardData[];
   /** Project files whose excerpts were added to this reply. */
   sources?: string[];
+  /** Images sent with the message, shown until the stored message arrives. */
+  userImages?: string[];
 }
 
 interface ChatState {

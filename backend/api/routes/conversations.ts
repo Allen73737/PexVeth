@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import {
   API_PATHS,
+  BranchConversationRequestSchema,
   CONVERSATION_SEARCH_MAX_LENGTH,
   ConversationReplyRequestSchema,
   CreateConversationRequestSchema,
@@ -50,16 +51,26 @@ export function registerConversationRoutes(
     return { conversation: await conversations.update(authContext(request).userId, request.params.conversationId, body) };
   });
 
+  app.post<IdParams>(API_PATHS.conversationBranch, guard, async (request, reply) => {
+    const body = parseBody(BranchConversationRequestSchema, request.body);
+    const conversation = await conversations.branch(authContext(request).userId, request.params.conversationId, body.fromMessageId);
+    return reply.status(201).send({ conversation });
+  });
+
   app.delete<IdParams>(API_PATHS.conversation, guard, async (request, reply) => {
     await conversations.remove(authContext(request).userId, request.params.conversationId);
     return reply.status(204).send();
   });
 
-  app.post<IdParams>(API_PATHS.conversationReply, guard, async (request, reply) => {
+  // Images ride in the request body, so replies accept more than the global limit.
+  app.post<IdParams>(API_PATHS.conversationReply, { ...guard, bodyLimit: 32 * 1024 * 1024 }, async (request, reply) => {
     const ownerId = authContext(request).userId;
     const id = request.params.conversationId;
     const body = parseBody(ConversationReplyRequestSchema, request.body);
-    await assertRoutable(deps.router, body);
+    // Images in this message, or earlier in the chat, need a vision model. Checked before anything is
+    // stored, so a refused message does not linger in the conversation.
+    const needsVision = !!body.images?.length || (await conversations.hasImages(ownerId, id));
+    await assertRoutable(deps.router, { ...body, ...(needsVision ? { requireCapability: "vision" as const } : {}) });
     const route = {
       model: body.model,
       allowPaid: body.allowPaid,
@@ -96,13 +107,15 @@ export function registerConversationRoutes(
       }
     }
 
-    const { userMessageId, history, sources } = await conversations.prepareReply(ownerId, id, {
+    const { userMessageId, history, sources, hasImages } = await conversations.prepareReply(ownerId, id, {
       content: body.content,
       modelRef: body.model,
       ...(body.regenerateFrom ? { regenerateFrom: body.regenerateFrom } : {}),
       ...(body.editFrom ? { editFrom: body.editFrom } : {}),
+      ...(body.images?.length ? { images: body.images } : {}),
     });
     const assistantMessageId = createId("message");
+    const visionRoute = hasImages ? { ...route, requireCapability: "vision" as const } : route;
 
     if (body.tools) {
       await streamAgentToSse(request, reply, {
@@ -110,7 +123,7 @@ export function registerConversationRoutes(
         conversations,
         tools,
         conversationId: id,
-        route,
+        route: visionRoute,
         loadHistory: async () => history,
         firstAssistantId: assistantMessageId,
         first: [{ type: "saved", userMessageId, assistantMessageId }, ...(sources.length ? [{ type: "context" as const, sources }] : [])],
@@ -122,13 +135,7 @@ export function registerConversationRoutes(
       request,
       reply,
       deps.router,
-      {
-        model: body.model,
-        messages: history,
-        allowPaid: body.allowPaid,
-        allowFallback: body.allowFallback,
-        ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
-      },
+      { ...visionRoute, messages: history },
       [{ type: "saved", userMessageId, assistantMessageId }, ...(sources.length ? [{ type: "context" as const, sources }] : [])],
       // Persist exactly what the user saw, including partial or failed answers, marked as such.
       (outcome) =>

@@ -124,6 +124,7 @@ export function ModelPicker() {
                             {m.capabilities.includes("reasoning") ? " · reasoning" : ""}
                           </small>
                         </span>
+                        {m.capabilities.includes("vision") && <span className="cost cost--vision">Vision</span>}
                         <span className={`cost cost--${costLabel(m).toLowerCase()}`}>{costLabel(m)}</span>
                         {modelRef === m.ref && <Check size={14} />}
                       </button>

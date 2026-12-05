@@ -61,6 +61,7 @@ function toMessage(row: MessageRow): StoredMessage {
     outputTokens: row.outputTokens,
     latencyMs: row.latencyMs,
     toolCalls: row.toolCalls ?? null,
+    images: row.images ?? null,
     toolCallId: row.toolCallId,
     toolName: row.toolName,
     createdAt: row.createdAt.toISOString(),
@@ -231,8 +232,8 @@ export class ConversationService {
   async prepareReply(
     ownerId: string,
     id: string,
-    input: { content: string; modelRef: string; regenerateFrom?: string; editFrom?: string },
-  ): Promise<{ userMessageId: string | null; history: ChatMessage[]; sources: string[] }> {
+    input: { content: string; modelRef: string; regenerateFrom?: string; editFrom?: string; images?: string[] },
+  ): Promise<{ userMessageId: string | null; history: ChatMessage[]; sources: string[]; hasImages: boolean }> {
     const convo = await this.require(ownerId, id);
     let userMessageId: string | null = null;
 
@@ -245,7 +246,7 @@ export class ConversationService {
       if (!target || target.role !== "user") throw new AppError("not_found", "Message to edit not found");
       await this.db.delete(messages).where(and(eq(messages.conversationId, id), gte(messages.createdAt, target.createdAt)));
       userMessageId = createId("message");
-      await this.db.insert(messages).values({ id: userMessageId, conversationId: id, role: "user", content: input.content });
+      await this.db.insert(messages).values({ id: userMessageId, conversationId: id, role: "user", content: input.content, ...(input.images?.length ? { images: input.images } : {}) });
     } else if (input.regenerateFrom) {
       const [target] = await this.db
         .select()
@@ -256,7 +257,7 @@ export class ConversationService {
       await this.db.delete(messages).where(and(eq(messages.conversationId, id), gte(messages.createdAt, target.createdAt)));
     } else {
       userMessageId = createId("message");
-      await this.db.insert(messages).values({ id: userMessageId, conversationId: id, role: "user", content: input.content });
+      await this.db.insert(messages).values({ id: userMessageId, conversationId: id, role: "user", content: input.content, ...(input.images?.length ? { images: input.images } : {}) });
     }
 
     const isFirst = convo.title === DEFAULT_TITLE && !input.regenerateFrom;
@@ -271,14 +272,14 @@ export class ConversationService {
       .where(eq(conversations.id, id));
 
     const built = await this.buildHistory(convo);
-    return { userMessageId, history: built.messages, sources: built.sources };
+    return { userMessageId, history: built.messages, sources: built.sources, hasImages: built.hasImages };
   }
 
   /**
    * What the model sees: stored messages (with tool calls and results), project and chat
    * instructions, and the project files most relevant to the latest user message.
    */
-  async buildHistory(convo: ConversationRow): Promise<{ messages: ChatMessage[]; sources: string[] }> {
+  async buildHistory(convo: ConversationRow): Promise<{ messages: ChatMessage[]; sources: string[]; hasImages: boolean }> {
     const id = convo.id;
     const rows = await this.db
       .select()
@@ -298,6 +299,13 @@ export class ConversationService {
       }
       const calls = (m.toolCalls ?? []).filter((c) => answered.has(c.id));
       if (m.role === "assistant" && !m.content && calls.length === 0) continue;
+      if (m.role === "user" && m.images?.length) {
+        history.push({
+          role: "user",
+          content: [...(m.content ? [{ type: "text" as const, text: m.content }] : []), ...m.images.map((url) => ({ type: "image" as const, url }))],
+        });
+        continue;
+      }
       history.push({
         role: m.role,
         content: m.content,
@@ -327,7 +335,7 @@ export class ConversationService {
         history.unshift({ role: "system", content: `Project "${project.name}" instructions:\n${project.instructions}` });
       }
     }
-    return { messages: history, sources };
+    return { messages: history, sources, hasImages: kept.some((m) => !!m.images?.length) };
   }
 
   async saveAssistant(conversationId: string, id: string, record: AssistantRecord): Promise<void> {
@@ -371,6 +379,64 @@ export class ConversationService {
     if (!paused || paused.status !== "awaiting_approval") return null;
     const answered = new Set(rows.filter((m) => m.role === "tool").map((m) => m.toolCallId));
     return { convo, messageId: paused.id, open: (paused.toolCalls ?? []).filter((c) => !answered.has(c.id)) };
+  }
+
+  /**
+   * A new conversation holding a copy of `id` up to and including `fromMessageId`, in the same
+   * project. The original is untouched. Tool calls whose results fall after the cut are dropped.
+   */
+  async branch(ownerId: string, id: string, fromMessageId: string): Promise<ConversationSummary> {
+    const convo = await this.require(ownerId, id);
+    const rows = await this.db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, id))
+      .orderBy(asc(messages.createdAt), asc(messages.id));
+    const cut = rows.findIndex((m) => m.id === fromMessageId);
+    if (cut < 0) throw new AppError("not_found", "Message not found in this conversation");
+    let copied = rows.slice(0, cut + 1);
+    // Keep the tool results that belong to copied calls, so the branch is a valid history.
+    const callIds = new Set(copied.flatMap((m) => (m.toolCalls ?? []).map((c) => c.id)));
+    copied = [...copied, ...rows.slice(cut + 1).filter((m) => m.role === "tool" && m.toolCallId && callIds.has(m.toolCallId))];
+
+    const [created] = await this.db
+      .insert(conversations)
+      .values({
+        id: createId("conversation"),
+        ownerId,
+        title: `${convo.title.length > 180 ? convo.title.slice(0, 180) : convo.title} (branch)`,
+        instructions: convo.instructions,
+        modelRef: convo.modelRef,
+        projectId: convo.projectId,
+      })
+      .returning();
+    if (!created) throw new AppError("internal_error", "Could not create the branch");
+    const base = Date.now();
+    if (copied.length) {
+      await this.db.insert(messages).values(
+        copied.map(({ id: _old, conversationId: _c, createdAt: _t, ...m }, i) => ({
+          ...m,
+          id: createId("message"),
+          conversationId: created.id,
+          // Paused replies cannot be resumed in the copy; mark them finished.
+          status: m.status === "awaiting_approval" ? ("complete" as const) : m.status,
+          // Keep the original order exactly.
+          createdAt: new Date(base + i),
+        })),
+      );
+    }
+    return toSummary(created);
+  }
+
+  /** True if any message in the conversation has images (so replies need a vision model). */
+  async hasImages(ownerId: string, id: string): Promise<boolean> {
+    await this.require(ownerId, id);
+    const [row] = await this.db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.conversationId, id), sql`${messages.images} is not null`))
+      .limit(1);
+    return !!row;
   }
 
   async requireConversation(ownerId: string, id: string): Promise<ConversationRow> {

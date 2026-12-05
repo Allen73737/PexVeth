@@ -147,6 +147,17 @@ The assistant message is saved before the stream closes, including partial
 (`cancelled`) and failed (`error`, with `errorCode`) answers, so the stored
 history matches what the user saw. The first message titles a "New chat".
 
+## Images and branching (M8)
+
+- **Images:** `POST /v1/conversations/:id/reply` accepts `images` (up to 4 base64 `data:image/png|jpeg|webp|gif`
+  URLs, about 5 MB each; the reply endpoint allows 32 MB bodies). They are stored on the user message
+  (`images`) and sent to the model as image parts. While a conversation contains images, replies need a
+  vision model: an explicit model without vision gets 400 before anything is stored; `auto` considers
+  only vision models.
+- **Branching:** `POST /v1/conversations/:id/branch` with `{ fromMessageId }` creates a new conversation
+  (same project and instructions, title "… (branch)") holding a copy of the messages up to and including
+  that message, plus the results of any copied tool calls. The original is unchanged.
+
 ## Model comparison (M8)
 
 `POST /v1/chat/compare` with `{ prompt, models: [2–4 explicit provider:model refs], instructions?, temperature? }`

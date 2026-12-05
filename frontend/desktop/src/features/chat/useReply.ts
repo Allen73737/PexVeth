@@ -15,7 +15,7 @@ export function useReply() {
   return useCallback(
     async (
       conversationId: string,
-      opts: { content: string; regenerateFrom?: string; editFrom?: string; toolDecisions?: { id: string; approve: boolean }[] },
+      opts: { content: string; images?: string[]; regenerateFrom?: string; editFrom?: string; toolDecisions?: { id: string; approve: boolean }[] },
     ) => {
       const chat = useChat.getState();
       if (chat.streaming) return;
@@ -23,6 +23,7 @@ export function useReply() {
       chat.startStream({
         conversationId,
         userText: opts.regenerateFrom || opts.toolDecisions ? null : opts.content,
+        ...(opts.images?.length ? { userImages: opts.images } : {}),
         controller,
         ...(opts.editFrom ? { replacesFrom: opts.editFrom } : opts.regenerateFrom ? { replacesFrom: opts.regenerateFrom } : {}),
       });
@@ -37,6 +38,7 @@ export function useReply() {
             ...(opts.regenerateFrom ? { regenerateFrom: opts.regenerateFrom } : {}),
             ...(opts.editFrom ? { editFrom: opts.editFrom } : {}),
             ...(opts.toolDecisions ? { toolDecisions: opts.toolDecisions } : {}),
+            ...(opts.images?.length ? { images: opts.images } : {}),
             tools: chat.toolsEnabled || !!opts.toolDecisions,
           },
           controller.signal,

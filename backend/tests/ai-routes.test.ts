@@ -66,7 +66,7 @@ describe("AI routes", () => {
     const res = await ctx.app.inject({ method: "GET", url: "/v1/providers", headers: auth() });
     const { providers } = ProviderListResponseSchema.parse(res.json());
     expect(providers).toEqual([
-      expect.objectContaining({ id: "groq", status: "ok", modelCount: 8, circuit: "closed", locality: "cloud" }),
+      expect.objectContaining({ id: "groq", status: "ok", modelCount: 9, circuit: "closed", locality: "cloud" }),
     ]);
     expect(res.body).not.toContain("gsk_test_secret");
   });
