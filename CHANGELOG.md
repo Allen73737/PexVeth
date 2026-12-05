@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (model aliases)
+- **Model aliases** for the API: name a chain of models (e.g. `pexveth/fast`) and PexVeth tries them
+  in order, skipping any that are down or not allowed for the key.
+
 ### Added (images, branching)
 - **Images in Chat**: paste or attach up to 4 images; vision models read them, others are refused clearly.
 - **Branch** any answer into a new chat to try another direction without losing the original.

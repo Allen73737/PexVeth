@@ -64,6 +64,13 @@
       "when": 1796444819329,
       "tag": "0008_message_images",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796445849527,
+      "tag": "0009_model_aliases",
+      "breakpoints": true
     }
   ]
 }

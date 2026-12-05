@@ -11,6 +11,8 @@ import { registerAiRoutes } from "./api/routes/ai";
 import { registerConversationRoutes } from "./api/routes/conversations";
 import { registerProjectRoutes } from "./api/routes/projects";
 import { registerCompareRoutes } from "./api/routes/compare";
+import { registerModelAliasRoutes } from "./api/routes/model-aliases";
+import { ModelAliasService } from "./services/api-key-management/aliases";
 import { registerSkillRoutes } from "./api/routes/skills";
 import { registerGatewayRoutes } from "./api/routes/gateway";
 import { registerApiKeyRoutes } from "./api/routes/api-keys";
@@ -89,7 +91,9 @@ export async function buildApp({ config, database, providers, routerOptions }: A
   registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });
   const keys = new ApiKeyService(database.db, config);
   registerApiKeyRoutes(app, { auth, keys });
-  registerGatewayRoutes(app, { keys, registry, router });
+  const aliases = new ModelAliasService(database.db);
+  registerModelAliasRoutes(app, { auth, aliases });
+  registerGatewayRoutes(app, { keys, registry, router, aliases });
 
   return app;
 }

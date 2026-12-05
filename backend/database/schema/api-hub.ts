@@ -56,3 +56,21 @@ export const apiRequests = pgTable(
     index("api_requests_key_created_idx").on(t.apiKeyId, t.createdAt.desc()),
   ],
 );
+
+/** Named model chains for the API: `pexveth/<name>` tries `models` in order (model aliases). */
+export const modelAliases = pgTable(
+  "model_aliases",
+  {
+    id: text("id").primaryKey(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    /** Ordered `provider:model` refs; later ones are backups. */
+    models: text("models").array().notNull(),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("model_aliases_owner_name_uq").on(t.ownerId, t.name)],
+);

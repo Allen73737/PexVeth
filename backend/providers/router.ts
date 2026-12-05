@@ -25,6 +25,8 @@ export interface RouteRequest {
   toolChoice?: ToolChoice;
   /** Only models with this capability (e.g. "vision" when the conversation contains images). */
   requireCapability?: ModelCapability;
+  /** An explicit, ordered chain to try (a model alias). Replaces automatic ranking. */
+  chain?: ModelRef[];
   /** Fallback to models not documented as free requires explicit consent. Never inferred. */
   allowPaid: boolean;
   /** Try other models when the chosen one fails with a fallback-eligible error. */
@@ -100,12 +102,27 @@ export class ChatRouter {
     this.random = options.random ?? Math.random;
   }
 
-  async candidates(req: Pick<RouteRequest, "model" | "allowPaid" | "allowFallback" | "requireCapability">): Promise<ModelDescriptor[]> {
+  async candidates(req: Pick<RouteRequest, "model" | "allowPaid" | "allowFallback" | "requireCapability" | "chain">): Promise<ModelDescriptor[]> {
     const catalog = await this.registry.catalog();
     const all = catalog.filter((c) => c.health.ok).flatMap((c) => c.models);
     const locality = (p: ProviderId) => this.registry.get(p)?.locality ?? "cloud";
     const capable = (m: ModelDescriptor) => !req.requireCapability || m.capabilities.has(req.requireCapability);
     const allowed = (m: ModelDescriptor) => (req.allowPaid || m.freeTier) && capable(m);
+
+    if (req.chain) {
+      // Unavailable or not-allowed links are skipped; the rest are tried in the owner's order.
+      const healthy = new Set(all);
+      const resolved: ModelDescriptor[] = [];
+      for (const ref of req.chain) {
+        const parsed = parseModelRef(ref);
+        const m = parsed ? await this.registry.findModel(parsed.provider, parsed.modelId) : undefined;
+        if (m && healthy.has(m) && allowed(m)) resolved.push(m);
+      }
+      if (resolved.length === 0) {
+        throw new ProviderError("not_found", "None of this alias's models are available to this key right now", { provider: "router" });
+      }
+      return resolved;
+    }
 
     let primary: ModelDescriptor | undefined;
     if (req.model !== "auto") {

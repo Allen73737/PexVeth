@@ -69,7 +69,8 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Request log and usage (provider-reported tokens only; missing usage counted separately)
 - ✅ API workspace UI: quickstart, key management, usage
 - ✅ Tool calling passthrough (`tools`, `tool_choice`, `tool_calls`, `tool` messages; plain and streaming; 4 tests)
-- ⬜ Virtual models (aliases with fallback chains), embeddings endpoint
+- ✅ Model aliases with backup chains (`pexveth/<name>`; 6 tests)
+- ⬜ Embeddings endpoint
 
 ## Milestone 5: Studio core ⏳
 - ✅ Open folder via native dialog; recent folders; per-folder grants (D-012; Rust tests)

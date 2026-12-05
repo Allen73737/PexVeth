@@ -28,6 +28,8 @@ export const API_PATHS = {
   skills: "/v1/skills",
   skill: "/v1/skills/:skillId",
   apiKeys: "/v1/api-keys",
+  modelAliases: "/v1/model-aliases",
+  modelAlias: "/v1/model-aliases/:aliasId",
   apiKey: "/v1/api-keys/:keyId",
   usage: "/v1/usage",
   /** OpenAI-compatible gateway, authenticated with PexVeth API keys. */
@@ -580,3 +582,53 @@ export const CompareStreamEventSchema = z.union([
   z.object({ type: z.literal("compare_done") }),
 ]);
 export type CompareStreamEvent = z.infer<typeof CompareStreamEventSchema>;
+
+// ---------------------------------------------------------------------------
+// Model aliases (M8): named chains of models for the API, e.g. pexveth/fast.
+// ---------------------------------------------------------------------------
+
+export const MODEL_ALIAS_PREFIX = "pexveth/";
+export const MODEL_ALIAS_MAX_MODELS = 5;
+/** Lower-case letters, digits, dot, dash, underscore; "auto" is reserved. */
+export const ModelAliasNameSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9._-]{0,39}$/, "Use 1-40 lower-case letters, digits, dots, dashes or underscores")
+  .refine((n) => n !== "auto", "“auto” is reserved");
+
+const ModelRefSchema = z.string().regex(/^[a-z_]+:.+$/, "Use provider:model refs").max(300);
+
+export const ModelAliasSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  models: z.array(z.string()),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ModelAlias = z.infer<typeof ModelAliasSchema>;
+export const ModelAliasListResponseSchema = z.object({ aliases: z.array(ModelAliasSchema) });
+export const ModelAliasResponseSchema = z.object({ alias: ModelAliasSchema });
+
+export const CreateModelAliasRequestSchema = z.object({
+  name: ModelAliasNameSchema,
+  description: z.string().trim().max(300).default(""),
+  models: z
+    .array(ModelRefSchema)
+    .min(1)
+    .max(MODEL_ALIAS_MAX_MODELS)
+    .refine((m) => new Set(m).size === m.length, "Each model can appear once"),
+});
+export type CreateModelAliasRequest = z.input<typeof CreateModelAliasRequestSchema>;
+
+export const UpdateModelAliasRequestSchema = z
+  .object({
+    description: z.string().trim().max(300).optional(),
+    models: z
+      .array(ModelRefSchema)
+      .min(1)
+      .max(MODEL_ALIAS_MAX_MODELS)
+      .refine((m) => new Set(m).size === m.length, "Each model can appear once")
+      .optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export type UpdateModelAliasRequest = z.infer<typeof UpdateModelAliasRequestSchema>;

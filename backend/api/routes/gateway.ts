@@ -1,11 +1,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { API_PATHS, REQUEST_ID_HEADER } from "@pexveth/api-contracts";
+import { API_PATHS, MODEL_ALIAS_PREFIX, REQUEST_ID_HEADER } from "@pexveth/api-contracts";
 import { ProviderError } from "@pexveth/provider-contracts";
 import type { TokenUsage } from "@pexveth/shared-schemas";
 import { AppError } from "../../core/errors";
 import type { ProviderRegistry } from "../../providers/registry";
 import { formatModelRef, type ChatRouter } from "../../providers/router";
+import type { ModelAliasService } from "../../services/api-key-management/aliases";
 import type { ApiKeyPrincipal, ApiKeyService } from "../../services/api-key-management/service";
 
 /**
@@ -69,7 +70,7 @@ const AUTO = new Set(["auto", "pexveth/auto", "pexveth-auto"]);
 
 export function registerGatewayRoutes(
   app: FastifyInstance,
-  deps: { keys: ApiKeyService; registry: ProviderRegistry; router: ChatRouter },
+  deps: { keys: ApiKeyService; registry: ProviderRegistry; router: ChatRouter; aliases: ModelAliasService },
 ): void {
   async function principal(request: FastifyRequest): Promise<ApiKeyPrincipal> {
     const header = request.headers.authorization;
@@ -110,7 +111,11 @@ export function registerGatewayRoutes(
       .flatMap(({ models }) => models)
       .filter((m) => (who.allowPaid || m.freeTier) && (!who.allowedModels || who.allowedModels.includes(formatModelRef(m))))
       .map((m) => ({ id: formatModelRef(m), object: "model", created: 0, owned_by: m.provider }));
-    return { object: "list", data: [{ id: "pexveth/auto", object: "model", created: 0, owned_by: "pexveth" }, ...data] };
+    const aliases = (await deps.aliases.list(who.ownerId))
+      .map((a) => `${MODEL_ALIAS_PREFIX}${a.name}`)
+      .filter((ref) => !who.allowedModels || who.allowedModels.includes(ref))
+      .map((id) => ({ id, object: "model", created: 0, owned_by: "pexveth-alias" }));
+    return { object: "list", data: [{ id: "pexveth/auto", object: "model", created: 0, owned_by: "pexveth" }, ...aliases, ...data] };
   });
 
   app.post(API_PATHS.gatewayChatCompletions, async (request, reply) => {
@@ -145,7 +150,17 @@ export function registerGatewayRoutes(
     }
 
     const auto = AUTO.has(body.model);
-    if (!auto && who.allowedModels && !who.allowedModels.includes(body.model)) {
+    let chain: string[] | undefined;
+    if (!auto && body.model.startsWith(MODEL_ALIAS_PREFIX)) {
+      const alias = await deps.aliases.find(who.ownerId, body.model.slice(MODEL_ALIAS_PREFIX.length));
+      if (!alias) return openAIError(reply, 404, "not_found_error", `No model alias named ${body.model}.`, "model_not_found");
+      // A key limited to specific models may use an alias it lists, or one made only of models it lists.
+      const listed = (ref: string) => !who.allowedModels || who.allowedModels.includes(ref);
+      if (!listed(body.model) && !alias.models.every(listed)) {
+        return openAIError(reply, 403, "permission_error", "This API key is not allowed to use that alias.", "model_not_allowed");
+      }
+      chain = alias.models;
+    } else if (!auto && who.allowedModels && !who.allowedModels.includes(body.model)) {
       return openAIError(reply, 403, "permission_error", "This API key is not allowed to use that model.", "model_not_allowed");
     }
     const text = (c: (typeof body.messages)[number]["content"]) =>
@@ -163,11 +178,12 @@ export function registerGatewayRoutes(
     }));
     const toolChoice = body.tool_choice === undefined ? undefined : typeof body.tool_choice === "string" ? body.tool_choice : { name: body.tool_choice.function.name };
     const route = {
-      model: auto ? "auto" : body.model,
+      model: auto || chain ? "auto" : body.model,
       messages,
       allowPaid: who.allowPaid,
-      // Explicit model ids are honoured exactly; only "auto" may move between models.
-      allowFallback: auto,
+      // Explicit model ids are honoured exactly; "auto" and aliases may move between models.
+      allowFallback: auto || !!chain,
+      ...(chain ? { chain } : {}),
       requestId: request.id,
       ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
       ...((body.max_completion_tokens ?? body.max_tokens) !== undefined

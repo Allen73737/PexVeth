@@ -14,6 +14,7 @@ import { BACKEND_URL } from "../../services/backend";
 import { notify } from "../../stores/notifications";
 import { sessionActions, useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
+import { AliasesPanel } from "./Aliases";
 
 const keys = { list: ["api-keys"] as const, usage: (days: number) => ["usage", days] as const };
 const fmt = new Intl.NumberFormat();
@@ -58,6 +59,7 @@ export default function ApiHubWorkspace() {
       </header>
       <Quickstart />
       <KeysPanel />
+      <AliasesPanel />
       <UsagePanel />
     </div>
   );

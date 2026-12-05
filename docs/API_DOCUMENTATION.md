@@ -237,6 +237,20 @@ Session-authenticated (the desktop app), never with an API key.
 | `DELETE /v1/api-keys/:id` | none | 204, takes effect on the next request |
 | `GET /v1/usage?days=1..90` | none | Totals, per-model breakdown and recent requests. Token counts are provider-reported only; requests without usage are counted in `requestsWithoutUsage`. |
 
+## Model aliases (M8)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/model-aliases` | none | `{ aliases }` |
+| `POST /v1/model-aliases` | `{ name (a-z0-9._-, ≤ 40, not "auto"), description?, models: [1–5 provider:model refs, in order] }` | 201 `{ alias }`; 409 if the name exists |
+| `PATCH /v1/model-aliases/:id` | `{ description?, models? }` | `{ alias }` |
+| `DELETE /v1/model-aliases/:id` | none | 204 |
+
+On the gateway, `model: "pexveth/<name>"` tries the alias's models in order, skipping ones that are
+unavailable or not allowed for the key (paid models need a key with `allowPaid`). A key with an
+allow-list may use an alias it lists by name, or one whose models it all lists. Aliases appear in
+`/openai/v1/models` with `owned_by: "pexveth-alias"`.
+
 ## Gateway (OpenAI-compatible, M4)
 
 Base URL `http://127.0.0.1:7410/openai/v1`, `Authorization: Bearer pv_live_…`.

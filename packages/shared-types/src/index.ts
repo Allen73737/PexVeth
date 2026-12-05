@@ -28,6 +28,7 @@ export const ID_PREFIXES = {
   agentSession: "ags",
   skill: "skl",
   document: "doc",
+  modelAlias: "mal",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 
