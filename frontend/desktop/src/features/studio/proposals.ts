@@ -79,6 +79,7 @@ export function systemPrompt(mode: AssistantMode, workspaceName: string): string
     "```pexveth-file path=relative/path/from/project/root.ext",
     "...entire new file contents...",
     "```",
+    "A change can span several files: use one block per file, each with the complete new contents. The user can apply them one by one or all together, in the order you list them.",
     "To propose a command (run in the project root on Windows cmd.exe), output exactly one command per block:",
     "```pexveth-run",
     "pnpm test",

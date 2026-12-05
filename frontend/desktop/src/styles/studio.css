@@ -1096,3 +1096,32 @@ button.studio-bar__item:hover,
   margin-top: var(--pv-space-4);
   font-size: var(--pv-text-xs);
 }
+
+/* Assistant change sets (replies that change several files) */
+.changeset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pv-space-2);
+  margin: var(--pv-space-2) 0;
+  padding: var(--pv-space-2) var(--pv-space-3);
+  border: 1px solid var(--pv-accent-subtle);
+  border-radius: var(--pv-radius-md);
+  background: var(--pv-surface-2);
+}
+.changeset__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--pv-text-sm);
+}
+.changeset__title {
+  color: var(--pv-text);
+  font-weight: 600;
+}
+.changeset__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pv-space-1);
+}

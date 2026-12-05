@@ -5,6 +5,15 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (multi-file assistant)
+- Studio's assistant now sees **every open file**, not just the active one: the active file comes
+  first, then the others, within a size budget. The composer shows which files are included and
+  which were left out.
+- Replies that change several files show a **change set**. Apply all applies them in order and
+  stops at the first one that fails, so that one can be fixed and retried. Discard all and Undo all
+  work the same way, and undo goes newest first. Every file is still conflict-checked and can be
+  undone one by one.
+
 ### Added (terminal input and cd)
 - Studio's terminal: a running command shows an input box. Press Enter to send a line, or Ctrl+Z
   (or **End input**) to close its input. Prompts and simple interactive programs now work.

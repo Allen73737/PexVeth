@@ -14,23 +14,60 @@ import { errorCode, errorMessage, readFile } from "./native";
 import { ASSISTANT_MODES, parseReply, systemPrompt, type AssistantMode, type Proposal } from "./proposals";
 import { useStudio } from "./store";
 
-const MAX_FILE_CONTEXT = 30_000;
 const MAX_SELECTION_CONTEXT = 8_000;
 const HISTORY_TURNS = 12;
 
-/** Builds the context block from what the user is looking at. Only text they opened is sent. */
-function contextBlock(selection: string): string {
-  const { root, tabs, activePath } = useStudio.getState();
-  const active = tabs.find((t) => t.path === activePath && t.status === "ready" && !t.binary);
-  const parts = [`Project: ${root?.name ?? "unknown"}`];
-  const others = tabs.filter((t) => t.path !== activePath).map((t) => t.path);
-  if (others.length) parts.push(`Other open files: ${others.slice(0, 20).join(", ")}`);
-  if (active) {
-    const body = active.content.length > MAX_FILE_CONTEXT ? `${active.content.slice(0, MAX_FILE_CONTEXT)}\n… (truncated)` : active.content;
-    parts.push(`Active file: ${active.path}\n\`\`\`\n${body}\n\`\`\``);
+export const CONTEXT_LIMITS = { active: 30_000, other: 12_000, total: 60_000 } as const;
+
+export interface ContextResult {
+  text: string;
+  /** Files whose text was sent (active first). */
+  included: string[];
+  /** Open files left out because the budget ran out; only their names were sent. */
+  omitted: string[];
+}
+
+type ContextTab = { path: string; content: string; status: string; binary: boolean };
+
+/**
+ * Builds the context from what the user has open: the active file, then other open text files,
+ * within a size budget. Only files the user opened are ever sent.
+ */
+export function buildContext(
+  projectName: string,
+  tabs: ContextTab[],
+  activePath: string | null,
+  selection: string,
+  limits: { active: number; other: number; total: number } = CONTEXT_LIMITS,
+): ContextResult {
+  const readable = tabs.filter((t) => t.status === "ready" && !t.binary);
+  const ordered = [...readable.filter((t) => t.path === activePath), ...readable.filter((t) => t.path !== activePath)];
+  const parts = [`Project: ${projectName}`];
+  const included: string[] = [];
+  const omitted: string[] = [];
+  let used = 0;
+  for (const tab of ordered) {
+    const active = tab.path === activePath;
+    const cap = active ? limits.active : limits.other;
+    const body = tab.content.length > cap ? `${tab.content.slice(0, cap)}\n… (truncated)` : tab.content;
+    if (used + body.length > limits.total && included.length > 0) {
+      omitted.push(tab.path);
+      continue;
+    }
+    used += body.length;
+    included.push(tab.path);
+    parts.push(`${active ? "Active file" : "Open file"}: ${tab.path}\n\`\`\`\n${body}\n\`\`\``);
   }
+  const unread = tabs.filter((t) => !readable.includes(t)).map((t) => t.path);
+  const named = [...omitted, ...unread];
+  if (named.length) parts.push(`Also open (contents not included): ${named.slice(0, 20).join(", ")}`);
   if (selection.trim()) parts.push(`Selected text:\n\`\`\`\n${selection.slice(0, MAX_SELECTION_CONTEXT)}\n\`\`\``);
-  return parts.join("\n\n");
+  return { text: parts.join("\n\n"), included, omitted };
+}
+
+function currentContext(selection: string): ContextResult {
+  const { root, tabs, activePath } = useStudio.getState();
+  return buildContext(root?.name ?? "unknown", tabs, activePath, selection);
 }
 
 export function Assistant({ selection }: { selection: string }) {
@@ -44,6 +81,9 @@ export function Assistant({ selection }: { selection: string }) {
   const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const streaming = messages.some((m) => m.streaming);
+  const tabs = useStudio((s) => s.tabs);
+  const activePath = useStudio((s) => s.activePath);
+  const context = useMemo(() => buildContext(root.name, tabs, activePath, ""), [root.name, tabs, activePath]);
 
   useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages]);
   useEffect(() => () => abort.current?.abort(), []);
@@ -64,7 +104,7 @@ export function Assistant({ selection }: { selection: string }) {
     setDraft("");
 
     const messagesOut: ChatTurn[] = [
-      { role: "system", content: `${systemPrompt(mode, root.name)}\n\n${contextBlock(selection)}` },
+      { role: "system", content: `${systemPrompt(mode, root.name)}\n\n${currentContext(selection).text}` },
       ...history,
       { role: "user", content: text },
     ];
@@ -123,7 +163,13 @@ export function Assistant({ selection }: { selection: string }) {
         <div ref={end} />
       </div>
       <form className="assistant__composer" onSubmit={(e) => void send(e)}>
-        {selection.trim() && <p className="assistant__context">Includes your selection ({selection.split("\n").length} lines)</p>}
+        {(context.included.length > 0 || selection.trim()) && (
+          <p className="assistant__context" title={[...context.included, ...context.omitted.map((p) => `${p} (left out)`)].join("\n")}>
+            Context: {context.included.length === 0 ? "no files" : context.included.length === 1 ? context.included[0] : `${context.included[0]} + ${context.included.length - 1} open file${context.included.length === 2 ? "" : "s"}`}
+            {context.omitted.length > 0 && ` · ${context.omitted.length} left out (too large)`}
+            {selection.trim() && ` · your selection (${selection.split("\n").length} lines)`}
+          </p>
+        )}
         <textarea
           className="input assistant__input"
           rows={3}
@@ -188,6 +234,7 @@ function MessageView({ message }: { message: AssistantMessage }) {
   return (
     <div className="assistant__msg">
       {message.model && <p className="assistant__model">{message.model}</p>}
+      {parts && !message.streaming && <ChangeSet messageId={message.id} parts={parts} />}
       {parts?.map((part, i) =>
         part.kind === "text" ? (
           <Markdown key={i} text={part.text} />
@@ -201,6 +248,67 @@ function MessageView({ message }: { message: AssistantMessage }) {
           {message.error}
         </p>
       )}
+    </div>
+  );
+}
+
+type FileItem = { key: string; path: string; content: string };
+
+/** For replies that change two or more files: apply, discard or undo them together. */
+export function ChangeSet({ messageId, parts }: { messageId: string; parts: ReturnType<typeof parseReply> }) {
+  const files: FileItem[] = [];
+  parts.forEach((p, i) => {
+    if (p.kind === "proposal" && p.complete && p.proposal.kind === "file") files.push({ key: `${messageId}:${i}`, path: p.proposal.path, content: p.proposal.content });
+  });
+  const decisions = useAssistant((s) => s.decisions);
+  const activity = useAssistant((s) => s.activity);
+  const [busy, setBusy] = useState(false);
+  if (files.length < 2) return null;
+
+  const pending = files.filter((f) => !decisions[f.key]);
+  const appliedIds = files.flatMap((f) => {
+    const d = decisions[f.key];
+    if (d?.state !== "applied") return [];
+    return activity.some((a) => a.id === d.activityId && a.status === "applied") ? [d.activityId] : [];
+  });
+  const paths = new Set(files.map((f) => f.path));
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="changeset" role="group" aria-label={`Change set: ${files.length} file changes`}>
+      <div className="changeset__summary">
+        <span className="changeset__title">
+          {files.length} file changes{paths.size < files.length && ` (${paths.size} files)`}
+        </span>
+        <span className="muted">
+          {pending.length > 0 ? `${pending.length} to review` : appliedIds.length > 0 ? `${appliedIds.length} applied` : "Reviewed"}
+        </span>
+      </div>
+      <div className="changeset__actions">
+        {pending.length > 0 && (
+          <>
+            <Button size="sm" variant="primary" icon={<Check size={13} />} disabled={busy} onClick={() => void run(() => useAssistant.getState().applyAll(pending))}>
+              {busy ? "Applying…" : `Apply all (${pending.length})`}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => pending.forEach((f) => useAssistant.getState().decide(f.key, { state: "discarded" }))}>
+              Discard all
+            </Button>
+          </>
+        )}
+        {appliedIds.length > 1 && (
+          <Button size="sm" variant="ghost" icon={<RotateCcw size={13} />} disabled={busy} onClick={() => void run(() => useAssistant.getState().undoAll(appliedIds))}>
+            Undo all ({appliedIds.length})
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

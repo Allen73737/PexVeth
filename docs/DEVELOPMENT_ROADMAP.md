@@ -86,6 +86,8 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Terminal panel: commands in the folder with live output, stop, history (not a TTY, KI-013)
 - ✅ Terminal input and `cd`: type input into a running command (Enter sends a line, Ctrl+Z ends input); `cd` changes the folder
   for later commands and can't leave the project; assistant commands always run at the root without input (Rust + 5 tests)
+- ✅ Multi-file assistant: all open files as context (active first, 60k-character budget, left-out files named);
+  change sets for replies touching several files: Apply all (in order, stops at the first failure), Discard all, Undo all (newest first) (4 tests)
 - ⬜ Full TTY terminal (ConPTY + xterm.js), commit history view
 
 ## Milestone 6: Agent ecosystem ⏳

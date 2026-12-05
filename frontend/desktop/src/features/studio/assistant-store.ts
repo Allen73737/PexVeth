@@ -42,8 +42,14 @@ interface AssistantState {
   patch: (id: string, patch: Partial<AssistantMessage>) => void;
   clear: () => void;
   decide: (key: string, decision: ProposalDecision) => void;
-  applyFile: (key: string, path: string, content: string) => Promise<void>;
-  undo: (activityId: string) => Promise<void>;
+  /** Resolves true when the file was written. */
+  applyFile: (key: string, path: string, content: string) => Promise<boolean>;
+  /** Applies several proposals in order and stops at the first one that fails. Returns how many were applied. */
+  applyAll: (items: { key: string; path: string; content: string }[]) => Promise<number>;
+  /** Resolves true when the change was undone. */
+  undo: (activityId: string) => Promise<boolean>;
+  /** Undoes several changes, newest first, and stops at the first one that can't be undone. */
+  undoAll: (activityIds: string[]) => Promise<number>;
   recordRun: (key: string | null, command: string, ok: boolean, detail?: string) => string;
 }
 
@@ -64,7 +70,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   applyFile: async (key, path, content) => {
     const studio = useStudio.getState();
     const root = studio.root;
-    if (!root) return;
+    if (!root) return false;
     try {
       // Read the current disk state so the checkpoint is exact and the write is conflict-checked.
       let before: string | null = null;
@@ -97,18 +103,38 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
       }
       studio.touch();
       notify({ tone: "success", title: `Applied changes to ${path}` });
+      return true;
     } catch (err) {
       notify({ tone: "error", title: `Could not apply changes to ${path}`, description: errorMessage(err) });
+      return false;
     }
+  },
+
+  applyAll: async (items) => {
+    let done = 0;
+    for (const item of items) {
+      if (!(await get().applyFile(item.key, item.path, item.content))) break;
+      done++;
+    }
+    return done;
+  },
+
+  undoAll: async (activityIds) => {
+    let done = 0;
+    for (const id of [...activityIds].reverse()) {
+      if (!(await get().undo(id))) break;
+      done++;
+    }
+    return done;
   },
 
   undo: async (activityId) => {
     const entry = get().activity.find((a) => a.id === activityId);
     const root = useStudio.getState().root;
-    if (!entry || entry.kind !== "apply" || entry.status !== "applied" || !root) return;
+    if (!entry || entry.kind !== "apply" || entry.status !== "applied" || !root) return false;
     if (entry.workspace !== root.name) {
       notify({ tone: "warning", title: `Open ${entry.workspace} in Studio to undo this change` });
-      return;
+      return false;
     }
     try {
       const current = await readFile(root.path, entry.target);
@@ -128,8 +154,10 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
       }
       set((s) => ({ activity: s.activity.map((a) => (a.id === activityId ? { ...a, status: "undone" } : a)) }));
       notify({ tone: "success", title: `Undid the change to ${entry.target}` });
+      return true;
     } catch (err) {
       notify({ tone: "error", title: "Could not undo", description: errorMessage(err) });
+      return false;
     }
   },
 
