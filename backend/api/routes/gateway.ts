@@ -5,9 +5,9 @@ import { ProviderError } from "@pexveth/provider-contracts";
 import type { TokenUsage } from "@pexveth/shared-schemas";
 import { AppError } from "../../core/errors";
 import type { ProviderRegistry } from "../../providers/registry";
-import { formatModelRef, type ChatRouter } from "../../providers/router";
+import { formatModelRef, parseModelRef, type ChatRouter } from "../../providers/router";
 import type { ModelAliasService } from "../../services/api-key-management/aliases";
-import type { ApiKeyPrincipal, ApiKeyService } from "../../services/api-key-management/service";
+import { costMicros, type ApiKeyPrincipal, type ApiKeyService } from "../../services/api-key-management/service";
 
 /**
  * OpenAI-compatible subset, authenticated with PexVeth API keys.
@@ -60,7 +60,14 @@ const GatewayRequestSchema = z
   })
   .passthrough();
 
-type OpenAIErrorType = "invalid_request_error" | "authentication_error" | "permission_error" | "not_found_error" | "rate_limit_error" | "api_error";
+type OpenAIErrorType =
+  | "invalid_request_error"
+  | "authentication_error"
+  | "permission_error"
+  | "not_found_error"
+  | "rate_limit_error"
+  | "insufficient_quota"
+  | "api_error";
 
 function openAIError(reply: FastifyReply, status: number, type: OpenAIErrorType, message: string, code: string | null = null) {
   return reply.status(status).send({ error: { message, type, param: null, code } });
@@ -128,6 +135,17 @@ export function registerGatewayRoutes(
       throw err;
     }
 
+    const budget = await deps.keys.overBudget(who);
+    if (budget.over) {
+      return openAIError(
+        reply,
+        429,
+        "insufficient_quota",
+        `This API key has used its monthly budget ($${budget.spentUsd.toFixed(2)} of $${budget.budgetUsd?.toFixed(2)}). It resets on the 1st (UTC), or raise the budget in PexVeth.`,
+        "budget_exceeded",
+      );
+    }
+
     const parsed = GatewayRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -193,8 +211,10 @@ export function registerGatewayRoutes(
       ...(toolChoice ? { toolChoice } : {}),
     };
 
-    const record = (fields: { statusCode: number; errorCode?: string | null; resolvedModel?: string | null; usage?: TokenUsage | null }) =>
-      deps.keys
+    const record = async (fields: { statusCode: number; errorCode?: string | null; resolvedModel?: string | null; usage?: TokenUsage | null }) => {
+      const ref = fields.resolvedModel ? parseModelRef(fields.resolvedModel) : null;
+      const model = ref && fields.statusCode < 400 ? await deps.registry.findModel(ref.provider, ref.modelId).catch(() => undefined) : undefined;
+      return deps.keys
         .recordRequest({
           id: request.id,
           ownerId: who.ownerId,
@@ -209,9 +229,11 @@ export function registerGatewayRoutes(
           inputTokens: fields.usage?.inputTokens ?? null,
           outputTokens: fields.usage?.outputTokens ?? null,
           usageSource: fields.usage?.source ?? null,
+          costMicros: fields.statusCode < 400 ? costMicros(model, fields.usage) : null,
           latencyMs: Math.round(performance.now() - started),
         })
         .catch((err: unknown) => request.log.error({ err }, "failed to record gateway request"));
+    };
 
     try {
       // Restrict "auto" to the key's allow-list by checking candidates up front.

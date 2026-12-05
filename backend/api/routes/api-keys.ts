@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { API_PATHS, CreateApiKeyRequestSchema } from "@pexveth/api-contracts";
+import { API_PATHS, CreateApiKeyRequestSchema, UpdateApiKeyRequestSchema } from "@pexveth/api-contracts";
 import type { AuthService } from "../../auth/service";
 import type { ApiKeyService } from "../../services/api-key-management/service";
 import { authContext, parseBody, requireAuth } from "./auth";
@@ -16,6 +16,11 @@ export function registerApiKeyRoutes(app: FastifyInstance, deps: { auth: AuthSer
     // The only response that ever contains the key. Never cache it.
     reply.header("cache-control", "no-store");
     return reply.status(201).send(created);
+  });
+
+  app.patch<{ Params: { keyId: string } }>(API_PATHS.apiKey, guard, async (request) => {
+    const body = parseBody(UpdateApiKeyRequestSchema, request.body);
+    return { apiKey: await deps.keys.update(authContext(request).userId, request.params.keyId, body) };
   });
 
   app.delete<{ Params: { keyId: string } }>(API_PATHS.apiKey, guard, async (request, reply) => {

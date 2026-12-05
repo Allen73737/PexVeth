@@ -5,6 +5,13 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (spending limits)
+- **Monthly budgets per API key**: set a dollar limit when creating a key or later from its row.
+  Each request's cost comes from the tokens the provider reported and the model's published price;
+  once the month's spend reaches the budget, the key gets a 429 `budget_exceeded` error.
+- The API page shows each key's spend this month against its budget, and the Usage panel shows the
+  known cost. Requests whose cost can't be known are counted separately, never estimated.
+
 ### Added (model aliases)
 - **Model aliases** for the API: name a chain of models (e.g. `pexveth/fast`) and PexVeth tries them
   in order, skipping any that are down or not allowed for the key.

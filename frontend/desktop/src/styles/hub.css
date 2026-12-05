@@ -71,7 +71,7 @@
 }
 .hub__totals {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: var(--pv-space-3);
   margin: 0 0 var(--pv-space-4);
 }
@@ -140,11 +140,6 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
-}
-@media (max-width: 760px) {
-  .hub__totals {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .hub__lede + .hub__panel {
@@ -677,4 +672,72 @@
   font-size: var(--pv-text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Per-key monthly budgets */
+.budget {
+  display: grid;
+  gap: 4px;
+  min-width: 150px;
+}
+.budget__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pv-space-1);
+}
+.budget__spent {
+  font-variant-numeric: tabular-nums;
+}
+.budget__of {
+  color: var(--pv-text-3);
+}
+.budget__meter {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--pv-border);
+  overflow: hidden;
+}
+.budget__meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pv-accent);
+  transition: width 240ms ease;
+}
+.budget[data-level="near"] .budget__meter span {
+  background: var(--pv-warning);
+}
+.budget[data-level="over"] .budget__meter span {
+  background: var(--pv-danger);
+}
+.budget__note {
+  color: var(--pv-text-3);
+  font-size: var(--pv-text-xs);
+}
+.budget__note--over {
+  color: var(--pv-danger);
+}
+.budget-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pv-space-1);
+}
+.budget-edit__prefix {
+  color: var(--pv-text-3);
+}
+.budget-edit__input {
+  width: 96px;
+}
+.budget-edit__error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--pv-danger);
+  font-size: var(--pv-text-xs);
+}
+@media (prefers-reduced-motion: reduce) {
+  .budget__meter span {
+    transition: none;
+  }
 }

@@ -442,6 +442,8 @@ export type ConversationReplyRequest = z.input<typeof ConversationReplyRequestSc
 
 export const API_KEY_PREFIX = "pv_live_";
 
+export const MonthlyBudgetUsdSchema = z.number().min(0.01).max(100_000);
+
 export const ApiKeySummarySchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -453,14 +455,24 @@ export const ApiKeySummarySchema = z.object({
   revokedAt: z.string().nullable(),
   lastUsedAt: z.string().nullable(),
   createdAt: z.string(),
+  /** Spending cap per calendar month (UTC) in USD; null means none. */
+  monthlyBudgetUsd: z.number().nullable().default(null),
+  /** Known spend this calendar month, in USD. */
+  spentThisMonthUsd: z.number().default(0),
+  /** Successful requests this month whose cost is unknown (no token report or no price). */
+  unpricedThisMonth: z.number().int().default(0),
 });
 export type ApiKeySummary = z.infer<typeof ApiKeySummarySchema>;
+
+export const UpdateApiKeyRequestSchema = z.object({ monthlyBudgetUsd: MonthlyBudgetUsdSchema.nullable() });
+export type UpdateApiKeyRequest = z.infer<typeof UpdateApiKeyRequestSchema>;
 
 export const CreateApiKeyRequestSchema = z.object({
   name: z.string().trim().min(1).max(80),
   allowedModels: z.array(z.string().min(1).max(300)).max(100).nullable().optional(),
   allowPaid: z.boolean().default(false),
   expiresInDays: z.number().int().min(1).max(365).nullable().optional(),
+  monthlyBudgetUsd: MonthlyBudgetUsdSchema.nullable().optional(),
 });
 export type CreateApiKeyRequest = z.input<typeof CreateApiKeyRequestSchema>;
 
@@ -480,6 +492,10 @@ export const UsageResponseSchema = z.object({
     outputTokens: z.number(),
     /** Requests whose provider did not report token usage (not counted above). */
     requestsWithoutUsage: z.number(),
+    /** Known cost in USD (free models count as 0). */
+    costUsd: z.number().default(0),
+    /** Successful requests whose cost is unknown. */
+    requestsWithoutCost: z.number().default(0),
   }),
   byModel: z.array(
     z.object({ model: z.string(), requests: z.number(), errors: z.number(), inputTokens: z.number(), outputTokens: z.number() }),

@@ -21,6 +21,8 @@ export const apiKeys = pgTable(
     allowedModels: text("allowed_models").array(),
     /** Whether this key may fall back to, or explicitly select, paid models. */
     allowPaid: boolean("allow_paid").notNull().default(false),
+    /** Spending cap per calendar month (UTC), in US cents; null means no cap. */
+    monthlyBudgetCents: integer("monthly_budget_cents"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
@@ -48,6 +50,8 @@ export const apiRequests = pgTable(
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
     usageSource: text("usage_source", { enum: ["provider_reported", "estimated"] }),
+    /** Cost in millionths of a US dollar: 0 for free models, null when tokens or price are unknown. */
+    costMicros: integer("cost_micros"),
     latencyMs: integer("latency_ms").notNull(),
     createdAt: createdAt(),
   },

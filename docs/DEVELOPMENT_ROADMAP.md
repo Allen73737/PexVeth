@@ -70,6 +70,7 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ API workspace UI: quickstart, key management, usage
 - ✅ Tool calling passthrough (`tools`, `tool_choice`, `tool_calls`, `tool` messages; plain and streaming; 4 tests)
 - ✅ Model aliases with backup chains (`pexveth/<name>`; 6 tests)
+- ✅ Per-key monthly spending limits from reported tokens and published prices (8 tests)
 - ⬜ Embeddings endpoint
 
 ## Milestone 5: Studio core ⏳

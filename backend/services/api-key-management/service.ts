@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
-import { API_KEY_PREFIX, type ApiKeySummary, type CreateApiKeyRequest, type UsageResponse } from "@pexveth/api-contracts";
+import { API_KEY_PREFIX, type ApiKeySummary, type CreateApiKeyRequest, type UpdateApiKeyRequest, type UsageResponse } from "@pexveth/api-contracts";
 import { createId } from "@pexveth/shared-utils";
 import { AttemptLimiter } from "../../auth/rate-limiter";
 import type { Config } from "../../core/config";
@@ -19,9 +19,31 @@ export interface ApiKeyPrincipal {
   ownerId: string;
   allowedModels: string[] | null;
   allowPaid: boolean;
+  monthlyBudgetCents: number | null;
 }
 
-function toSummary(row: KeyRow): ApiKeySummary {
+/** Start of the current calendar month in UTC: budgets reset then. */
+export function monthStart(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+}
+
+/**
+ * Cost of one request in millionths of a USD. Prices are USD per million tokens, so tokens × price
+ * is already in micro-dollars. Free models cost 0; unknown tokens or prices give null (never guessed).
+ */
+export function costMicros(
+  model: { freeTier: boolean; pricing: { inputPerMTok: number; outputPerMTok: number } | null } | undefined,
+  usage: { inputTokens: number | null; outputTokens: number | null } | null | undefined,
+): number | null {
+  if (!model) return null;
+  if (model.freeTier) return 0;
+  if (!model.pricing || usage?.inputTokens == null || usage.outputTokens == null) return null;
+  return Math.round(usage.inputTokens * model.pricing.inputPerMTok + usage.outputTokens * model.pricing.outputPerMTok);
+}
+
+type Spend = { micros: number; unpriced: number };
+
+function toSummary(row: KeyRow, spend: Spend = { micros: 0, unpriced: 0 }): ApiKeySummary {
   return {
     id: row.id,
     name: row.name,
@@ -32,6 +54,9 @@ function toSummary(row: KeyRow): ApiKeySummary {
     revokedAt: row.revokedAt?.toISOString() ?? null,
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
+    monthlyBudgetUsd: row.monthlyBudgetCents == null ? null : row.monthlyBudgetCents / 100,
+    spentThisMonthUsd: spend.micros / 1_000_000,
+    unpricedThisMonth: spend.unpriced,
   };
 }
 
@@ -73,6 +98,7 @@ export class ApiKeyService {
         allowedModels: input.allowedModels ?? null,
         allowPaid: input.allowPaid ?? false,
         expiresAt,
+        monthlyBudgetCents: input.monthlyBudgetUsd == null ? null : Math.round(input.monthlyBudgetUsd * 100),
       })
       .returning();
     if (!row) throw new AppError("internal_error", "Could not create the key");
@@ -81,7 +107,46 @@ export class ApiKeyService {
 
   async list(ownerId: string): Promise<ApiKeySummary[]> {
     const rows = await this.db.select().from(apiKeys).where(eq(apiKeys.ownerId, ownerId)).orderBy(desc(apiKeys.createdAt));
-    return rows.map(toSummary);
+    const spend = await this.monthSpend(ownerId);
+    return rows.map((r) => toSummary(r, spend.get(r.id)));
+  }
+
+  /** Known spend and unpriced successful requests per key, this calendar month. */
+  private async monthSpend(ownerId: string, keyId?: string): Promise<Map<string, Spend>> {
+    const rows = await this.db
+      .select({
+        keyId: apiRequests.apiKeyId,
+        micros: sql<number>`coalesce(sum(${apiRequests.costMicros}), 0)::bigint`,
+        unpriced: sql<number>`count(*) filter (where ${apiRequests.statusCode} < 400 and ${apiRequests.costMicros} is null)::int`,
+      })
+      .from(apiRequests)
+      .where(
+        and(
+          eq(apiRequests.ownerId, ownerId),
+          gte(apiRequests.createdAt, monthStart(this.now())),
+          keyId ? eq(apiRequests.apiKeyId, keyId) : undefined,
+        ),
+      )
+      .groupBy(apiRequests.apiKeyId);
+    return new Map(rows.filter((r) => r.keyId).map((r) => [r.keyId!, { micros: Number(r.micros), unpriced: Number(r.unpriced) }]));
+  }
+
+  /** Set or clear a key's monthly budget. */
+  async update(ownerId: string, keyId: string, patch: UpdateApiKeyRequest): Promise<ApiKeySummary> {
+    const [row] = await this.db
+      .update(apiKeys)
+      .set({ monthlyBudgetCents: patch.monthlyBudgetUsd == null ? null : Math.round(patch.monthlyBudgetUsd * 100) })
+      .where(and(eq(apiKeys.id, keyId), eq(apiKeys.ownerId, ownerId)))
+      .returning();
+    if (!row) throw new AppError("not_found", "API key not found");
+    return toSummary(row, (await this.monthSpend(ownerId, keyId)).get(keyId));
+  }
+
+  /** The key's budget is used up for this month. Unknown costs do not count (they are reported separately). */
+  async overBudget(who: ApiKeyPrincipal): Promise<{ over: boolean; spentUsd: number; budgetUsd: number | null }> {
+    if (who.monthlyBudgetCents == null) return { over: false, spentUsd: 0, budgetUsd: null };
+    const spent = (await this.monthSpend(who.ownerId, who.keyId)).get(who.keyId)?.micros ?? 0;
+    return { over: spent >= who.monthlyBudgetCents * 10_000, spentUsd: spent / 1_000_000, budgetUsd: who.monthlyBudgetCents / 100 };
   }
 
   async revoke(ownerId: string, keyId: string): Promise<void> {
@@ -108,7 +173,7 @@ export class ApiKeyService {
       .set({ lastUsedAt: this.now() })
       .where(eq(apiKeys.id, row.id))
       .catch(() => {});
-    return { keyId: row.id, ownerId: row.ownerId, allowedModels: row.allowedModels, allowPaid: row.allowPaid };
+    return { keyId: row.id, ownerId: row.ownerId, allowedModels: row.allowedModels, allowPaid: row.allowPaid, monthlyBudgetCents: row.monthlyBudgetCents };
   }
 
   async recordRequest(entry: typeof apiRequests.$inferInsert): Promise<void> {
@@ -126,6 +191,8 @@ export class ApiKeyService {
         inputTokens: sql<number>`coalesce(sum(${apiRequests.inputTokens}), 0)::int`,
         outputTokens: sql<number>`coalesce(sum(${apiRequests.outputTokens}), 0)::int`,
         requestsWithoutUsage: sql<number>`count(*) filter (where ${apiRequests.statusCode} < 400 and ${apiRequests.inputTokens} is null)::int`,
+        costMicros: sql<number>`coalesce(sum(${apiRequests.costMicros}), 0)::bigint`,
+        requestsWithoutCost: sql<number>`count(*) filter (where ${apiRequests.statusCode} < 400 and ${apiRequests.costMicros} is null)::int`,
       })
       .from(apiRequests)
       .where(where);
@@ -147,7 +214,17 @@ export class ApiKeyService {
     return {
       from: from.toISOString(),
       to: to.toISOString(),
-      totals: totals ?? { requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, requestsWithoutUsage: 0 },
+      totals: totals
+        ? {
+            requests: totals.requests,
+            errors: totals.errors,
+            inputTokens: totals.inputTokens,
+            outputTokens: totals.outputTokens,
+            requestsWithoutUsage: totals.requestsWithoutUsage,
+            costUsd: Number(totals.costMicros) / 1_000_000,
+            requestsWithoutCost: totals.requestsWithoutCost,
+          }
+        : { requests: 0, errors: 0, inputTokens: 0, outputTokens: 0, requestsWithoutUsage: 0, costUsd: 0, requestsWithoutCost: 0 },
       byModel,
       recent: recent.map((r) => ({
         id: r.id,

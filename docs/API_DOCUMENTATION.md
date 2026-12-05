@@ -233,8 +233,16 @@ Session-authenticated (the desktop app), never with an API key.
 | Method & path | Body | Success |
 |---|---|---|
 | `GET /v1/api-keys` | none | `{ apiKeys }` (prefix, name, limits, last use; never the key) |
-| `POST /v1/api-keys` | `{ name, allowedModels?, allowPaid? (false), expiresInDays? }` | 201 `{ key, apiKey }`, `cache-control: no-store`. The key is shown only here. At most 25 active keys. |
+| `POST /v1/api-keys` | `{ name, allowedModels?, allowPaid? (false), expiresInDays?, monthlyBudgetUsd? (0.01–100000 or null) }` | 201 `{ key, apiKey }`, `cache-control: no-store`. The key is shown only here. At most 25 active keys. |
+| `PATCH /v1/api-keys/:id` | `{ monthlyBudgetUsd: number \| null }` | `{ apiKey }`; `null` removes the budget |
 | `DELETE /v1/api-keys/:id` | none | 204, takes effect on the next request |
+
+Key summaries include `monthlyBudgetUsd`, `spentThisMonthUsd` (known cost since the 1st of the
+month, UTC) and `unpricedThisMonth` (successful requests whose cost is unknown). Cost is
+`input tokens × input price + output tokens × output price`, using the tokens the provider reported
+and the model's published price. Free models cost 0. A request with no reported usage, or to a
+model without a published price, has unknown cost: it is counted in `unpricedThisMonth` and not
+guessed. `/v1/usage` totals add `costUsd` and `requestsWithoutCost` the same way.
 | `GET /v1/usage?days=1..90` | none | Totals, per-model breakdown and recent requests. Token counts are provider-reported only; requests without usage are counted in `requestsWithoutUsage`. |
 
 ## Model aliases (M8)
@@ -285,7 +293,8 @@ model is returned in the `x-pexveth-model` header and the `model` field.
 Errors use OpenAI's shape `{ error: { message, type, param, code } }`:
 401 `authentication_error` (missing, unknown, revoked and expired keys look
 identical), 403 `permission_error`, 404 `not_found_error`, 429
-`rate_limit_error` (per-key limit or provider limit), 5xx `api_error`.
+`rate_limit_error` (per-key limit or provider limit), 429 `insufficient_quota` with code
+`budget_exceeded` (the key's monthly budget is used up), 5xx `api_error`.
 Provider error bodies are never passed through.
 
 Every accepted request is recorded for usage (model, status, latency,
