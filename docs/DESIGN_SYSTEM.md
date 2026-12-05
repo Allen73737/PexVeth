@@ -23,13 +23,21 @@ tokens, never raw hex.
 | `--pv-border-strong` | `#363B37` | `#C7C8BF` | Focusable outlines, dividers |
 | `--pv-text` | `#F5F5F0` | `#0B0B0B` | Primary text |
 | `--pv-text-2` | `#A4A9A2` | `#4A4E48` | Secondary text |
-| `--pv-text-3` | `#6B7069` | `#7C8079` | Muted, placeholders |
+| `--pv-text-3` | `#8B9188` | `#676B65` | Muted, placeholders (AA on every surface) |
 | `--pv-accent` | `#C5F36B` Acid lime | `#C5F36B` | Primary fill, active indicator |
 | `--pv-on-accent` | `#0B0B0B` | `#0B0B0B` | Text on accent fill |
-| `--pv-accent-fg` | `#C5F36B` | `#4C7A12` | Accent used *as text/icon* (AA on bg) |
+| `--pv-accent-fg` | `#C5F36B` | `#4A7611` | Accent used *as text/icon* (AA on every surface). Never use `--pv-accent` for text. |
 | `--pv-accent-subtle` | lime @ 10% | lime @ 28% | Selected row background |
-| `--pv-warning` | `#E6C15A` | `#8A6A00` | Warnings |
+| `--pv-warning` | `#E6C15A` | `#856600` | Warnings |
 | `--pv-danger` | `#F06A6A` | `#B3261E` | Destructive, errors |
+
+Every text colour (`--pv-text`, `-2`, `-3`, `--pv-accent-fg`, `--pv-warning`, `--pv-danger`) meets
+WCAG AA (4.5:1) on every surface in both themes. `src/app/a11y.test.tsx` reads `tokens.css` and
+fails if a change breaks that.
+
+Accessibility in the shell: a "Skip to workspace" link, the main region named after the current
+workspace (changes are announced politely), and modal dialogs that focus their first control, keep
+Tab inside, close on Escape and return focus to whatever opened them.
 
 Banned: blue/cyan/violet "AI" gradients, terracotta, glassmorphism blur
 panels, decorative drop shadows. Elevation is expressed by surface step +

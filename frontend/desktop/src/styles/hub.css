@@ -776,7 +776,7 @@
   font-size: var(--pv-text-xs);
 }
 .skill-import__row[data-kind="add"] .skill-import__kind {
-  color: var(--pv-accent);
+  color: var(--pv-accent-fg);
 }
 .skill-import__row[data-kind="rename"] .skill-import__kind {
   color: var(--pv-warning);

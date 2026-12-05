@@ -567,3 +567,24 @@
   align-items: center;
   gap: var(--pv-space-2);
 }
+
+/* Keyboard users can jump past the title bar and navigation. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 1000;
+  padding: var(--pv-space-2) var(--pv-space-4);
+  border-radius: var(--pv-radius-md);
+  background: var(--pv-accent);
+  color: var(--pv-on-accent);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: none;
+}
+.shell__main:focus {
+  outline: none;
+}

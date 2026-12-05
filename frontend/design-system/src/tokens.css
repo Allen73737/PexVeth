@@ -19,7 +19,7 @@
 
   --pv-text: #f5f5f0;
   --pv-text-2: #a4a9a2;
-  --pv-text-3: #6b7069;
+  --pv-text-3: #8b9188;
 
   --pv-accent: #c5f36b;
   --pv-accent-hover: #d2f78a;
@@ -65,16 +65,16 @@
 
   --pv-text: #0b0b0b;
   --pv-text-2: #4a4e48;
-  --pv-text-3: #7c8079;
+  --pv-text-3: #676b65;
 
   --pv-accent: #c5f36b;
   --pv-accent-hover: #b8eb55;
   --pv-accent-press: #a9db45;
   --pv-on-accent: #0b0b0b;
-  --pv-accent-fg: #4c7a12;
+  --pv-accent-fg: #4a7611;
   --pv-accent-subtle: rgb(197 243 107 / 0.28);
 
-  --pv-warning: #8a6a00;
+  --pv-warning: #856600;
   --pv-danger: #b3261e;
   --pv-danger-subtle: rgb(179 38 30 / 0.08);
 

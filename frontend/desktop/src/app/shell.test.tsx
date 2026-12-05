@@ -114,3 +114,15 @@ describe("Settings", () => {
     expect(screen.getByRole("radio", { name: "Match system" }).getAttribute("aria-checked")).toBe("true");
   });
 });
+
+describe("Accessibility landmarks", () => {
+  it("offers a skip link to the workspace and names the main region after it", () => {
+    useLayout.setState({ activeWorkspace: "api" });
+    renderShell();
+    const skip = screen.getByRole("link", { name: "Skip to workspace" });
+    expect(skip.getAttribute("href")).toBe("#workspace");
+    const main = screen.getByRole("main", { name: "API workspace" });
+    expect(main.id).toBe("workspace");
+    expect(screen.getByRole("status").textContent).toBe("API");
+  });
+});

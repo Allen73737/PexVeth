@@ -275,3 +275,7 @@
   height: min(820px, 86vh);
   max-height: 86vh;
 }
+
+.pv-dialog:focus {
+  outline: none;
+}

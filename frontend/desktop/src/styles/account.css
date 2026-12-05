@@ -42,7 +42,7 @@
   border: 1px solid var(--pv-accent-subtle);
   border-radius: 50%;
   background: var(--pv-accent-subtle);
-  color: var(--pv-accent);
+  color: var(--pv-accent-fg);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -220,7 +220,7 @@ label.field__label { display: block; }
   padding: 0;
   border: 0;
   background: none;
-  color: var(--pv-accent);
+  color: var(--pv-accent-fg);
   font: inherit;
   cursor: pointer;
 }
@@ -357,7 +357,7 @@ label.field__label { display: block; }
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--pv-accent-subtle);
-  color: var(--pv-accent);
+  color: var(--pv-accent-fg);
   font-size: var(--pv-text-xs);
   font-weight: 500;
 }

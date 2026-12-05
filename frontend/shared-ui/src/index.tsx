@@ -79,17 +79,47 @@ export interface DialogProps {
   size?: "auto" | "wide";
 }
 
-/** Modal dialog: closes on Escape and scrim click, restores focus to the opener. */
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Elements Tab can reach inside a container, in order. Hidden inputs and disabled controls are skipped. */
+export function focusableWithin(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.hidden && el.getAttribute("aria-hidden") !== "true");
+}
+
+/**
+ * Modal dialog: closes on Escape and scrim click, keeps Tab inside itself, focuses its first control
+ * (unless something inside already took focus), and restores focus to the opener.
+ */
 export function Dialog({ open, onClose, label, children, size = "auto" }: DialogProps) {
   const opener = useRef<Element | null>(null);
+  const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     opener.current = document.activeElement;
+    const el = box.current;
+    if (el && !el.contains(document.activeElement)) (focusableWithin(el)[0] ?? el).focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
+        return;
+      }
+      if (e.key !== "Tab" || !box.current) return;
+      const items = focusableWithin(box.current);
+      if (items.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      const inside = box.current.contains(document.activeElement);
+      if (e.shiftKey && (document.activeElement === first || !inside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !inside)) {
+        e.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -102,7 +132,7 @@ export function Dialog({ open, onClose, label, children, size = "auto" }: Dialog
   if (!open) return null;
   return (
     <div className="pv-dialog-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={cx("pv-dialog", size === "wide" && "pv-dialog--wide")} role="dialog" aria-modal="true" aria-label={label}>
+      <div ref={box} tabIndex={-1} className={cx("pv-dialog", size === "wide" && "pv-dialog--wide")} role="dialog" aria-modal="true" aria-label={label}>
         {children}
       </div>
     </div>

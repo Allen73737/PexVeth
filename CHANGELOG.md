@@ -5,6 +5,16 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Changed (light theme and accessibility)
+- Muted text, accent text and warnings were darkened in the light theme, and muted text was
+  lightened in the dark theme, so all text meets WCAG AA contrast on every surface. A test now
+  checks this from the design tokens.
+- Accent-coloured text uses the readable accent shade, so it no longer appears as pale lime on
+  white in the light theme.
+- Keyboard and screen reader: a "Skip to workspace" link, the workspace region is named and
+  announced when it changes, and dialogs keep focus inside themselves, focus their first control
+  and give focus back when closed.
+
 ### Added (model browser)
 - **Model browser** (from the model picker or Ctrl+K → Browse models): search every model PexVeth
   can reach, filter by local, free or paid and by capability, and sort by context size or price.

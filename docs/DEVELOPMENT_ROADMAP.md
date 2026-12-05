@@ -115,7 +115,9 @@ note. ⏳ means in progress, ⬜ means not started.
 ## Milestone 8: Stabilization & Windows beta ⏳
 - ✅ Graceful engine shutdown so the local database is never left damaged (D-014; smoke test)
 - ✅ Large-screen UI pass: 15 px base type, full-width layouts, labelled navigation, cards with depth
-- ⬜ Code signing, auto-update, crash reporting, accessibility audit, performance budget
+- ✅ Accessibility pass: AA contrast for all text tokens in both themes (automated check), skip link,
+  named and announced workspace region, focus-trapped dialogs (5 tests)
+- ⬜ Code signing, auto-update, crash reporting, screen-reader audit on real assistive tech, performance budget
 
 Scope for M3–M8 is as defined in `PRODUCT_REQUIREMENTS.md` §Milestones.
 Chat (M3) and API (M4) come before Studio (M5) on purpose, so the product

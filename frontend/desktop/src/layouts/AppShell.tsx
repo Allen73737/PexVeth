@@ -11,6 +11,7 @@ import { useGlobalShortcuts } from "../hooks/useGlobalShortcuts";
 import { useApplyTheme } from "../hooks/useTheme";
 import { useLayout } from "../stores/layout";
 import { ErrorBoundary } from "../app/ErrorBoundary";
+import { getWorkspace } from "../navigation/workspaces";
 
 // Each workspace is its own chunk, so startup only pays for the one in view.
 const WORKSPACE_VIEWS: Record<WorkspaceId, LazyExoticComponent<ComponentType>> = {
@@ -32,10 +33,13 @@ export function AppShell() {
 
   return (
     <div className="shell">
+      <a className="skip-link" href="#workspace">
+        Skip to workspace
+      </a>
       <TitleBar />
       <div className="shell__body">
         <NavRail />
-        <main className="shell__main" aria-label="Workspace">
+        <main className="shell__main" id="workspace" tabIndex={-1} aria-label={`${getWorkspace(active).label} workspace`}>
           {/* key resets the boundary when switching workspaces */}
           <ErrorBoundary key={active}>
             <Suspense
@@ -50,6 +54,9 @@ export function AppShell() {
           </ErrorBoundary>
         </main>
       </div>
+      <p className="sr-only" role="status" aria-live="polite">
+        {getWorkspace(active).label}
+      </p>
       <StatusBar resolvedTheme={resolvedTheme} />
       <CommandPalette />
       <ModelBrowser />

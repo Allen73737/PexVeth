@@ -70,7 +70,7 @@
 }
 .convos__pin {
   flex: none;
-  color: var(--pv-accent);
+  color: var(--pv-accent-fg);
 }
 .convos__title {
   overflow: hidden;
@@ -352,7 +352,7 @@
   font-size: 0.9em;
 }
 .md a {
-  color: var(--pv-accent);
+  color: var(--pv-accent-fg);
 }
 .md-code {
   margin: 0 0 var(--pv-space-3);
@@ -621,7 +621,7 @@
 }
 .cost--free {
   background: var(--pv-accent-subtle);
-  color: var(--pv-accent);
+  color: var(--pv-accent-fg);
 }
 .cost--paid {
   border: 1px solid var(--pv-warning);
