@@ -5,6 +5,13 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (skill files, palette actions)
+- **Export and import skills** from Extensions → Skills as a small JSON file. Only names,
+  descriptions and templates are included. Imports show what will happen first and never overwrite:
+  exact copies are skipped and different skills with a taken name get a new name.
+- **Command palette (Ctrl+K) actions**: start a new chat, jump to any chat by title, run a skill,
+  turn agent tools on or off, open a settings page, and copy the API base URL.
+
 ### Added (spending limits)
 - **Monthly budgets per API key**: set a dollar limit when creating a key or later from its row.
   Each request's cost comes from the tokens the provider reported and the model's published price;

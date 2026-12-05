@@ -741,3 +741,43 @@
     transition: none;
   }
 }
+
+/* Skill import preview */
+.skill-import__list {
+  display: grid;
+  gap: 2px;
+  max-height: 320px;
+  margin: var(--pv-space-4) 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+}
+.skill-import__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--pv-space-3);
+  padding: var(--pv-space-2) var(--pv-space-3);
+}
+.skill-import__row + .skill-import__row {
+  border-top: 1px solid var(--pv-border);
+}
+.skill-import__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-import__kind {
+  flex-shrink: 0;
+  color: var(--pv-text-3);
+  font-size: var(--pv-text-xs);
+}
+.skill-import__row[data-kind="add"] .skill-import__kind {
+  color: var(--pv-accent);
+}
+.skill-import__row[data-kind="rename"] .skill-import__kind {
+  color: var(--pv-warning);
+}

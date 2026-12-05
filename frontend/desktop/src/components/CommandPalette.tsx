@@ -1,8 +1,17 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Monitor, Moon, Search, Sun } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Link2, MessageSquare, MessageSquarePlus, Monitor, Moon, Search, Settings2, Sun, Wand2, Wrench } from "lucide-react";
+import type { Skill } from "@pexveth/api-contracts";
 import { Dialog, Kbd } from "@pexveth/shared-ui";
+import { chatKeys, listConversations } from "../features/chat/api";
+import { useChat } from "../features/chat/store";
+import { listSkills, skillKeys } from "../features/extensions/api";
+import { SkillRunner } from "../features/extensions/SkillRunner";
 import { WORKSPACES } from "../navigation/workspaces";
-import { useLayout } from "../stores/layout";
+import { BACKEND_URL } from "../services/backend";
+import { useLayout, type SettingsSectionId } from "../stores/layout";
+import { notify } from "../stores/notifications";
+import { useSession } from "../stores/session";
 
 export interface PaletteCommand {
   id: string;
@@ -10,8 +19,23 @@ export interface PaletteCommand {
   hint?: string;
   icon?: ReactNode;
   shortcut?: string;
+  /** Extra words that should match (not shown). */
+  keywords?: string;
+  /** Recent chats only appear for an empty query up to this rank; all of them match when typing. */
+  quiet?: boolean;
   run: () => void;
 }
+
+const SETTINGS: { id: SettingsSectionId; label: string }[] = [
+  { id: "account", label: "Account" },
+  { id: "appearance", label: "Appearance" },
+  { id: "providers", label: "Providers and keys" },
+  { id: "shortcuts", label: "Keyboard shortcuts" },
+  { id: "updates", label: "Updates" },
+  { id: "diagnostics", label: "Diagnostics" },
+];
+const RECENT_WHEN_EMPTY = 5;
+const MAX_RESULTS = 60;
 
 /** Case-insensitive subsequence match, scored so that prefix and word-start hits rank first. */
 export function scoreCommand(query: string, title: string): number {
@@ -27,11 +51,61 @@ export function scoreCommand(query: string, title: string): number {
   return i === q.length ? 20 : 0;
 }
 
-function useCommands(): PaletteCommand[] {
+function useCommands(onSkill: (s: Skill) => void): PaletteCommand[] {
   const setActive = useLayout((s) => s.setActiveWorkspace);
   const setTheme = useLayout((s) => s.setTheme);
+  const openSettings = useLayout((s) => s.openSettings);
+  const toolsEnabled = useChat((s) => s.toolsEnabled);
+  const signedIn = useSession((s) => s.status === "signed_in");
+  // Shares the Chat and Skills caches, so opening the palette rarely costs a request.
+  const chats = useQuery({ queryKey: chatKeys.list, queryFn: listConversations, enabled: signedIn, staleTime: 30_000 });
+  const skills = useQuery({ queryKey: skillKeys.list, queryFn: listSkills, enabled: signedIn, staleTime: 30_000 });
+
   return useMemo(
     () => [
+      {
+        id: "chat.new",
+        title: "New chat",
+        icon: <MessageSquarePlus size={15} strokeWidth={1.6} />,
+        keywords: "start conversation",
+        run: () => {
+          useChat.getState().setActive(null);
+          setActive("chat");
+        },
+      },
+      {
+        id: "chat.tools",
+        title: toolsEnabled ? "Turn agent tools off" : "Turn agent tools on",
+        hint: toolsEnabled ? "Replies stop using tools" : "Let replies search chats, calculate and fetch pages (with approval)",
+        icon: <Wrench size={15} strokeWidth={1.6} />,
+        keywords: "tools agent",
+        run: () => {
+          useChat.getState().setToolsEnabled(!toolsEnabled);
+          notify({ tone: "success", title: toolsEnabled ? "Agent tools off" : "Agent tools on" });
+        },
+      },
+      ...(skills.data ?? []).map((s) => ({
+        id: `skill.${s.id}`,
+        title: `Use skill: ${s.name}`,
+        hint: s.description || undefined,
+        icon: <Wand2 size={15} strokeWidth={1.6} />,
+        keywords: "skill prompt template",
+        run: () => onSkill(s),
+      })),
+      ...[...(chats.data ?? [])]
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt))
+        .map((c, i) => ({
+          id: `open.${c.id}`,
+          title: `Open chat: ${c.title}`,
+          hint: c.pinned ? "Pinned" : undefined,
+          icon: <MessageSquare size={15} strokeWidth={1.6} />,
+          keywords: "conversation",
+          quiet: i >= RECENT_WHEN_EMPTY,
+          run: () => {
+            useChat.getState().setActive(c.id);
+            setActive("chat");
+          },
+        })),
       ...WORKSPACES.map((w) => {
         const Icon = w.icon;
         return {
@@ -43,39 +117,72 @@ function useCommands(): PaletteCommand[] {
           run: () => setActive(w.id),
         };
       }),
+      ...SETTINGS.map((s) => ({
+        id: `settings.${s.id}`,
+        title: `Settings: ${s.label}`,
+        icon: <Settings2 size={15} strokeWidth={1.6} />,
+        quiet: true,
+        run: () => openSettings(s.id),
+      })),
+      {
+        id: "api.copy-base",
+        title: "Copy API base URL",
+        hint: `${BACKEND_URL}/openai/v1`,
+        icon: <Link2 size={15} strokeWidth={1.6} />,
+        keywords: "openai endpoint gateway",
+        quiet: true,
+        run: () => {
+          void navigator.clipboard
+            ?.writeText(`${BACKEND_URL}/openai/v1`)
+            .then(() => notify({ tone: "success", title: "API base URL copied" }))
+            .catch(() => notify({ tone: "error", title: "Could not copy", description: "Clipboard access was refused." }));
+        },
+      },
       { id: "theme.dark", title: "Theme: Dark", icon: <Moon size={15} />, run: () => setTheme("dark") },
       { id: "theme.light", title: "Theme: Light", icon: <Sun size={15} />, run: () => setTheme("light") },
       { id: "theme.system", title: "Theme: Match system", icon: <Monitor size={15} />, run: () => setTheme("system") },
     ],
-    [setActive, setTheme],
+    [setActive, setTheme, openSettings, toolsEnabled, skills.data, chats.data, onSkill],
   );
+}
+
+/** Ranks commands for a query; quiet commands only show once the user types. */
+export function rankCommands(commands: PaletteCommand[], query: string): PaletteCommand[] {
+  const empty = !query.trim();
+  return commands
+    .filter((c) => !(empty && c.quiet))
+    .map((c, i) => ({
+      c,
+      i,
+      score: Math.max(scoreCommand(query, c.title), scoreCommand(query, c.hint ?? "") / 2, scoreCommand(query, c.keywords ?? "") / 2),
+    }))
+    .filter((r) => r.score > 0)
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .slice(0, MAX_RESULTS)
+    .map((r) => r.c);
 }
 
 export function CommandPalette() {
   const open = useLayout((s) => s.paletteOpen);
   const setOpen = useLayout((s) => s.setPaletteOpen);
   const close = () => setOpen(false);
+  const [skill, setSkill] = useState<Skill | null>(null);
   return (
-    <Dialog open={open} onClose={close} label="Command palette">
-      <PaletteBody onDone={close} />
-    </Dialog>
+    <>
+      <Dialog open={open} onClose={close} label="Command palette">
+        {open && <PaletteBody onDone={close} onSkill={setSkill} />}
+      </Dialog>
+      <SkillRunner skill={skill} onClose={() => setSkill(null)} />
+    </>
   );
 }
 
-function PaletteBody({ onDone }: { onDone: () => void }) {
-  const commands = useCommands();
+function PaletteBody({ onDone, onSkill }: { onDone: () => void; onSkill: (s: Skill) => void }) {
+  const commands = useCommands(onSkill);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
 
-  const results = useMemo(
-    () =>
-      commands
-        .map((c) => ({ c, score: Math.max(scoreCommand(query, c.title), scoreCommand(query, c.hint ?? "") / 2) }))
-        .filter((r) => r.score > 0)
-        .sort((a, b) => b.score - a.score)
-        .map((r) => r.c),
-    [commands, query],
-  );
+  const results = useMemo(() => rankCommands(commands, query), [commands, query]);
   const selected = Math.min(cursor, Math.max(results.length - 1, 0));
 
   const execute = (cmd: PaletteCommand | undefined) => {
@@ -107,7 +214,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
           aria-expanded="true"
           aria-controls="palette-list"
           aria-activedescendant={results[selected] ? `cmd-${results[selected].id}` : undefined}
-          placeholder="Type a command or workspace…"
+          placeholder="Type a command, chat, skill or workspace…"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

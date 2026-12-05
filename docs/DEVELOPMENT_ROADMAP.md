@@ -96,6 +96,10 @@ note. ⏳ means in progress, ⬜ means not started.
   deleting a project keeps its chats (4 integration tests)
 - ✅ Skills (Extensions): templates with `{{fields}}`, starter library, fill-in dialog with live preview,
   insert into Chat from the composer (3 tests)
+- ✅ Skill files: export and import skills as versioned JSON (`pexveth.skills` v1); imports are
+  previewed and never overwrite (exact copies skipped, name clashes renamed) (5 tests)
+- ✅ Command palette actions: new chat, open any chat, use a skill, agent tools on/off, settings
+  pages, copy the API base URL (5 tests)
 - ✅ Integrations: live status of every provider, local runtime, the API and the engine (real checks only)
 - ✅ Chat export as Markdown (copy or download; tests)
 - ✅ Project files and notes: relevant excerpts added to project chats, shown as “Using project files” (6 tests)

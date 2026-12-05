@@ -1,6 +1,6 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Play, Plus, Search, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { Download, Pencil, Play, Plus, Search, Sparkles, Trash2, Upload, Wand2 } from "lucide-react";
 import { SKILL_TEMPLATE_MAX, skillVariables, type Skill } from "@pexveth/api-contracts";
 import { Button, Dialog, EmptyState, IconButton, Spinner } from "@pexveth/shared-ui";
 import { notify } from "../../stores/notifications";
@@ -8,6 +8,9 @@ import { useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
 import { createSkill, deleteSkill, listSkills, skillKeys, STARTER_SKILLS, updateSkill } from "./api";
 import { SkillRunner } from "./SkillRunner";
+import { exportSkills, parseSkillFile, planImport, skillFileName, type ImportStep } from "./transfer";
+
+type PendingImport = { file: string; steps: ImportStep[]; invalid: number };
 
 /** Extensions → Skills: reusable prompt templates with {{variables}}. */
 export default function ExtensionsWorkspace() {
@@ -48,6 +51,8 @@ function SkillLibrary() {
   const [running, setRunning] = useState<Skill | null>(null);
   const [confirm, setConfirm] = useState<Skill | null>(null);
   const [filter, setFilter] = useState("");
+  const [pending, setPending] = useState<PendingImport | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -64,6 +69,45 @@ function SkillLibrary() {
       notify({ tone: "success", title: "Starter skills added", description: "Edit them to match how you work." });
     },
     onError: (err) => notify({ tone: "error", title: "Could not add starter skills", description: err.message }),
+  });
+
+  const download = () => {
+    const list = shown;
+    const url = URL.createObjectURL(new Blob([exportSkills(list)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = skillFileName(list.length);
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notify({ tone: "success", title: `Exported ${list.length} skill${list.length === 1 ? "" : "s"}`, description: "Only names, descriptions and templates are included." });
+  };
+
+  const choose = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (picker.current) picker.current.value = "";
+    if (!file) return;
+    const parsed = parseSkillFile(await file.text());
+    if (!parsed.ok) return notify({ tone: "error", title: "Could not read the skill file", description: parsed.error });
+    if (parsed.skills.length === 0) return notify({ tone: "error", title: "No skills to import", description: `${parsed.invalid} entr${parsed.invalid === 1 ? "y was" : "ies were"} not valid skills.` });
+    setPending({ file: file.name, steps: planImport(parsed.skills, skills.data ?? []), invalid: parsed.invalid });
+  };
+
+  const runImport = useMutation({
+    mutationFn: async (steps: ImportStep[]) => {
+      let done = 0;
+      for (const step of steps) {
+        if (step.kind === "skip") continue;
+        await createSkill(step.skill);
+        done++;
+      }
+      return done;
+    },
+    onSuccess: (done) => {
+      setPending(null);
+      notify({ tone: "success", title: `Imported ${done} skill${done === 1 ? "" : "s"}` });
+    },
+    onError: (err) => notify({ tone: "error", title: "Import stopped", description: `${err.message} Skills imported before the error were kept.` }),
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: skillKeys.list }),
   });
 
   const remove = useMutation({
@@ -88,6 +132,15 @@ function SkillLibrary() {
           </p>
         </div>
         <div className="button-row">
+          <input ref={picker} type="file" accept=".json,application/json" hidden aria-hidden="true" tabIndex={-1} onChange={(e) => void choose(e.target.files)} />
+          <Button icon={<Upload size={15} strokeWidth={1.75} />} disabled={!skills.isSuccess} onClick={() => picker.current?.click()}>
+            Import
+          </Button>
+          {shown.length > 0 && (
+            <Button icon={<Download size={15} strokeWidth={1.75} />} onClick={download}>
+              {filter.trim() ? `Export ${shown.length}` : "Export"}
+            </Button>
+          )}
           {(skills.data?.length ?? 0) > 0 && (
             <Button icon={<Wand2 size={15} strokeWidth={1.75} />} disabled={addStarters.isPending} onClick={() => addStarters.mutate()}>
               Add starter skills
@@ -176,6 +229,9 @@ function SkillLibrary() {
       )}
 
       <SkillEditor skill={editing} onClose={() => setEditing(null)} />
+      <Dialog open={pending !== null} onClose={() => !runImport.isPending && setPending(null)} label="Import skills">
+        {pending && <ImportPreview pending={pending} busy={runImport.isPending} onConfirm={() => runImport.mutate(pending.steps)} onCancel={() => setPending(null)} />}
+      </Dialog>
       <SkillRunner skill={running} onClose={() => setRunning(null)} />
       <Dialog open={confirm !== null} onClose={() => setConfirm(null)} label="Delete skill">
         {confirm && (
@@ -193,6 +249,40 @@ function SkillLibrary() {
           </div>
         )}
       </Dialog>
+    </div>
+  );
+}
+
+function ImportPreview({ pending, busy, onConfirm, onCancel }: { pending: PendingImport; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
+  const adds = pending.steps.filter((s) => s.kind !== "skip").length;
+  const label = { add: "New", rename: "Renamed", skip: "Already in library" } as const;
+  return (
+    <div className="auth skill-import">
+      <h2 className="auth__title">Import skills</h2>
+      <p className="auth__subtitle">
+        From <code>{pending.file}</code>. Nothing in your library is overwritten: exact copies are skipped and different skills with a taken name get a new name.
+      </p>
+      <ul className="skill-import__list" aria-label="Skills in the file">
+        {pending.steps.map((step, i) => (
+          <li key={i} className="skill-import__row" data-kind={step.kind}>
+            <span className="skill-import__name">{step.skill.name}</span>
+            <span className="skill-import__kind">{step.kind === "rename" ? `${label.rename} from “${step.from}”` : label[step.kind]}</span>
+          </li>
+        ))}
+      </ul>
+      {pending.invalid > 0 && (
+        <p className="field__hint field__hint--warn">
+          {pending.invalid} entr{pending.invalid === 1 ? "y isn't a valid skill" : "ies aren't valid skills"} and will be left out.
+        </p>
+      )}
+      <div className="button-row">
+        <Button variant="primary" disabled={busy || adds === 0} onClick={onConfirm}>
+          {busy ? "Importing…" : adds === 0 ? "Nothing new to import" : `Import ${adds} skill${adds === 1 ? "" : "s"}`}
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
     </div>
   );
 }
