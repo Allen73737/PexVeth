@@ -38,8 +38,9 @@ export async function createConversation(
   projectId?: string,
   /** Start with an exchange that already happened, e.g. an answer kept from a comparison. */
   seed?: { user: string; assistant: string; modelRef: string },
+  agentId?: string,
 ) {
-  const payload = { ...(modelRef ? { modelRef } : {}), ...(projectId ? { projectId } : {}), ...(seed ? { seed } : {}) };
+  const payload = { ...(modelRef ? { modelRef } : {}), ...(projectId ? { projectId } : {}), ...(seed ? { seed } : {}), ...(agentId ? { agentId } : {}) };
   const body = await sessionActions.request(API_PATHS.conversations, { method: "POST", body: payload });
   return ConversationResponseSchema.parse(body).conversation;
 }

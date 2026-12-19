@@ -85,6 +85,13 @@
       "when": 1796453435893,
       "tag": "0011_mcp_servers",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797696449912,
+      "tag": "0012_personal_agents",
+      "breakpoints": true
     }
   ]
 }

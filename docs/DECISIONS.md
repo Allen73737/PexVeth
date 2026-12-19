@@ -150,3 +150,19 @@ is a program running with the user's Windows permissions:
 - **Lifecycle.** A server starts when its tools are first needed or tested. It stops after 10 idle
   minutes, when it is disabled, edited or removed, and when the engine shuts down. Calls time out
   after 120 s and starting times out after 60 s.
+
+### D-018 · 2026-12-19 · Accepted: Personal agents built on Chat's agent mode
+A personal agent is a saved persona: name, look, instructions, model, allowed tools, conversation
+starters, memory and an optional routine. Its chats are ordinary conversations with an `agentId`, so
+history, approvals, branching and export work unchanged.
+- **The agent's settings win.** In its chats the server uses the agent's model and tools, whatever
+  the request says. The tool list is an allowlist. Approval rules belong to the tools, so an agent
+  can't relax them.
+- **Drafting never saves.** `POST /v1/agents/draft` asks the user's chosen model for a JSON agent and
+  returns it for review. An unusable answer is an error, not a made-up agent.
+- **Memory is visible.** `remember` and `forget` run without approval because they touch only the
+  agent's own notes. Each call shows as a tool card, and the editor lists and deletes notes. Notes are
+  given to the model marked as notes, not instructions.
+- **Routines use free or local models only.** Nobody watches a background run, so a paid model is
+  refused even if the agent names it. Runs happen while the engine is up, one at a time. Runs missed
+  while it was off become one. A tool that needs approval leaves the chat waiting for the user.

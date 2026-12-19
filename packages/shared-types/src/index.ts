@@ -30,6 +30,8 @@ export const ID_PREFIXES = {
   document: "doc",
   modelAlias: "mal",
   mcpServer: "mcp",
+  agent: "agt",
+  agentMemory: "mem",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 

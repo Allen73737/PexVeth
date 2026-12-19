@@ -1,5 +1,6 @@
 import { boolean, index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { users } from "./identity";
+import { agents } from "./agents";
 import { projects } from "./projects";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -19,6 +20,8 @@ export const conversations = pgTable(
     pinned: boolean("pinned").notNull().default(false),
     /** Deleting a project keeps its chats; they just leave the project. */
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    /** The personal agent this chat is with. Deleting the agent leaves an ordinary chat. */
+    agentId: text("agent_id").references(() => agents.id, { onDelete: "set null" }),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     /** Optimistic concurrency and sync cursor; bumped on every change. */
     version: integer("version").notNull().default(1),

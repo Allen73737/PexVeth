@@ -28,7 +28,7 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
   { id: "studio", label: "Studio", summary: "Project editor with Git, terminal and a reviewing assistant", icon: SquareTerminal, index: 2, group: "product" },
   { id: "api", label: "API", summary: "OpenAI-compatible gateway, API keys and usage", icon: Waypoints, index: 3, group: "product" },
   { id: "projects", label: "Projects", summary: "Group chats and give them shared instructions", icon: FolderKanban, index: 4, group: "platform" },
-  { id: "agents", label: "Agents", summary: "Assistant activity: running commands, applied changes, undo", icon: Bot, index: 5, group: "platform" },
+  { id: "agents", label: "Agents", summary: "Your own AI agents, with personality, tools, memory and routines", icon: Bot, index: 5, group: "platform" },
   { id: "extensions", label: "Extensions", summary: "Skills: reusable prompts with fill-in fields", icon: Blocks, index: 6, group: "platform" },
   { id: "integrations", label: "Integrations", summary: "Live status of providers, runtimes and the API", icon: Cable, index: 7, group: "platform" },
   { id: "settings", label: "Settings", summary: "Appearance, providers, security and diagnostics", icon: Settings, index: 8, group: "platform" },

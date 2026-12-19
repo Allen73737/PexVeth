@@ -27,11 +27,13 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import type { ConversationDetail, ConversationSummary, StoredMessage } from "@pexveth/api-contracts";
+import type { Agent, ConversationDetail, ConversationSummary, StoredMessage } from "@pexveth/api-contracts";
 import { Button, EmptyState, IconButton, Spinner, SplitPane } from "@pexveth/shared-ui";
 import { notify } from "../../stores/notifications";
 import { useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
+import { useAgents } from "../agents/api";
+import { AgentAvatar } from "../agents/Avatar";
 import { branchConversation, chatKeys, createConversation, deleteConversation, getConversation, listConversations, searchConversations, updateConversation } from "./api";
 import { attachmentsSize, composeMessage, MAX_ATTACHMENTS_CHARS, readAttachment, type Attachment } from "./attachments";
 import { Markdown } from "./Markdown";
@@ -104,7 +106,9 @@ function ConversationList() {
   const activeId = useChat((s) => s.activeId);
   const setActive = useChat((s) => s.setActive);
   const modelRef = useChat((s) => s.modelRef);
-  const list = useQuery({ queryKey: chatKeys.list, queryFn: listConversations });
+  // Agents' routines add chats in the background.
+  const list = useQuery({ queryKey: chatKeys.list, queryFn: listConversations, refetchInterval: 60_000 });
+  const agents = useAgents(!!list.data?.some((c) => c.agentId)).data;
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   useEffect(() => {
@@ -186,7 +190,7 @@ function ConversationList() {
       ) : (
         <ul className="convos__list">
           {list.data.map((c) => (
-            <ConversationRow key={c.id} convo={c} active={c.id === activeId} onSelect={() => setActive(c.id)} />
+            <ConversationRow key={c.id} convo={c} agent={agents?.find((a) => a.id === c.agentId)} active={c.id === activeId} onSelect={() => setActive(c.id)} />
           ))}
         </ul>
       )}
@@ -194,7 +198,7 @@ function ConversationList() {
   );
 }
 
-function ConversationRow({ convo, active, onSelect }: { convo: ConversationSummary; active: boolean; onSelect: () => void }) {
+function ConversationRow({ convo, agent, active, onSelect }: { convo: ConversationSummary; agent: Agent | undefined; active: boolean; onSelect: () => void }) {
   const queryClient = useQueryClient();
   const setActive = useChat((s) => s.setActive);
   const [editing, setEditing] = useState(false);
@@ -258,6 +262,11 @@ function ConversationRow({ convo, active, onSelect }: { convo: ConversationSumma
   return (
     <li className="convos__item" data-active={active || undefined}>
       <button type="button" className="convos__select" aria-current={active ? "true" : undefined} onClick={onSelect}>
+        {agent && (
+          <span role="img" aria-label={agent.name} title={agent.name} className="convos__agent">
+            <AgentAvatar agent={agent} size={20} />
+          </span>
+        )}
         {convo.pinned && <Pin size={12} strokeWidth={2} className="convos__pin" aria-label="Pinned" />}
         <span className="convos__title">{convo.title}</span>
       </button>
@@ -294,6 +303,8 @@ function ChatView() {
     queryFn: () => getConversation(activeId ?? ""),
     enabled: !!activeId,
   });
+  const agentId = activeId ? detail.data?.conversation.agentId : null;
+  const agent = useAgents(!!agentId).data?.find((a) => a.id === agentId);
 
   if (comparing) {
     return (
@@ -313,7 +324,14 @@ function ChatView() {
           <Button size="sm" variant="ghost" icon={<Columns3 size={15} strokeWidth={1.6} />} onClick={() => setComparing(true)}>
             Compare
           </Button>
-          <ModelPicker />
+          {/* An agent brings its own model and tools. */}
+          {agent ? (
+            <span className="chat__agent">
+              <AgentAvatar agent={agent} size={24} /> {agent.name}
+            </span>
+          ) : (
+            <ModelPicker />
+          )}
         </div>
       </header>
       {activeId && detail.isPending ? (
@@ -328,17 +346,18 @@ function ChatView() {
           </Button>
         </div>
       ) : (
-        <Thread conversationId={activeId} messages={detail.data?.messages ?? []} />
+        <Thread conversationId={activeId} messages={detail.data?.messages ?? []} agent={agent} />
       )}
       <Composer
         conversationId={activeId}
+        agent={agent}
         awaitingApproval={!!detail.data?.messages.some((m) => m.role === "assistant" && m.status === "awaiting_approval")}
       />
     </section>
   );
 }
 
-function Thread({ conversationId, messages }: { conversationId: string | null; messages: StoredMessage[] }) {
+function Thread({ conversationId, messages, agent }: { conversationId: string | null; messages: StoredMessage[]; agent: Agent | undefined }) {
   const queryClient = useQueryClient();
   const streaming = useChat((s) => (s.streaming && s.streaming.conversationId === conversationId ? s.streaming : null));
   const reply = useReply();
@@ -350,6 +369,24 @@ function Thread({ conversationId, messages }: { conversationId: string | null; m
     if (pinnedToBottom.current) end.current?.scrollIntoView({ block: "end" });
   }, [messages.length, streaming?.text]);
 
+  if (agent && messages.length === 0 && !streaming) {
+    return (
+      <div className="chat__thread chat__thread--empty">
+        <div className="chat__welcome">
+          <AgentAvatar agent={agent} size={88} />
+          <h2 className="chat__agent-name">{agent.name}</h2>
+          <p>{agent.description}</p>
+          <div className="agent-hero__templates" role="group" aria-label="Conversation starters">
+            {agent.starters.map((s) => (
+              <button key={s} type="button" className="agent-template" onClick={() => useChat.getState().setDraft(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (!conversationId || (messages.length === 0 && !streaming)) {
     return (
       <div className="chat__thread chat__thread--empty">
@@ -576,7 +613,7 @@ function MessageItem({
   );
 }
 
-function Composer({ conversationId, awaitingApproval = false }: { conversationId: string | null; awaitingApproval?: boolean }) {
+function Composer({ conversationId, agent, awaitingApproval = false }: { conversationId: string | null; agent: Agent | undefined; awaitingApproval?: boolean }) {
   const queryClient = useQueryClient();
   const setActive = useChat((s) => s.setActive);
   const modelRef = useChat((s) => s.modelRef);
@@ -730,12 +767,12 @@ function Composer({ conversationId, awaitingApproval = false }: { conversationId
           }}
         />
         <SkillPicker disabled={busy} />
-        <ToolsToggle />
+        {!agent && <ToolsToggle />}
         <textarea
           ref={area}
           className="composer__input"
           rows={1}
-          placeholder="Message PexVeth"
+          placeholder={`Message ${agent?.name ?? "PexVeth"}`}
           aria-label="Message"
           value={text}
           onChange={(e) => setText(e.target.value)}

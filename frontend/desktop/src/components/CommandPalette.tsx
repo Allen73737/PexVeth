@@ -1,8 +1,10 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Library, Link2, MessageSquare, MessageSquarePlus, Monitor, Moon, Search, Settings2, Sun, Wand2, Wrench } from "lucide-react";
 import type { Skill } from "@pexveth/api-contracts";
 import { Dialog, Kbd } from "@pexveth/shared-ui";
+import { startAgentChat, useAgents } from "../features/agents/api";
+import { AgentAvatar } from "../features/agents/Avatar";
 import { chatKeys, listConversations } from "../features/chat/api";
 import { useChat } from "../features/chat/store";
 import { listSkills, skillKeys } from "../features/extensions/api";
@@ -60,6 +62,8 @@ function useCommands(onSkill: (s: Skill) => void): PaletteCommand[] {
   // Shares the Chat and Skills caches, so opening the palette rarely costs a request.
   const chats = useQuery({ queryKey: chatKeys.list, queryFn: listConversations, enabled: signedIn, staleTime: 30_000 });
   const skills = useQuery({ queryKey: skillKeys.list, queryFn: listSkills, enabled: signedIn, staleTime: 30_000 });
+  const agents = useAgents();
+  const queryClient = useQueryClient();
 
   return useMemo(
     () => [
@@ -84,6 +88,14 @@ function useCommands(onSkill: (s: Skill) => void): PaletteCommand[] {
           notify({ tone: "success", title: toolsEnabled ? "Agent tools off" : "Agent tools on" });
         },
       },
+      ...(agents.data ?? []).map((a) => ({
+        id: `agent.${a.id}`,
+        title: `Chat with ${a.name}`,
+        hint: a.description || undefined,
+        icon: <AgentAvatar agent={a} size={20} />,
+        keywords: "agent",
+        run: () => void startAgentChat(a, queryClient),
+      })),
       ...(skills.data ?? []).map((s) => ({
         id: `skill.${s.id}`,
         title: `Use skill: ${s.name}`,
@@ -150,7 +162,7 @@ function useCommands(onSkill: (s: Skill) => void): PaletteCommand[] {
       { id: "theme.light", title: "Theme: Light", icon: <Sun size={15} />, run: () => setTheme("light") },
       { id: "theme.system", title: "Theme: Match system", icon: <Monitor size={15} />, run: () => setTheme("system") },
     ],
-    [setActive, setTheme, openSettings, toolsEnabled, skills.data, chats.data, onSkill],
+    [setActive, setTheme, openSettings, toolsEnabled, skills.data, chats.data, agents.data, queryClient, onSkill],
   );
 }
 

@@ -17,6 +17,7 @@ import type { ProjectService } from "../../services/project-management/service";
 import { streamAgentToSse } from "../agent-stream";
 import { CHAT_TOOLS } from "../../services/chat/tools";
 import type { McpService } from "../../services/extensions/mcp/service";
+import type { AgentService } from "../../services/agents/service";
 import { streamChatToSse } from "../chat-stream";
 import { assertRoutable } from "./ai";
 import { authContext, parseBody, requireAuth } from "./auth";
@@ -25,7 +26,7 @@ type IdParams = { Params: { conversationId: string } };
 
 export function registerConversationRoutes(
   app: FastifyInstance,
-  deps: { auth: AuthService; conversations: ConversationService; router: ChatRouter; projects: ProjectService; mcp?: McpService },
+  deps: { auth: AuthService; conversations: ConversationService; router: ChatRouter; projects: ProjectService; mcp: McpService; agents: AgentService },
 ): void {
   const { conversations } = deps;
   const guard = { preHandler: requireAuth(deps.auth) };
@@ -69,6 +70,10 @@ export function registerConversationRoutes(
     const ownerId = authContext(request).userId;
     const id = request.params.conversationId;
     const body = parseBody(ConversationReplyRequestSchema, request.body);
+    const { agentId } = await conversations.requireConversation(ownerId, id);
+    const agent = agentId ? await deps.agents.require(ownerId, agentId) : null;
+    // A personal agent brings its own model and tools.
+    if (agent) Object.assign(body, { model: agent.modelRef, tools: true });
     // Images in this message, or earlier in the chat, need a vision model. Checked before anything is
     // stored, so a refused message does not linger in the conversation.
     const needsVision = !!body.images?.length || (await conversations.hasImages(ownerId, id));
@@ -80,7 +85,7 @@ export function registerConversationRoutes(
       ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
     };
     const tools = { ownerId, conversations, projects: deps.projects };
-    const toolset = async () => [...CHAT_TOOLS, ...(deps.mcp ? await deps.mcp.chatTools(ownerId) : [])];
+    const toolset = async () => (agent ? deps.agents.toolset(agent) : [...CHAT_TOOLS, ...(await deps.mcp.chatTools(ownerId))]);
 
     // Continue a reply that paused for tool approvals.
     if (body.toolDecisions) {

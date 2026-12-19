@@ -81,6 +81,17 @@ export async function startFakeProvider(options: { flakyOnce?: string[] } = {}):
       return reply;
     }
 
+    // "SAY <text>" makes the model answer with exactly that text.
+    const say = typeof lastUser?.content === "string" ? /^SAY (.*)$/s.exec(lastUser.content)?.[1] : undefined;
+    if (say && body.stream) {
+      reply.raw.writeHead(200, { "content-type": "text/event-stream" });
+      reply.raw.write(chunk(say));
+      reply.raw.write(sse({ id: "cmpl_1", choices: [{ delta: {}, finish_reason: "stop" }] }));
+      reply.raw.write(sse({ id: "cmpl_1", choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 } }));
+      reply.raw.end("data: [DONE]\n\n");
+      return reply;
+    }
+
     if (!body.stream) {
       return {
         id: "cmpl_1",

@@ -3,4 +3,5 @@ export * from "./chat";
 export * from "./api-hub";
 export * from "./projects";
 export * from "./skills";
+export * from "./agents";
 export * from "./mcp";

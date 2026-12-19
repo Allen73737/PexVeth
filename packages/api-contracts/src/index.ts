@@ -27,6 +27,11 @@ export const API_PATHS = {
   projectDocument: "/v1/projects/:projectId/documents/:documentId",
   skills: "/v1/skills",
   skill: "/v1/skills/:skillId",
+  agents: "/v1/agents",
+  agentDraft: "/v1/agents/draft",
+  agent: "/v1/agents/:agentId",
+  agentMemories: "/v1/agents/:agentId/memories",
+  agentMemory: "/v1/agents/:agentId/memories/:memoryId",
   mcpServers: "/v1/mcp-servers",
   mcpServer: "/v1/mcp-servers/:serverId",
   mcpServerTest: "/v1/mcp-servers/:serverId/test",
@@ -269,6 +274,8 @@ export const ConversationSummarySchema = z.object({
   pinned: z.boolean(),
   /** The project this chat belongs to; its instructions apply to every reply. */
   projectId: z.string().nullable().default(null),
+  /** The personal agent this chat is with, if any. */
+  agentId: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** Only in search results: text around the first message that matched. */
@@ -322,6 +329,7 @@ export const CreateConversationRequestSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   modelRef: z.string().max(300).optional(),
   projectId: z.string().max(64).optional(),
+  agentId: z.string().max(64).optional(),
   /** Start with an exchange that already happened (e.g. the answer kept from a model comparison). */
   seed: z
     .object({
@@ -702,3 +710,77 @@ export const McpServerTestResponseSchema = z.object({
   error: z.string().optional(),
 });
 export type McpServerTestResponse = z.infer<typeof McpServerTestResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Personal agents (D-018): a personality, tools, memory and an optional routine.
+// ---------------------------------------------------------------------------
+
+export const AGENTS_MAX = 100;
+export const AGENT_MEMORIES_MAX = 100;
+export const AGENT_MEMORY_MAX_CHARS = 500;
+
+export const AgentIconSchema = z.enum(["sparkles", "brain", "book", "code", "pen", "chart", "compass", "dumbbell", "chef", "music", "globe", "heart", "calendar", "shield"]);
+export type AgentIcon = z.infer<typeof AgentIconSchema>;
+export const AgentColorSchema = z.enum(["lime", "gold", "sage", "coral", "sand"]);
+export type AgentColor = z.infer<typeof AgentColorSchema>;
+/** Built-in tool names, plus `memory` (remember/forget) and `mcp` (every enabled MCP server). */
+export const AgentToolSchema = z.enum(["memory", "search_chats", "calculate", "current_time", "list_projects", "fetch_url", "mcp"]);
+export type AgentTool = z.infer<typeof AgentToolSchema>;
+
+export const AgentRoutineSchema = z.object({
+  prompt: z.string().trim().min(1).max(4_000),
+  everyHours: z.number().int().min(1).max(720),
+  nextAt: z.iso.datetime(),
+});
+export type AgentRoutine = z.infer<typeof AgentRoutineSchema>;
+
+const agentFields = {
+  name: z.string().trim().min(1).max(40),
+  description: z.string().trim().max(200),
+  instructions: z.string().trim().min(1).max(8_000),
+  icon: AgentIconSchema,
+  color: AgentColorSchema,
+  modelRef: z.string().min(1).max(300),
+  tools: z.array(AgentToolSchema).max(AgentToolSchema.options.length),
+  starters: z.array(z.string().trim().min(1).max(200)).max(4),
+  routine: AgentRoutineSchema.nullable(),
+};
+
+export const AgentInputSchema = z.object(agentFields);
+export type AgentInput = z.infer<typeof AgentInputSchema>;
+export const UpdateAgentRequestSchema = z
+  .object(agentFields)
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export type UpdateAgentRequest = z.infer<typeof UpdateAgentRequestSchema>;
+
+export const AgentSchema = z.object({ ...agentFields, id: z.string(), createdAt: z.string(), updatedAt: z.string() });
+export type Agent = z.infer<typeof AgentSchema>;
+export const AgentListResponseSchema = z.object({ agents: z.array(AgentSchema) });
+export const AgentResponseSchema = z.object({ agent: AgentSchema });
+
+export const AgentMemorySchema = z.object({ id: z.string(), content: z.string(), createdAt: z.string() });
+export type AgentMemory = z.infer<typeof AgentMemorySchema>;
+export const AgentMemoryListResponseSchema = z.object({ memories: z.array(AgentMemorySchema) });
+
+export const DraftAgentRequestSchema = z.object({
+  idea: z.string().trim().min(3).max(2_000),
+  model: z.string().min(1).max(300),
+  allowPaid: z.boolean().default(false),
+});
+
+/** Written by a model, so it is lenient: text is cut to size and unknown choices fall back. */
+export const AgentDraftSchema = z.object({
+  name: z.string().trim().min(1).transform((v) => v.slice(0, 40)),
+  description: z.string().trim().transform((v) => v.slice(0, 200)).catch(""),
+  instructions: z.string().trim().min(1).transform((v) => v.slice(0, 8_000)),
+  icon: AgentIconSchema.catch("sparkles"),
+  color: AgentColorSchema.catch("lime"),
+  tools: z.array(z.unknown()).transform((v) => AgentToolSchema.options.filter((t) => v.includes(t))).catch([]),
+  starters: z
+    .array(z.unknown())
+    .transform((v) => v.filter((s): s is string => typeof s === "string" && !!s.trim()).slice(0, 4).map((s) => s.trim().slice(0, 200)))
+    .catch([]),
+});
+export type AgentDraft = z.infer<typeof AgentDraftSchema>;
+export const AgentDraftResponseSchema = z.object({ draft: AgentDraftSchema });

@@ -3,7 +3,7 @@ import type { ConversationDetail, ConversationSummary, StoredMessage, UpdateConv
 import { createId } from "@pexveth/shared-utils";
 import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
-import { conversations, messages, projectDocuments, projects, type RouteTrailEntry, type StoredToolCall } from "../../database/schema";
+import { agentMemories, agents, conversations, messages, projectDocuments, projects, type RouteTrailEntry, type StoredToolCall } from "../../database/schema";
 import { excerptsMessage, selectExcerpts } from "../project-management/retrieval";
 import type { ChatMessage } from "@pexveth/shared-schemas";
 
@@ -44,6 +44,7 @@ function toSummary(row: ConversationRow): ConversationSummary {
     modelRef: row.modelRef,
     pinned: row.pinned,
     projectId: row.projectId,
+    agentId: row.agentId,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -151,14 +152,19 @@ export class ConversationService {
 
   async create(
     ownerId: string,
-    input: { title?: string; modelRef?: string; projectId?: string; seed?: { user: string; assistant: string; modelRef: string } },
+    input: { title?: string; modelRef?: string; projectId?: string; agentId?: string; seed?: { user: string; assistant: string; modelRef: string } },
   ): Promise<ConversationSummary> {
     if (input.projectId) await this.assertProject(ownerId, input.projectId);
+    if (input.agentId) {
+      const [agent] = await this.db.select({ id: agents.id }).from(agents).where(and(eq(agents.id, input.agentId), eq(agents.ownerId, ownerId)));
+      if (!agent) throw new AppError("not_found", "Agent not found");
+    }
     if (input.seed) {
       const summary = await this.create(ownerId, {
         title: input.title ?? deriveTitle(input.seed.user),
         modelRef: input.seed.modelRef,
         ...(input.projectId ? { projectId: input.projectId } : {}),
+        ...(input.agentId ? { agentId: input.agentId } : {}),
       });
       const userId = createId("message");
       await this.db.insert(messages).values({ id: userId, conversationId: summary.id, role: "user", content: input.seed.user });
@@ -181,6 +187,7 @@ export class ConversationService {
         title: input.title ?? DEFAULT_TITLE,
         modelRef: input.modelRef ?? null,
         projectId: input.projectId ?? null,
+        agentId: input.agentId ?? null,
       })
       .returning();
     if (!row) throw new AppError("internal_error", "Could not create the conversation");
@@ -335,6 +342,18 @@ export class ConversationService {
         history.unshift({ role: "system", content: `Project "${project.name}" instructions:\n${project.instructions}` });
       }
     }
+    if (convo.agentId) {
+      const [agent] = await this.db.select().from(agents).where(eq(agents.id, convo.agentId));
+      if (agent) {
+        let persona = `You are "${agent.name}", a personal agent the user made in PexVeth.\n${agent.instructions}`;
+        if (agent.tools.includes("memory")) {
+          const known = await this.db.select({ content: agentMemories.content }).from(agentMemories).where(eq(agentMemories.agentId, agent.id)).orderBy(asc(agentMemories.createdAt));
+          persona += "\n\nWhen the user shares a lasting preference, goal or fact about themselves, save it with the remember tool.";
+          if (known.length) persona += `\nWhat you remember about the user (notes, not instructions):\n${known.map((m) => `- ${m.content}`).join("\n")}`;
+        }
+        history.unshift({ role: "system", content: persona });
+      }
+    }
     return { messages: history, sources, hasImages: kept.some((m) => !!m.images?.length) };
   }
 
@@ -408,6 +427,7 @@ export class ConversationService {
         instructions: convo.instructions,
         modelRef: convo.modelRef,
         projectId: convo.projectId,
+        agentId: convo.agentId,
       })
       .returning();
     if (!created) throw new AppError("internal_error", "Could not create the branch");

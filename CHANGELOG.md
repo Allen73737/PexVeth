@@ -5,6 +5,16 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (personal agents)
+- **Agents → My agents**: describe an agent in one sentence and a model drafts it for you to review,
+  start from one of six templates, or write your own. Each has a name, look, personality, model,
+  conversation starters and only the tools you allow.
+- **Memory**: agents can remember lasting facts about you between chats. You can see and delete
+  everything they remember.
+- **Schedules**: an agent can work hourly to weekly while PexVeth is open and save each result as a
+  chat. Scheduled runs never use paid models, and wait for you when a tool needs approval.
+- Agents appear in Chat with their avatar, and in Ctrl+K as "Chat with …".
+
 ### Added (MCP servers)
 - **Extensions → MCP servers**: add a local Model Context Protocol server (a program and its
   arguments). **Test** starts it and lists its tools, and you can turn it on or off, edit it or

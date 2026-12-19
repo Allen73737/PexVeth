@@ -14,6 +14,9 @@ import { registerModelAliasRoutes } from "./api/routes/model-aliases";
 import { ModelAliasService } from "./services/api-key-management/aliases";
 import { registerSkillRoutes } from "./api/routes/skills";
 import { registerMcpRoutes } from "./api/routes/mcp";
+import { registerAgentRoutes } from "./api/routes/agents";
+import { AgentService } from "./services/agents/service";
+import { RoutineRunner } from "./services/agents/routines";
 import { McpService } from "./services/extensions/mcp/service";
 import { mcpEnabled, type Config } from "./core/config";
 import type { McpClientOptions } from "./services/extensions/mcp/client";
@@ -93,7 +96,14 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const projects = new ProjectService(database.db);
   const mcp = new McpService(database.db, mcpEnabled(config), mcpOptions);
   app.addHook("onClose", async () => mcp.closeAll());
-  registerConversationRoutes(app, { auth, router, conversations: new ConversationService(database.db), projects, mcp });
+  const conversations = new ConversationService(database.db);
+  const agents = new AgentService(database.db, mcp);
+  registerConversationRoutes(app, { auth, router, conversations, projects, mcp, agents });
+  registerAgentRoutes(app, { auth, agents, router });
+  const routines = new RoutineRunner({ agents, conversations, projects, router, log: app.log });
+  // Tests drive ticks themselves.
+  if (config.NODE_ENV !== "test") routines.start();
+  app.addHook("onClose", () => routines.stop());
   registerMcpRoutes(app, { auth, mcp });
   registerProjectRoutes(app, { auth, projects });
   registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });

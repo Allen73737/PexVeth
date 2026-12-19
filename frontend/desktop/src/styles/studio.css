@@ -864,7 +864,8 @@ button.studio-bar__item:hover,
   font-size: var(--pv-text-sm);
   cursor: pointer;
 }
-.segmented__item[aria-checked="true"] {
+.segmented__item[aria-checked="true"],
+.segmented__item[aria-selected="true"] {
   background: var(--pv-surface-3);
   color: var(--pv-text);
 }

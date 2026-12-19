@@ -67,6 +67,9 @@ export function openSse(request: FastifyRequest, reply: FastifyReply): SseChanne
   };
 }
 
+/** What a turn needs from its request; background runs supply their own. */
+export type TurnContext = Pick<FastifyRequest, "id" | "log">;
+
 /** One tool call collected from a model turn. */
 export type CollectedToolCall = { id: string; name: string; arguments: string };
 
@@ -78,7 +81,7 @@ export type TurnOutcome = StreamOutcome & { toolCalls: CollectedToolCall[]; fini
  * The caller sends `done` and closes the channel.
  */
 export async function runModelTurn(
-  request: FastifyRequest,
+  request: TurnContext,
   channel: SseChannel,
   router: ChatRouter,
   route: Omit<RouteRequest, "signal" | "requestId">,

@@ -245,6 +245,22 @@ model without a published price, has unknown cost: it is counted in `unpricedThi
 guessed. `/v1/usage` totals add `costUsd` and `requestsWithoutCost` the same way.
 | `GET /v1/usage?days=1..90` | none | Totals, per-model breakdown and recent requests. Token counts are provider-reported only; requests without usage are counted in `requestsWithoutUsage`. |
 
+## Personal agents (D-018)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/agents` | none | `{ agents }` |
+| `POST /v1/agents` | `{ name, description, instructions, icon, color, modelRef, tools, starters (≤ 4), routine \| null }` | 201 `{ agent }`; 409 above 100 agents |
+| `POST /v1/agents/draft` | `{ idea, model, allowPaid? }` | `{ draft }`, not saved; 502 if the model's answer isn't usable |
+| `PATCH /v1/agents/:id` | any of the fields above | `{ agent }` |
+| `DELETE /v1/agents/:id` | none | 204; its memory goes too, its chats stay |
+| `GET /v1/agents/:id/memories` | none | `{ memories }` |
+| `DELETE /v1/agents/:id/memories/:memoryId` | none | 204 |
+
+`routine` is `{ prompt, everyHours (1–720), nextAt }`. `tools` holds built-in tool names plus `memory`
+and `mcp`. Start a chat with `POST /v1/conversations { agentId }`. Replies in that chat use the agent's
+model and tools; `model` and `tools` in the reply request are ignored.
+
 ## MCP servers (D-017)
 
 | Method & path | Body | Success |

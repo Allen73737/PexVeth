@@ -6,7 +6,7 @@ import type { StoredToolCall } from "../database/schema";
 import type { ChatRouter, RouteRequest } from "../providers/router";
 import type { ConversationService } from "../services/chat/service";
 import { AGENT_SYSTEM_PROMPT, CHAT_TOOLS, findTool, parseToolArguments, runTool, type ChatTool, type ToolContext } from "../services/chat/tools";
-import { openSse, runModelTurn, type SseChannel, type TurnOutcome } from "./chat-stream";
+import { openSse, runModelTurn, type SseChannel, type TurnContext, type TurnOutcome } from "./chat-stream";
 
 /** Most model turns one reply may take. Stops a confused model from looping on tools. */
 export const MAX_AGENT_STEPS = 6;
@@ -79,7 +79,11 @@ async function saveTurn(run: AgentRun, id: string, turn: TurnOutcome, extra: { s
  * conversation history shows exactly what was called, approved, declined and returned.
  */
 export async function streamAgentToSse(request: FastifyRequest, reply: FastifyReply, run: AgentRun): Promise<void> {
-  const channel = openSse(request, reply);
+  await runAgentLoop(request, openSse(request, reply), run);
+}
+
+/** The loop itself, over any channel: an open SSE stream, or a silent one for background routines. */
+export async function runAgentLoop(request: TurnContext, channel: SseChannel, run: AgentRun): Promise<void> {
   try {
     for (const e of run.first === undefined ? [] : Array.isArray(run.first) ? run.first : [run.first]) channel.send(e);
 
@@ -91,8 +95,8 @@ export async function streamAgentToSse(request: FastifyRequest, reply: FastifyRe
       await run.conversations.setMessageStatus(run.resume.messageId, "complete");
     }
 
-    const messages: ChatMessage[] = [{ role: "system", content: AGENT_SYSTEM_PROMPT }, ...(await run.loadHistory())];
     const toolset = run.toolset ?? CHAT_TOOLS;
+    const messages: ChatMessage[] = [...(toolset.length ? [{ role: "system" as const, content: AGENT_SYSTEM_PROMPT }] : []), ...(await run.loadHistory())];
     const definitions = toolset.map((t) => t.definition);
 
     for (let step = 0; step < MAX_AGENT_STEPS; step++) {
