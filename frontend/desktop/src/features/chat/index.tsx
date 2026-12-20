@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -10,6 +10,9 @@ import {
   Code2,
   Columns3,
   FileText,
+  Folder,
+  FolderInput,
+  FolderX,
   GitBranch,
   ImagePlus,
   Lightbulb,
@@ -42,7 +45,7 @@ import { AgentFace } from "../agents/Face";
 import { Stage } from "../agents/Stage";
 import { isNative } from "../../services/native";
 import { startVoice, stopVoice, useVoice } from "./voice";
-import { branchConversation, chatKeys, createConversation, deleteConversation, getConversation, listConversations, searchConversations, updateConversation } from "./api";
+import { branchConversation, chatKeys, createConversation, deleteConversation, getConversation, listConversations, renameFolder, searchConversations, updateConversation } from "./api";
 import { attachmentsSize, composeMessage, MAX_ATTACHMENTS_CHARS, readAttachment, type Attachment } from "./attachments";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
@@ -134,6 +137,12 @@ function ConversationList() {
     onError: (err) => notify({ tone: "error", title: "Could not start a chat", description: err.message }),
   });
 
+  const folders = [...new Set((list.data ?? []).flatMap((c) => c.folder ?? []))].sort((a, b) => a.localeCompare(b));
+  const rows = (folder: string | null) =>
+    (list.data ?? [])
+      .filter((c) => (c.folder ?? null) === folder)
+      .map((c) => <ConversationRow key={c.id} convo={c} agent={agents?.find((a) => a.id === c.agentId)} active={c.id === activeId} onSelect={() => setActive(c.id)} />);
+
   // Drop a remembered selection that no longer exists (deleted elsewhere, other account).
   useEffect(() => {
     if (list.data && activeId && !list.data.some((c) => c.id === activeId)) setActive(null);
@@ -196,25 +205,111 @@ function ConversationList() {
       ) : list.data.length === 0 ? (
         <p className="convos__state muted">No conversations yet.</p>
       ) : (
-        <ul className="convos__list">
-          {list.data.map((c) => (
-            <ConversationRow key={c.id} convo={c} agent={agents?.find((a) => a.id === c.agentId)} active={c.id === activeId} onSelect={() => setActive(c.id)} />
+        <div className="convos__list">
+          {folders.map((f) => (
+            <FolderGroup key={f} name={f} open={list.data.some((c) => c.folder === f && c.id === activeId)}>
+              {rows(f)}
+            </FolderGroup>
           ))}
-        </ul>
+          <ul>{rows(null)}</ul>
+          <datalist id="chat-folders">
+            {folders.map((f) => (
+              <option key={f} value={f} />
+            ))}
+          </datalist>
+        </div>
       )}
     </aside>
+  );
+}
+
+/** A folder of chats. It opens by itself when it holds the chat on screen. */
+function FolderGroup({ name, open, children }: { name: string; open: boolean; children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const [shown, setShown] = useState(open);
+  const [renaming, setRenaming] = useState(false);
+  useEffect(() => {
+    if (open) setShown(true);
+  }, [open]);
+  const change = useMutation({
+    mutationFn: (to: string | null) => renameFolder(name, to),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: chatKeys.list }),
+    onError: (err) => notify({ tone: "error", title: "Could not change the folder", description: err.message }),
+  });
+  return (
+    <section className="convos__folder" aria-label={`Folder ${name}`}>
+      {renaming ? (
+        <InlineName
+          label="Folder name"
+          initial={name}
+          maxLength={60}
+          onDone={(next) => {
+            setRenaming(false);
+            if (next && next !== name) change.mutate(next);
+          }}
+        />
+      ) : (
+        <div className="convos__item">
+          <button type="button" className="convos__select" aria-expanded={shown} onClick={() => setShown(!shown)}>
+            <Folder size={14} strokeWidth={1.75} aria-hidden fill={shown ? "currentColor" : "none"} />
+            <span className="convos__title">{name}</span>
+          </button>
+          <div className="convos__actions">
+            <IconButton label={`Rename folder ${name}`} onClick={() => setRenaming(true)}>
+              <Pencil size={13} />
+            </IconButton>
+            <IconButton label={`Remove folder ${name} and keep its chats`} disabled={change.isPending} onClick={() => change.mutate(null)}>
+              <FolderX size={13} />
+            </IconButton>
+          </div>
+        </div>
+      )}
+      {shown && <ul>{children}</ul>}
+    </section>
+  );
+}
+
+/** A one-line name box: Enter or leaving it saves, Esc gives up. Reports the trimmed text, or null. */
+function InlineName({ label, initial, maxLength, list, onDone }: { label: string; initial: string; maxLength: number; list?: string; onDone: (value: string | null) => void }) {
+  const [value, setValue] = useState(initial);
+  const done = useRef(false);
+  const finish = (result: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(result);
+  };
+  return (
+    <form
+      className="convos__rename"
+      onSubmit={(e) => {
+        e.preventDefault();
+        finish(value.trim());
+      }}
+    >
+      <input
+        className="input input--sm"
+        autoFocus
+        aria-label={label}
+        placeholder={label}
+        value={value}
+        maxLength={maxLength}
+        list={list}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && finish(null)}
+        onBlur={() => finish(value.trim())}
+      />
+    </form>
   );
 }
 
 function ConversationRow({ convo, agent, active, onSelect }: { convo: ConversationSummary; agent: Agent | undefined; active: boolean; onSelect: () => void }) {
   const queryClient = useQueryClient();
   const setActive = useChat((s) => s.setActive);
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(convo.title);
+  const [editing, setEditing] = useState<"title" | "folder" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const update = useMutation({
-    mutationFn: (patch: { title?: string; pinned?: boolean }) => updateConversation(convo.id, patch),
+    mutationFn: (patch: { title?: string; pinned?: boolean; folder?: string | null }) => updateConversation(convo.id, patch),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: chatKeys.list }),
     onError: (err) => notify({ tone: "error", title: "Could not update the chat", description: err.message }),
   });
@@ -229,26 +324,30 @@ function ConversationRow({ convo, agent, active, onSelect }: { convo: Conversati
   });
 
   if (editing) {
-    const save = (e: FormEvent) => {
-      e.preventDefault();
-      const next = title.trim();
-      if (next && next !== convo.title) update.mutate({ title: next });
-      setEditing(false);
-    };
     return (
       <li className="convos__item convos__item--editing">
-        <form onSubmit={save} className="convos__rename">
-          <input
-            className="input input--sm"
-            autoFocus
-            aria-label="Chat title"
-            value={title}
+        {editing === "title" ? (
+          <InlineName
+            label="Chat title"
+            initial={convo.title}
             maxLength={200}
-            onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
-            onBlur={save}
+            onDone={(next) => {
+              setEditing(null);
+              if (next && next !== convo.title) update.mutate({ title: next });
+            }}
           />
-        </form>
+        ) : (
+          <InlineName
+            label="Folder (empty for none)"
+            initial={convo.folder ?? ""}
+            maxLength={60}
+            list="chat-folders"
+            onDone={(next) => {
+              setEditing(null);
+              if (next !== null && next !== (convo.folder ?? "")) update.mutate({ folder: next || null });
+            }}
+          />
+        )}
       </li>
     );
   }
@@ -282,14 +381,11 @@ function ConversationRow({ convo, agent, active, onSelect }: { convo: Conversati
         <IconButton label={convo.pinned ? "Unpin" : "Pin"} onClick={() => update.mutate({ pinned: !convo.pinned })}>
           {convo.pinned ? <PinOff size={13} /> : <Pin size={13} />}
         </IconButton>
-        <IconButton
-          label="Rename"
-          onClick={() => {
-            setTitle(convo.title);
-            setEditing(true);
-          }}
-        >
+        <IconButton label="Rename" onClick={() => setEditing("title")}>
           <Pencil size={13} />
+        </IconButton>
+        <IconButton label="Move to folder" onClick={() => setEditing("folder")}>
+          <FolderInput size={13} />
         </IconButton>
         <IconButton label="Delete" onClick={() => setConfirmDelete(true)}>
           <Trash2 size={13} />

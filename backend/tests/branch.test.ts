@@ -83,3 +83,29 @@ describe("branching", () => {
     expect((await call("POST", `/v1/conversations/${id}/branch`, {})).statusCode).toBe(400);
   });
 });
+
+describe("folders", () => {
+  const send = (method: "PATCH" | "POST", url: string, payload: object, t = token) => ctx.app.inject({ method, url, headers: { authorization: `Bearer ${t}` }, payload });
+  const folders = async (t = token) =>
+    ((await call("GET", "/v1/conversations", undefined, t)).json().conversations as { title: string; folder: string | null }[]).map((c) => [c.title, c.folder]);
+
+  it("files, renames, merges and removes without losing chats or touching another user's", async () => {
+    const make = async (title: string, t = token) => (await call("POST", "/v1/conversations", { title }, t)).json().conversation.id as string;
+    const [a, b] = [await make("A"), await make("B")];
+    const theirs = await make("Theirs", other);
+    const order = (await folders()).map(([title]) => title);
+    await send("PATCH", `/v1/conversations/${a}`, { folder: " Work " });
+    await send("PATCH", `/v1/conversations/${b}`, { folder: "Home" });
+    await send("PATCH", `/v1/conversations/${theirs}`, { folder: "Work" }, other);
+    // Filing keeps the list's order.
+    expect((await folders()).map(([title]) => title)).toEqual(order);
+    expect(await folders()).toEqual(expect.arrayContaining([["A", "Work"], ["B", "Home"]]));
+    expect((await send("POST", "/v1/conversations/folders", { from: "Work", to: "Home" })).statusCode).toBe(204);
+    expect((await folders()).filter(([, f]) => f === "Home")).toHaveLength(2);
+    expect((await send("POST", "/v1/conversations/folders", { from: "Home", to: null })).statusCode).toBe(204);
+    expect((await folders()).filter(([, f]) => f)).toEqual([]);
+    expect(await folders(other)).toEqual([["Theirs", "Work"]]);
+    expect((await send("POST", "/v1/conversations/folders", { from: "Work", to: "x" })).statusCode).toBe(404);
+    expect((await send("PATCH", `/v1/conversations/${a}`, { folder: "  " })).statusCode).toBe(400);
+  });
+});

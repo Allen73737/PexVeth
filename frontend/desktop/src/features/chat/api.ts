@@ -107,3 +107,6 @@ export async function branchConversation(id: string, fromMessageId: string) {
   const body = await sessionActions.request(path(API_PATHS.conversationBranch, id), { method: "POST", body: { fromMessageId } });
   return ConversationResponseSchema.parse(body).conversation;
 }
+
+/** Renames a folder, or with `to: null` takes its chats out of it. */
+export const renameFolder = (from: string, to: string | null) => sessionActions.request<void>(API_PATHS.conversationFolders, { method: "POST", body: { from, to } });

@@ -4,6 +4,7 @@ import {
   BranchConversationRequestSchema,
   CONVERSATION_SEARCH_MAX_LENGTH,
   ConversationReplyRequestSchema,
+  RenameFolderRequestSchema,
   CreateConversationRequestSchema,
   UpdateConversationRequestSchema,
   type ConversationListResponse,
@@ -43,6 +44,12 @@ export function registerConversationRoutes(
   app.post(API_PATHS.conversations, guard, async (request, reply) => {
     const body = parseBody(CreateConversationRequestSchema, request.body ?? {});
     return reply.status(201).send({ conversation: await conversations.create(authContext(request).userId, body) });
+  });
+
+  app.post(API_PATHS.conversationFolders, guard, async (request, reply) => {
+    const { from, to } = parseBody(RenameFolderRequestSchema, request.body);
+    await conversations.renameFolder(authContext(request).userId, from, to);
+    return reply.status(204).send();
   });
 
   app.get<IdParams>(API_PATHS.conversation, guard, async (request) =>

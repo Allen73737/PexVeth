@@ -139,7 +139,8 @@ All require sign-in. Another user's conversation returns 404.
 | `GET /v1/conversations?q=text` | none | Up to 50 matches on title or any message (case-insensitive, `%` and `_` literal, ≤ 200 chars), newest first, each with a `snippet` around the first matching message |
 | `POST /v1/conversations` | `{ title?, modelRef? }` | 201 `{ conversation }` |
 | `GET /v1/conversations/:id` | none | `{ conversation, messages }` |
-| `PATCH /v1/conversations/:id` | `{ title?, pinned?, instructions?, modelRef? }` | `{ conversation }` |
+| `PATCH /v1/conversations/:id` | `{ title?, pinned?, instructions?, modelRef?, folder? }`; `folder: null` takes it out | `{ conversation }` |
+| `POST /v1/conversations/folders` | `{ from, to }` renames a folder (an existing name merges them); `to: null` removes it and keeps the chats | 204 |
 | `DELETE /v1/conversations/:id` | none | 204 (messages are deleted with it) |
 | `POST /v1/conversations/:id/reply` | `{ content, model, allowPaid?, allowFallback?, temperature?, regenerateFrom? \| editFrom? }` | SSE stream (above). `editFrom` replaces that user message and everything after it with `content`. |
 

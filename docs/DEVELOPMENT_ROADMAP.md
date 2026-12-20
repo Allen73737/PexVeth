@@ -60,7 +60,8 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Model comparison: one prompt on 2–4 models side by side, speed and token stats, keep the best as a chat (6 tests)
 - ✅ Images in messages for vision models (paste or attach; stored; vision-only routing; 6 tests)
 - ✅ Branch any answer into a new chat (5 tests)
-- ⬜ Folders, research with citations
+- ✅ Folders: file, rename, merge, remove without losing chats (2 tests)
+- ⬜ Research with citations
 
 ## Milestone 4: PexVeth API ⏳
 - ✅ API keys: shown once, HMAC-SHA256 digest with pepper, prefix display, expiry, revoke,

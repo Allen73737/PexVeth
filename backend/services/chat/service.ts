@@ -46,6 +46,7 @@ function toSummary(row: ConversationRow): ConversationSummary {
     pinned: row.pinned,
     projectId: row.projectId,
     agentId: row.agentId,
+    folder: row.folder,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -216,13 +217,24 @@ export class ConversationService {
         ...(patch.instructions !== undefined ? { instructions: patch.instructions } : {}),
         ...(patch.modelRef !== undefined ? { modelRef: patch.modelRef } : {}),
         ...(patch.projectId !== undefined ? { projectId: patch.projectId } : {}),
-        updatedAt: new Date(),
+        ...(patch.folder !== undefined ? { folder: patch.folder } : {}),
+        // Filing a chat is not activity, so it keeps its place in the list.
+        ...(Object.keys(patch).every((k) => k === "folder") ? {} : { updatedAt: new Date() }),
         version: sql`${conversations.version} + 1`,
       })
       .where(and(eq(conversations.id, id), eq(conversations.ownerId, ownerId)))
       .returning();
     if (!row) throw new AppError("not_found", "Conversation not found");
     return toSummary(row);
+  }
+
+  async renameFolder(ownerId: string, from: string, to: string | null): Promise<void> {
+    const moved = await this.db
+      .update(conversations)
+      .set({ folder: to, version: sql`${conversations.version} + 1` })
+      .where(and(eq(conversations.ownerId, ownerId), eq(conversations.folder, from)))
+      .returning({ id: conversations.id });
+    if (moved.length === 0) throw new AppError("not_found", "Folder not found");
   }
 
   async remove(ownerId: string, id: string): Promise<void> {
@@ -426,6 +438,7 @@ export class ConversationService {
         modelRef: convo.modelRef,
         projectId: convo.projectId,
         agentId: convo.agentId,
+        folder: convo.folder,
       })
       .returning();
     if (!created) throw new AppError("internal_error", "Could not create the branch");

@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (chat folders)
+- File chats in folders from the chat list: **Move to folder**, then type a new name or pick one. Folders
+  can be renamed, merged and removed; removing one keeps its chats.
+
 ### Added (API embeddings)
 - `POST /openai/v1/embeddings` turns text into vectors for search by meaning, with any embedding model
   your providers offer. Key limits, budgets and usage apply as they do for chat.

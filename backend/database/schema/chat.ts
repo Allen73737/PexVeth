@@ -22,6 +22,7 @@ export const conversations = pgTable(
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
     /** The personal agent this chat is with. Deleting the agent leaves an ordinary chat. */
     agentId: text("agent_id").references(() => agents.id, { onDelete: "set null" }),
+    folder: text("folder"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     /** Optimistic concurrency and sync cursor; bumped on every change. */
     version: integer("version").notNull().default(1),

@@ -19,6 +19,7 @@ export const API_PATHS = {
   chatCompare: "/v1/chat/compare",
   conversations: "/v1/conversations",
   conversation: "/v1/conversations/:conversationId",
+  conversationFolders: "/v1/conversations/folders",
   conversationReply: "/v1/conversations/:conversationId/reply",
   conversationBranch: "/v1/conversations/:conversationId/branch",
   projects: "/v1/projects",
@@ -282,6 +283,8 @@ export const ConversationSummarySchema = z.object({
   projectId: z.string().nullable().default(null),
   /** The personal agent this chat is with, if any. */
   agentId: z.string().nullable().optional(),
+  /** The folder it is filed in. A folder is just this name; it exists while a chat is in it. */
+  folder: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
   /** Only in search results: text around the first message that matched. */
@@ -346,6 +349,11 @@ export const CreateConversationRequestSchema = z.object({
     .optional(),
 });
 
+export const ChatFolderSchema = z.string().trim().min(1).max(60);
+
+/** Renames a folder (an existing name merges the two), or with `to: null` takes its chats out of it. */
+export const RenameFolderRequestSchema = z.object({ from: ChatFolderSchema, to: ChatFolderSchema.nullable() });
+
 export const UpdateConversationRequestSchema = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
@@ -354,6 +362,7 @@ export const UpdateConversationRequestSchema = z
     modelRef: z.string().max(300).nullable().optional(),
     /** Move into a project, or `null` to take it out. */
     projectId: z.string().max(64).nullable().optional(),
+    folder: ChatFolderSchema.nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 export type UpdateConversationRequest = z.infer<typeof UpdateConversationRequestSchema>;

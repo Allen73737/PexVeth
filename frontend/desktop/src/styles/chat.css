@@ -1387,3 +1387,13 @@
   color: var(--pv-text-3);
   font-size: var(--pv-text-xs);
 }
+.convos__list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.convos__folder > ul {
+  margin-left: 10px;
+  padding-left: 6px;
+  border-left: 1px solid var(--pv-border);
+}
