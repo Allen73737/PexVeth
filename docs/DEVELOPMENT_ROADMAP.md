@@ -123,7 +123,8 @@ note. ⏳ means in progress, ⬜ means not started.
   starters, memory and scheduled routines on free models (13 tests)
 - ✅ MCP servers (D-017): add local stdio servers, test them and list their tools, offer them in Chat agent
   mode with approval for every call; desktop engine only (11 tests)
-- ⬜ MCP resources/prompts and remote servers, per-server secrets (KI-019), sync across devices, semantic (embedding) retrieval
+- ✅ Online MCP servers (Streamable HTTP) and sealed per-server keys (D-023; 3 engine tests, 1 UI test)
+- ⬜ MCP resources/prompts and OAuth (KI-019), sync across devices, semantic (embedding) retrieval
 ## Milestone 8: Stabilization & Windows beta ⏳
 - ✅ Graceful engine shutdown so the local database is never left damaged (D-014; smoke test)
 - ✅ Large-screen UI pass: 15 px base type, full-width layouts, labelled navigation, cards with depth

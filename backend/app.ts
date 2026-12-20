@@ -16,6 +16,7 @@ import { registerSkillRoutes } from "./api/routes/skills";
 import { registerMcpRoutes } from "./api/routes/mcp";
 import { registerAgentRoutes } from "./api/routes/agents";
 import { registerVoiceRoutes } from "./api/routes/voice";
+import { Vault } from "./core/vault";
 import { AgentService } from "./services/agents/service";
 import { RoutineRunner } from "./services/agents/routines";
 import { McpService } from "./services/extensions/mcp/service";
@@ -97,7 +98,8 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   registerAiRoutes(app, { auth, registry, router });
   registerCompareRoutes(app, { auth, router });
   const projects = new ProjectService(database.db);
-  const mcp = new McpService(database.db, mcpEnabled(config), mcpOptions);
+  const vault = new Vault(config);
+  const mcp = new McpService(database.db, mcpEnabled(config), vault, mcpOptions);
   app.addHook("onClose", async () => mcp.closeAll());
   const conversations = new ConversationService(database.db);
   const agents = new AgentService(database.db, mcp);

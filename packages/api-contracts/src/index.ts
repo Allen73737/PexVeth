@@ -699,8 +699,12 @@ export const MCP_SERVER_NAME = /^[a-z0-9][a-z0-9-]{0,23}$/;
 export const McpServerSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** `stdio`: a program on this PC. `http`: an online server, whose address is in `command`. */
+  transport: z.enum(["stdio", "http"]).default("stdio"),
   command: z.string(),
   args: z.array(z.string()),
+  /** Names of the saved keys. Their values are never returned. */
+  secretNames: z.array(z.string()).default([]),
   enabled: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -714,16 +718,24 @@ export const McpServerListResponseSchema = z.object({
 });
 export const McpServerResponseSchema = z.object({ server: McpServerSchema });
 
+/** Environment variables for a program, or headers for an online server. `null` removes one. */
+export const McpSecretsSchema = z
+  .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_-]{0,63}$/, "Key names use letters, digits, _ and -"), z.string().min(1).max(8_000).regex(/^[^\0\r\n]*$/, "Keys can't contain line breaks").nullable())
+  .refine((v) => Object.keys(v).length <= 16, "At most 16 keys");
+
 export const CreateMcpServerRequestSchema = z.object({
+  transport: z.enum(["stdio", "http"]).default("stdio"),
+  secrets: McpSecretsSchema.optional(),
   name: z.string().trim().regex(MCP_SERVER_NAME, "Use 1–24 lowercase letters, digits or dashes"),
-  command: z.string().trim().min(1).max(500),
+  command: z.string().trim().min(1).max(2_000),
   args: z.array(z.string().max(1000)).max(32).default([]),
 });
 export type CreateMcpServerRequest = z.input<typeof CreateMcpServerRequestSchema>;
 
 export const UpdateMcpServerRequestSchema = z
   .object({
-    command: z.string().trim().min(1).max(500).optional(),
+    command: z.string().trim().min(1).max(2_000).optional(),
+    secrets: McpSecretsSchema.optional(),
     args: z.array(z.string().max(1000)).max(32).optional(),
     enabled: z.boolean().optional(),
   })

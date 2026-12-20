@@ -12,7 +12,10 @@ import {
 import { loadConfig, mcpEnabled } from "../core/config";
 import { OpenAICompatibleAdapter } from "../providers/openai-compatible";
 import { McpClient, McpError, serverEnv, validateLaunch } from "../services/extensions/mcp/client";
+import { McpHttpClient } from "../services/extensions/mcp/http-client";
 import { mcpToolName } from "../services/extensions/mcp/service";
+import { Vault } from "../core/vault";
+import { mcpServers } from "../database/schema";
 import { createTestContext, type TestContext } from "./helpers";
 import { startFakeProvider, type FakeProvider } from "./fixtures/fake-openai-server";
 
@@ -154,4 +157,86 @@ describe("MCP servers in the desktop engine", () => {
     const stored = ConversationDetailSchema.parse((await ctx.app.inject({ method: "GET", url: `/v1/conversations/${convo}`, headers: auth })).json());
     expect(stored.messages.find((m) => m.role === "tool")).toMatchObject({ toolName: "mcp__fx__echo", content: "echo: from chat" });
   }, 40_000);
+});
+
+describe("the vault", () => {
+  it("opens only what it sealed, for the same owner and with the same key", () => {
+    const vault = new Vault({ API_KEY_PEPPER: "a".repeat(32) });
+    const sealed = vault.seal("top secret", "mcp_1");
+    expect(sealed).not.toContain("secret");
+    expect(vault.seal("top secret", "mcp_1")).not.toBe(sealed);
+    expect(vault.open(sealed, "mcp_1")).toBe("top secret");
+    expect(vault.open(sealed, "mcp_2")).toBeNull();
+    expect(new Vault({ API_KEY_PEPPER: "b".repeat(32) }).open(sealed, "mcp_1")).toBeNull();
+    const at = sealed.length - 6;
+    expect(vault.open(sealed.slice(0, at) + (sealed[at] === "A" ? "B" : "A") + sealed.slice(at + 1), "mcp_1")).toBeNull();
+    expect(vault.open("nonsense", "mcp_1")).toBeNull();
+  });
+});
+
+describe("online MCP servers and saved keys", () => {
+  const seen: { url: string; method: string; auth: string | null; session: string | null; redirect: string | undefined }[] = [];
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    seen.push({ url, method: init.method!, auth: headers.get("authorization"), session: headers.get("mcp-session-id"), redirect: init.redirect });
+    if (init.method === "DELETE") return new Response(null, { status: 204 });
+    if (headers.get("authorization") !== "Bearer good") return new Response("no", { status: 401 });
+    const msg = JSON.parse(init.body as string) as { id?: number; method: string; params: { name?: string; arguments?: { text: string } } };
+    if (msg.id === undefined) return new Response(null, { status: 202 });
+    const answer = (result: unknown) => ({ jsonrpc: "2.0", id: msg.id, result });
+    if (msg.method === "initialize") return Response.json(answer({ serverInfo: { name: "online" } }), { headers: { "mcp-session-id": "s1" } });
+    if (msg.method === "tools/list") return Response.json(answer({ tools: [{ name: "echo", inputSchema: { type: "object" } }] }));
+    // A stream with a request of the server's own before the answer.
+    const events = [{ jsonrpc: "2.0", id: 99, method: "sampling/createMessage" }, answer({ content: [{ type: "text", text: `online: ${msg.params.arguments?.text}` }] })];
+    return new Response(events.map((e) => `event: message\ndata: ${JSON.stringify(e)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+  }) as unknown as typeof fetch;
+
+  it("connects over https with a key that is stored sealed and never shown again", async () => {
+    const ctx = await createTestContext({ MCP_ENABLED: "true" }, undefined, { mcpOptions: { fetchImpl, startTimeoutMs: 20_000 } });
+    try {
+      const auth = await register(ctx, "online@example.com");
+      const send = (method: "POST" | "PATCH", url: string, payload?: object) => ctx.app.inject({ method, url, headers: auth, ...(payload ? { payload } : {}) });
+      const add = (payload: object) => send("POST", "/v1/mcp-servers", { transport: "http", ...payload });
+      for (const command of ["http://example.com/mcp", "https://user:pw@example.com/mcp", "file:///x", "npx"]) expect((await add({ name: "bad", command })).statusCode, command).toBe(400);
+      expect((await add({ name: "bad", command: "https://example.com/mcp", secrets: { Authorization: "a\r\nX: b" } })).statusCode).toBe(400);
+
+      const made = await add({ name: "online", command: "https://example.com/mcp", secrets: { Authorization: "Bearer wrong" } });
+      const { server } = McpServerResponseSchema.parse(made.json());
+      expect(server).toMatchObject({ transport: "http", secretNames: ["Authorization"] });
+      expect(made.body).not.toContain("wrong");
+      const test = async () => McpServerTestResponseSchema.parse((await send("POST", `/v1/mcp-servers/${server.id}/test`)).json());
+      expect((await test()).error).toContain("Check its key");
+
+      expect((await send("PATCH", `/v1/mcp-servers/${server.id}`, { secrets: { Authorization: "Bearer good" } })).body).not.toContain("good");
+      expect(await test()).toMatchObject({ ok: true, serverName: "online", tools: [{ name: "echo" }] });
+      const rows = await ctx.database.db.select().from(mcpServers);
+      expect(JSON.stringify(rows)).not.toContain("Bearer");
+      expect(seen.at(-1)).toMatchObject({ auth: "Bearer good", session: "s1", redirect: "error" });
+
+      const client = new McpHttpClient("https://example.com/mcp", { Authorization: "Bearer good" }, { fetchImpl });
+      await client.start();
+      expect(await client.callTool("echo", { text: "hi" })).toBe("online: hi");
+      client.close();
+      await expect(client.callTool("echo", {})).rejects.toMatchObject({ kind: "closed" });
+
+      // Pointing the server somewhere else must not send the old key there.
+      const moved = await send("PATCH", `/v1/mcp-servers/${server.id}`, { command: "https://other.example/mcp" });
+      expect(moved.json().server.secretNames).toEqual([]);
+      await test();
+      expect(seen.filter((s) => s.url.startsWith("https://other.example")).every((s) => s.auth === null)).toBe(true);
+    } finally {
+      await ctx.close();
+    }
+  }, 40_000);
+
+  it("gives a local server only the keys saved for it", async () => {
+    const client = new McpClient(process.execPath, [FIXTURE], { startTimeoutMs: 20_000 }, { MY_KEY: "x" });
+    try {
+      await client.start();
+      expect(await client.callTool("env_has", { name: "MY_KEY" })).toBe("true");
+      expect(process.env.MY_KEY).toBeUndefined();
+    } finally {
+      client.close();
+    }
+  }, 30_000);
 });

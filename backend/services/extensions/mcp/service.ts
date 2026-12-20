@@ -11,7 +11,9 @@ import { AppError } from "../../../core/errors";
 import type { Database } from "../../../database/client";
 import { mcpServers } from "../../../database/schema";
 import { ToolInputError, type ChatTool } from "../../chat/tools";
+import type { Vault } from "../../../core/vault";
 import { McpClient, McpError, validateLaunch, type McpClientOptions, type McpToolInfo } from "./client";
+import { McpHttpClient, validateUrl } from "./http-client";
 
 type Row = typeof mcpServers.$inferSelect;
 const IDLE_MS = 10 * 60_000;
@@ -21,8 +23,10 @@ function toServer(row: Row): McpServer {
   return {
     id: row.id,
     name: row.name,
+    transport: row.transport,
     command: row.command,
     args: row.args,
+    secretNames: row.secretNames,
     enabled: row.enabled,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -33,6 +37,8 @@ function toServer(row: Row): McpServer {
 export function mcpToolName(server: string, tool: string): string {
   return `mcp__${server}__${tool.replace(/[^A-Za-z0-9_-]/g, "_")}`.slice(0, 64);
 }
+
+const problemWith = (s: { transport: McpServer["transport"]; command: string; args: string[] }) => (s.transport === "http" ? validateUrl(s.command) : validateLaunch(s.command, s.args));
 
 interface Connection {
   client: McpClient;
@@ -53,8 +59,29 @@ export class McpService {
   constructor(
     private readonly db: Database,
     readonly enabled: boolean,
+    private readonly vault: Vault,
     private readonly clientOptions: McpClientOptions = {},
   ) {}
+
+  private open(row: Pick<Row, "id" | "secrets">): Record<string, string> {
+    if (!row.secrets) return {};
+    const plain = this.vault.open(row.secrets, row.id);
+    if (plain === null) throw new McpError("The saved keys for this server can't be read on this PC. Enter them again.", "spawn");
+    return JSON.parse(plain) as Record<string, string>;
+  }
+
+  /** The columns after applying a change; keys that aren't mentioned stay as they are. */
+  private seal(row: Pick<Row, "id" | "secrets">, change: Record<string, string | null>) {
+    let current: Record<string, string> = {};
+    try {
+      current = this.open(row);
+    } catch {
+      // Unreadable keys are replaced by the new ones.
+    }
+    const next = Object.fromEntries(Object.entries({ ...current, ...change }).filter((e): e is [string, string] => e[1] !== null));
+    const secretNames = Object.keys(next).sort();
+    return { secretNames, secrets: secretNames.length ? this.vault.seal(JSON.stringify(next), row.id) : null };
+  }
 
   private requireEnabled(): void {
     if (!this.enabled) throw new AppError("forbidden", "MCP servers can only run in the PexVeth desktop app");
@@ -68,7 +95,8 @@ export class McpService {
   async create(ownerId: string, input: CreateMcpServerRequest): Promise<McpServer> {
     this.requireEnabled();
     const args = input.args ?? [];
-    const invalid = validateLaunch(input.command, args);
+    const transport = input.transport ?? "stdio";
+    const invalid = problemWith({ transport, command: input.command, args });
     if (invalid) throw new AppError("validation_failed", invalid);
     const [{ n }] = (await this.db.select({ n: count() }).from(mcpServers).where(eq(mcpServers.ownerId, ownerId))) as [{ n: number }];
     if (Number(n) >= MCP_MAX_SERVERS) throw new AppError("conflict", `You can add at most ${MCP_MAX_SERVERS} MCP servers`);
@@ -77,9 +105,10 @@ export class McpService {
       .from(mcpServers)
       .where(and(eq(mcpServers.ownerId, ownerId), eq(mcpServers.name, input.name)));
     if (clash.length) throw new AppError("conflict", `An MCP server named "${input.name}" already exists`);
+    const id = createId("mcpServer");
     const [row] = await this.db
       .insert(mcpServers)
-      .values({ id: createId("mcpServer"), ownerId, name: input.name, command: input.command, args })
+      .values({ id, ownerId, name: input.name, transport, command: input.command, args: transport === "http" ? [] : args, ...this.seal({ id, secrets: null }, input.secrets ?? {}) })
       .returning();
     if (!row) throw new AppError("internal_error", "Could not add the MCP server");
     return toServer(row);
@@ -88,11 +117,15 @@ export class McpService {
   async update(ownerId: string, id: string, patch: UpdateMcpServerRequest): Promise<McpServer> {
     this.requireEnabled();
     const current = await this.get(ownerId, id);
-    const invalid = validateLaunch(patch.command ?? current.command, patch.args ?? current.args);
+    const { secrets, ...fields } = patch;
+    const invalid = problemWith({ transport: current.transport, command: fields.command ?? current.command, args: fields.args ?? current.args });
     if (invalid) throw new AppError("validation_failed", invalid);
+    // A saved key belongs to the address it was entered for; a new address must not receive it.
+    const moved = current.transport === "http" && fields.command !== undefined && new URL(fields.command).origin !== new URL(current.command).origin;
+    const keys = secrets || moved ? this.seal({ id, secrets: moved ? null : current.secrets }, secrets ?? {}) : {};
     const [row] = await this.db
       .update(mcpServers)
-      .set({ ...patch, updatedAt: new Date() })
+      .set({ ...fields, ...keys, updatedAt: new Date() })
       .where(and(eq(mcpServers.id, id), eq(mcpServers.ownerId, ownerId)))
       .returning();
     if (!row) throw new AppError("not_found", "MCP server not found");
@@ -127,7 +160,11 @@ export class McpService {
    */
   async chatTools(ownerId: string): Promise<ChatTool[]> {
     if (!this.enabled) return [];
-    const servers = (await this.list(ownerId)).filter((s) => s.enabled);
+    const servers = await this.db
+      .select()
+      .from(mcpServers)
+      .where(and(eq(mcpServers.ownerId, ownerId), eq(mcpServers.enabled, true)))
+      .orderBy(asc(mcpServers.name));
     const lists = await Promise.all(
       servers.map(async (s) => {
         try {
@@ -146,16 +183,16 @@ export class McpService {
     for (const id of [...this.connections.keys()]) this.stop(id);
   }
 
-  private async get(ownerId: string, id: string): Promise<McpServer> {
+  private async get(ownerId: string, id: string): Promise<Row> {
     const [row] = await this.db
       .select()
       .from(mcpServers)
       .where(and(eq(mcpServers.id, id), eq(mcpServers.ownerId, ownerId)));
     if (!row) throw new AppError("not_found", "MCP server not found");
-    return toServer(row);
+    return row;
   }
 
-  private toChatTool(server: McpServer, tool: McpToolInfo): ChatTool {
+  private toChatTool(server: Row, tool: McpToolInfo): ChatTool {
     const description = `[MCP server "${server.name}"] ${tool.description || tool.name}`.slice(0, DESCRIPTION_MAX);
     return {
       definition: { name: mcpToolName(server.name, tool.name), description, parameters: tool.inputSchema },
@@ -178,8 +215,8 @@ export class McpService {
     };
   }
 
-  private async connect(server: McpServer): Promise<Connection> {
-    const launch = JSON.stringify([server.command, server.args]);
+  private async connect(server: Row): Promise<Connection> {
+    const launch = JSON.stringify([server.command, server.args, server.secrets]);
     const existing = this.connections.get(server.id);
     if (existing && existing.client.running && existing.launch === launch) {
       this.touch(server.id);
@@ -189,7 +226,9 @@ export class McpService {
     const inflight = this.starting.get(server.id);
     if (inflight) return inflight;
     const start = (async () => {
-      const client = new McpClient(server.command, server.args, this.clientOptions);
+      const keys = this.open(server);
+      const client =
+        server.transport === "http" ? new McpHttpClient(server.command, keys, this.clientOptions) : new McpClient(server.command, server.args, this.clientOptions, keys);
       try {
         await client.start();
         const tools = await client.listTools();

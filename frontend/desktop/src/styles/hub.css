@@ -872,3 +872,14 @@
   gap: 6px;
   margin-top: var(--pv-space-3);
 }
+
+.mcp__key {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+  margin-bottom: var(--pv-space-2);
+}
+.mcp__key .input {
+  min-width: 0;
+  flex: 1;
+}

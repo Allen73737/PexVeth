@@ -282,7 +282,7 @@ key, 502 if Groq fails.
 | Method & path | Body | Success |
 |---|---|---|
 | `GET /v1/mcp-servers` | none | `{ servers, available }`. `available` is false when this engine can't run MCP servers |
-| `POST /v1/mcp-servers` | `{ name (a-z0-9-, ≤ 24), command, args?: string[] (≤ 32) }` | 201 `{ server }`; 403 if not available; 409 on a duplicate name or more than 10 servers |
+| `POST /v1/mcp-servers` | `{ name (a-z0-9-, ≤ 24), transport?: "stdio" \| "http", command (program or address), args?: string[] (≤ 32), secrets?: { NAME: value } }`; only `secretNames` are ever returned | 201 `{ server }`; 403 if not available; 409 on a duplicate name or more than 10 servers |
 | `PATCH /v1/mcp-servers/:id` | `{ command?, args?, enabled? }` | `{ server }` (a running server is stopped) |
 | `DELETE /v1/mcp-servers/:id` | none | 204 (the server is stopped) |
 | `POST /v1/mcp-servers/:id/test` | none | `{ ok, serverName?, tools: [{ name, description }], error? }`. This starts the server |

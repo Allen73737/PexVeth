@@ -5,6 +5,11 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (online MCP servers and keys)
+- Add MCP servers that live **online**, not only programs on this PC.
+- Save the **keys** a server needs. They are encrypted with a key kept in Windows Credential Manager,
+  given only to that server, and never shown again. Changing a server's address forgets its keys.
+
 ### Added (real terminals and AI coding tools)
 - Studio has real terminals: full-screen programs, colours, arrow keys, several tabs. The **Commands** tab
   keeps the simple runner that the assistant uses.

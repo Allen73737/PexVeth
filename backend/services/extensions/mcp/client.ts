@@ -72,8 +72,8 @@ export function validateLaunch(command: string, args: string[]): string | null {
 }
 
 /** On Windows, `npx`, `uvx` and other .cmd shims only start through cmd.exe; arguments are quoted, never interpreted. */
-function launch(command: string, args: string[]): ChildProcessWithoutNullStreams {
-  const options = { cwd: homedir(), env: serverEnv(), windowsHide: true, stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"] };
+function launch(command: string, args: string[], env: Record<string, string>): ChildProcessWithoutNullStreams {
+  const options = { cwd: homedir(), env: { ...serverEnv(), ...env }, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] as ["pipe", "pipe", "pipe"] };
   if (process.platform === "win32") {
     const line = [command, ...args].map((p) => (/[\s]/.test(p) || p === "" ? `"${p}"` : p)).join(" ");
     return spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { ...options, windowsVerbatimArguments: true });
@@ -87,7 +87,9 @@ export interface McpClientOptions {
   startTimeoutMs?: number;
   callTimeoutMs?: number;
   /** Tests launch the fixture through Node directly. */
-  spawnImpl?: (command: string, args: string[]) => ChildProcessWithoutNullStreams;
+  spawnImpl?: (command: string, args: string[], env: Record<string, string>) => ChildProcessWithoutNullStreams;
+  /** Tests replace the network for online servers. */
+  fetchImpl?: typeof fetch;
 }
 
 export class McpClient {
@@ -103,6 +105,8 @@ export class McpClient {
     private readonly command: string,
     private readonly args: string[],
     private readonly options: McpClientOptions = {},
+    /** Environment variables the user set for this server, such as its API key. */
+    private readonly env: Record<string, string> = {},
   ) {}
 
   get running(): boolean {
@@ -112,7 +116,7 @@ export class McpClient {
   async start(): Promise<void> {
     const invalid = validateLaunch(this.command, this.args);
     if (invalid) throw new McpError(invalid, "spawn");
-    const child = (this.options.spawnImpl ?? launch)(this.command, this.args);
+    const child = (this.options.spawnImpl ?? launch)(this.command, this.args, this.env);
     this.child = child;
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => this.onData(chunk));
@@ -120,14 +124,14 @@ export class McpClient {
     child.stderr.on("data", (chunk: string) => (this.stderr = (this.stderr + chunk).slice(-STDERR_TAIL)));
     const spawnFailed = new Promise<never>((_, reject) => child.once("error", (e) => reject(new McpError(`Could not start "${this.command}": ${e.message}`, "spawn"))));
     child.once("exit", (code) => this.onExit(code));
-    const init = this.request(
-      "initialize",
-      { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "PexVeth", version: "0.1.0" } },
-      this.options.startTimeoutMs ?? 60_000,
-    );
-    const result = (await Promise.race([init, spawnFailed])) as { serverInfo?: { name?: string } } | undefined;
+    await Promise.race([this.handshake(this.options.startTimeoutMs ?? 60_000), spawnFailed]);
+  }
+
+  protected async handshake(timeoutMs: number): Promise<void> {
+    const params = { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "PexVeth", version: "0.1.0" } };
+    const result = (await this.request("initialize", params, timeoutMs)) as { serverInfo?: { name?: string } } | undefined;
     this.serverName = typeof result?.serverInfo?.name === "string" ? result.serverInfo.name : "";
-    this.notify("notifications/initialized");
+    await this.notify("notifications/initialized");
   }
 
   async listTools(): Promise<McpToolInfo[]> {
@@ -179,7 +183,7 @@ export class McpClient {
     }, 1_500).unref();
   }
 
-  private request(method: string, params: unknown, timeoutMs = 30_000): Promise<unknown> {
+  protected request(method: string, params: unknown, timeoutMs = 30_000): Promise<unknown> {
     if (!this.child || this.closed) return Promise.reject(new McpError("The MCP server is not running.", "closed"));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
@@ -192,7 +196,7 @@ export class McpClient {
     });
   }
 
-  private notify(method: string, params?: unknown): void {
+  protected notify(method: string, params?: unknown): void | Promise<void> {
     this.write({ jsonrpc: "2.0", method, ...(params === undefined ? {} : { params }) });
   }
 

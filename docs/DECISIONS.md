@@ -224,3 +224,11 @@ user trusted in a native dialog, the same rule as single commands. Other AI codi
 name from a fixed list in Rust, so a page can't pass a program path, and they run in a terminal because
 that is the interface all of them have. They keep their own approval prompts; PexVeth does not answer
 those for the user. Agents that use the PC still can't reach any terminal (D-019).
+
+### D-023 · 2026-12-21 · Accepted: Keys for other services are sealed in the database
+MCP keys (and, later, email passwords) are encrypted with AES-256-GCM before they are stored. The key is
+derived from the engine secret in Windows Credential Manager, so a copied database file reveals nothing.
+Each value is tied to its row. The engine can use a secret; no endpoint returns one, only its name.
+Online MCP servers need https (http only for this PC), redirects are refused, and moving a server to
+another address drops its keys, because each of those could hand a key to the wrong site. Servers that
+need a browser sign-in (OAuth) are not supported yet.

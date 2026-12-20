@@ -23,6 +23,8 @@ const auth: AuthResponse = {
 const server = (over: Partial<McpServer> = {}): McpServer => ({
   id: "mcp_1",
   name: "files",
+  transport: "stdio",
+  secretNames: [],
   command: "npx",
   args: ["-y", "@modelcontextprotocol/server-filesystem", "C:\\docs"],
   enabled: true,
@@ -141,5 +143,42 @@ describe("MCP servers tab", () => {
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Remove MCP server" })).getByRole("button", { name: "Remove server" }));
     expect(await screen.findByText("No MCP servers yet")).toBeTruthy();
     expect(calls).toEqual(['PATCH {"enabled":false}', "DELETE"]);
+  });
+
+  it("adds an online server with a key, and later replaces it without ever showing it", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    let servers: McpServer[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.body && url.includes("/v1/mcp-servers")) {
+        bodies.push(JSON.parse(init.body as string));
+        servers = [server({ name: "docs", transport: "http", command: "https://example.com/mcp", args: [], secretNames: ["Authorization"] })];
+        return json(200, { server: servers[0] });
+      }
+      if (url.endsWith("/v1/mcp-servers")) return json(200, { servers, available: true });
+      if (url.endsWith("/v1/skills")) return json(200, { skills: [] });
+      throw new Error(`unexpected ${url}`);
+    });
+    await renderMcp();
+    fireEvent.click((await screen.findAllByRole("button", { name: "Add server" }))[0]!);
+    const form = within(await screen.findByRole("dialog", { name: "Add MCP server" }));
+    fireEvent.change(form.getByLabelText("Name"), { target: { value: "docs" } });
+    fireEvent.click(form.getByRole("radio", { name: "Online" }));
+    fireEvent.change(form.getByLabelText("Address"), { target: { value: "http://example.com/mcp" } });
+    fireEvent.click(form.getByRole("button", { name: "Add a key" }));
+    expect((form.getByLabelText("Key 1 name") as HTMLInputElement).value).toBe("Authorization");
+    expect((form.getByLabelText("Key 1 value") as HTMLInputElement).type).toBe("password");
+    fireEvent.change(form.getByLabelText("Key 1 value"), { target: { value: "Bearer k" } });
+    fireEvent.click(form.getByRole("button", { name: "Add server" }));
+    expect((await form.findByRole("alert")).textContent).toMatch(/https/);
+    fireEvent.change(form.getByLabelText("Address"), { target: { value: "https://example.com/mcp" } });
+    fireEvent.click(form.getByRole("button", { name: "Add server" }));
+    await waitFor(() => expect(bodies[0]).toEqual({ name: "docs", transport: "http", command: "https://example.com/mcp", secrets: { Authorization: "Bearer k" } }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit docs" }));
+    const edit = within(await screen.findByRole("dialog", { name: "Edit MCP server" }));
+    expect(edit.getByText("saved")).toBeTruthy();
+    fireEvent.click(edit.getByRole("button", { name: "Remove key Authorization" }));
+    fireEvent.click(edit.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bodies[1]).toEqual({ command: "https://example.com/mcp", secrets: { Authorization: null } }));
   });
 });

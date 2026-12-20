@@ -35,6 +35,13 @@ export function launchProblem(name: string, command: string, args: string[]): st
   return null;
 }
 
+/** Mirrors validateUrl in the engine. */
+export function urlProblem(name: string, url: string): string | null {
+  if (!MCP_SERVER_NAME.test(name)) return launchProblem(name, "x", []);
+  if (!/^https:\/\/[^\s]+$/i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)[:/]/i.test(url)) return "Enter the server's full address, starting with https://";
+  return null;
+}
+
 export function McpPanel() {
   const queryClient = useQueryClient();
   const list = useQuery({
@@ -88,8 +95,8 @@ export function McpPanel() {
             MCP servers
           </h2>
           <p className="panel__hint">
-            Add tools from Model Context Protocol servers to Chat&apos;s agent mode. A server is a program that runs on this PC with your Windows permissions. Only add servers
-            you trust. PexVeth asks before every call to one of their tools.
+            Add tools from Model Context Protocol servers to Chat&apos;s agent mode. A server is either a program that runs on this PC with your Windows permissions, or a service
+            online. Only add servers you trust. PexVeth asks before every call to one of their tools.
           </p>
         </div>
         {available && (
@@ -172,7 +179,7 @@ export function McpPanel() {
       )}
       {available && (
         <p className="panel__hint mcp__note">
-          <ShieldAlert size={13} aria-hidden /> Servers start only when Chat needs their tools, get no PexVeth keys or secrets, and stop after 10 idle minutes.
+          <ShieldAlert size={13} aria-hidden /> Servers start only when Chat needs their tools, get only the keys you save for them, and stop after 10 idle minutes. Saved keys are encrypted.
         </p>
       )}
 
@@ -213,14 +220,19 @@ function ServerForm({ existing, onDone, onCancel }: { existing: McpServer | null
   const [name, setName] = useState(existing?.name ?? "");
   const [command, setCommand] = useState(existing?.command ?? "");
   const [args, setArgs] = useState(existing?.args.join("\n") ?? "");
+  const [transport, setTransport] = useState(existing?.transport ?? "stdio");
+  const online = transport === "http";
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [added, setAdded] = useState<{ name: string; value: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const save = useMutation({
     mutationFn: async () => {
-      const body = { command: command.trim(), args: parseArgs(args) };
+      const secrets = { ...Object.fromEntries(removed.map((k) => [k, null])), ...Object.fromEntries(added.filter((k) => k.name.trim() && k.value).map((k) => [k.name.trim(), k.value])) };
+      const body = { command: command.trim(), ...(online ? {} : { args: parseArgs(args) }), ...(Object.keys(secrets).length ? { secrets } : {}) };
       return McpServerResponseSchema.parse(
         existing
           ? await sessionActions.request(serverPath(existing.id), { method: "PATCH", body })
-          : await sessionActions.request(API_PATHS.mcpServers, { method: "POST", body: { name: name.trim(), ...body } }),
+          : await sessionActions.request(API_PATHS.mcpServers, { method: "POST", body: { name: name.trim(), ...(online ? { transport } : {}), ...body } }),
       ).server;
     },
     onSuccess: (s) => {
@@ -231,7 +243,8 @@ function ServerForm({ existing, onDone, onCancel }: { existing: McpServer | null
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const problem = launchProblem(existing ? existing.name : name.trim(), command, parseArgs(args));
+    const called = existing ? existing.name : name.trim();
+    const problem = online ? urlProblem(called, command.trim()) : launchProblem(called, command, parseArgs(args));
     if (problem) return setError(problem);
     setError(null);
     save.mutate();
@@ -252,13 +265,22 @@ function ServerForm({ existing, onDone, onCancel }: { existing: McpServer | null
           <input id="mcp-name" className="input" autoFocus maxLength={24} placeholder="files" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} />
         </div>
       )}
+      {!existing && (
+        <div className="segmented" role="radiogroup" aria-label="Where it runs">
+          {(["stdio", "http"] as const).map((t) => (
+            <button key={t} type="button" role="radio" aria-checked={transport === t} aria-selected={transport === t} className="segmented__item" onClick={() => setTransport(t)}>
+              {t === "stdio" ? "On this PC" : "Online"}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="field">
         <label className="field__label" htmlFor="mcp-command">
-          Program
+          {online ? "Address" : "Program"}
         </label>
-        <input id="mcp-command" className="input input--code" spellCheck={false} placeholder="npx" value={command} onChange={(e) => setCommand(e.target.value)} />
+        <input id="mcp-command" className="input input--code" spellCheck={false} placeholder={online ? "https://example.com/mcp" : "npx"} value={command} onChange={(e) => setCommand(e.target.value)} />
       </div>
-      <div className="field">
+      <div className="field" hidden={online}>
         <label className="field__label" htmlFor="mcp-args">
           Arguments <span className="field__optional">one per line</span>
         </label>
@@ -271,8 +293,40 @@ function ServerForm({ existing, onDone, onCancel }: { existing: McpServer | null
           value={args}
           onChange={(e) => setArgs(e.target.value)}
         />
-        <small className="field__hint">Runs without a shell, so no quotes, pipes or variables. Environment variables (API keys) are not passed to the server.</small>
+        <small className="field__hint">Runs without a shell, so no quotes, pipes or variables.</small>
       </div>
+      <fieldset className="field">
+        <legend className="field__label">
+          Keys <span className="field__optional">{online ? "sent as headers" : "environment variables"}</span>
+        </legend>
+        {existing?.secretNames
+          .filter((k) => !removed.includes(k))
+          .map((k) => (
+            <div key={k} className="mcp__key">
+              <code>{k}</code>
+              <span className="muted">saved</span>
+              <IconButton label={`Remove key ${k}`} onClick={() => setRemoved([...removed, k])}>
+                <X size={13} />
+              </IconButton>
+            </div>
+          ))}
+        {added.map((k, i) => {
+          const change = (patch: Partial<typeof k>) => setAdded(added.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+          return (
+            <div key={i} className="mcp__key">
+              <input className="input input--code" aria-label={`Key ${i + 1} name`} spellCheck={false} placeholder={online ? "Authorization" : "API_KEY"} value={k.name} onChange={(e) => change({ name: e.target.value })} />
+              <input className="input" type="password" autoComplete="off" aria-label={`Key ${i + 1} value`} placeholder={online ? "Bearer …" : "Value"} value={k.value} onChange={(e) => change({ value: e.target.value })} />
+              <IconButton label={`Discard key ${i + 1}`} onClick={() => setAdded(added.filter((_, j) => j !== i))}>
+                <X size={13} />
+              </IconButton>
+            </div>
+          );
+        })}
+        <Button type="button" size="sm" icon={<Plus size={13} />} onClick={() => setAdded([...added, { name: online && !added.length && !existing ? "Authorization" : "", value: "" }])}>
+          Add a key
+        </Button>
+        <small className="field__hint">Encrypted on this PC and given only to this server. You can replace a saved key, but not read it back.</small>
+      </fieldset>
       {error && (
         <p className="auth__error" role="alert">
           {error}
