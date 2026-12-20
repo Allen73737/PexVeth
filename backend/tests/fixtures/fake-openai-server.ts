@@ -22,6 +22,7 @@ export const FAKE_MODELS = [
   { id: "tool-model", pricing: { prompt: "0", completion: "0" } },
   // Detected as image-capable from its name.
   { id: "vision-model", pricing: { prompt: "0", completion: "0" } },
+  { id: "vision-tool-model", pricing: { prompt: "0", completion: "0" } },
   { id: "text-embedding-3-small" },
   { id: "free-embed", pricing: { prompt: "0", completion: "0" } },
   { id: "short-embed", pricing: { prompt: "0", completion: "0" } },
@@ -72,9 +73,9 @@ export async function startFakeProvider(options: { flakyOnce?: string[] } = {}):
     }
 
     // "TOOL <name> <json args>" in the latest user message picks the tool; otherwise the first offered.
-    const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
+    const lastUser = [...body.messages].reverse().find((m) => m.role === "user" && typeof m.content === "string");
     const directive = typeof lastUser?.content === "string" ? /^TOOL (\w+)\s*(.*)$/s.exec(lastUser.content) : null;
-    const tool = body.model === "tool-model" && (directive?.[1] ?? body.tools?.[0]?.function.name);
+    const tool = body.model.endsWith("tool-model") && (directive?.[1] ?? body.tools?.[0]?.function.name);
     const toolArgs = directive ? directive[2] || "{}" : '{"city":"Paris"}';
     const afterUser = body.messages.slice(body.messages.lastIndexOf(lastUser!) + 1);
     const answeredTool = afterUser.some((m) => m.role === "tool");

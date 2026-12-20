@@ -35,6 +35,9 @@ windows-core = "0.62"
 tauri-plugin-global-shortcut = "2"
 # Studio's real terminals (ConPTY).
 portable-pty = "0.9"
+# Pictures of a window for agents. Both were already in the build through Tauri.
+png = "0.18"
+base64 = "0.23"
 
 [dev-dependencies]
 tempfile = "3"

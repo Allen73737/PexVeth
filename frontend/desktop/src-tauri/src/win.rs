@@ -58,6 +58,45 @@ pub unsafe fn CoTaskMemFree(pv: Option<*const core::ffi::c_void>) {
     unsafe { CoTaskMemFree(pv.unwrap_or(core::mem::zeroed()) as _) }
 }
 #[inline]
+pub unsafe fn CreateCompatibleDC(hdc: Option<HDC>) -> HDC {
+    windows_core::link!("gdi32.dll" "system" fn CreateCompatibleDC(hdc : HDC) -> HDC);
+    unsafe { CreateCompatibleDC(hdc.unwrap_or(core::mem::zeroed()) as _) }
+}
+#[inline]
+pub unsafe fn CreateDIBSection(
+    hdc: Option<HDC>,
+    pbmi: *const BITMAPINFO,
+    usage: DIB_USAGE,
+    ppvbits: *mut *mut core::ffi::c_void,
+    hsection: Option<HANDLE>,
+    offset: u32,
+) -> windows_core::Result<HBITMAP> {
+    windows_core::link!("gdi32.dll" "system" fn CreateDIBSection(hdc : HDC, pbmi : *const BITMAPINFO, usage : DIB_USAGE, ppvbits : *mut *mut core::ffi::c_void, hsection : HANDLE, offset : u32) -> HBITMAP);
+    let result__ = unsafe {
+        CreateDIBSection(
+            hdc.unwrap_or(core::mem::zeroed()) as _,
+            pbmi,
+            usage,
+            ppvbits as _,
+            hsection.unwrap_or(core::mem::zeroed()) as _,
+            offset,
+        )
+    };
+    (!result__.is_invalid())
+        .then_some(result__)
+        .ok_or_else(windows_core::Error::from_thread)
+}
+#[inline]
+pub unsafe fn DeleteDC(hdc: HDC) -> windows_core::BOOL {
+    windows_core::link!("gdi32.dll" "system" fn DeleteDC(hdc : HDC) -> windows_core::BOOL);
+    unsafe { DeleteDC(hdc) }
+}
+#[inline]
+pub unsafe fn DeleteObject(ho: HGDIOBJ) -> windows_core::BOOL {
+    windows_core::link!("gdi32.dll" "system" fn DeleteObject(ho : HGDIOBJ) -> windows_core::BOOL);
+    unsafe { DeleteObject(ho) }
+}
+#[inline]
 pub unsafe fn DwmGetWindowAttribute(
     hwnd: HWND,
     dwattribute: DWMWINDOWATTRIBUTE,
@@ -89,6 +128,11 @@ pub unsafe fn GetWindow(hwnd: HWND, ucmd: GET_WINDOW_CMD) -> windows_core::Resul
     (!result__.is_invalid())
         .then_some(result__)
         .ok_or_else(windows_core::Error::from_thread)
+}
+#[inline]
+pub unsafe fn GetWindowRect(hwnd: HWND, lprect: *mut RECT) -> windows_core::Result<()> {
+    windows_core::link!("user32.dll" "system" fn GetWindowRect(hwnd : HWND, lprect : *mut RECT) -> windows_core::BOOL);
+    unsafe { GetWindowRect(hwnd, lprect as _).ok() }
 }
 #[inline]
 pub unsafe fn GetWindowTextW(hwnd: HWND, lpstring: &mut [u16]) -> i32 {
@@ -134,6 +178,15 @@ pub unsafe fn OpenProcess(
         .ok_or_else(windows_core::Error::from_thread)
 }
 #[inline]
+pub unsafe fn PrintWindow(
+    hwnd: HWND,
+    hdcblt: HDC,
+    nflags: PRINT_WINDOW_FLAGS,
+) -> windows_core::BOOL {
+    windows_core::link!("user32.dll" "system" fn PrintWindow(hwnd : HWND, hdcblt : HDC, nflags : PRINT_WINDOW_FLAGS) -> windows_core::BOOL);
+    unsafe { PrintWindow(hwnd, hdcblt, nflags) }
+}
+#[inline]
 pub unsafe fn QueryFullProcessImageNameW(
     hprocess: HANDLE,
     dwflags: PROCESS_NAME_FORMAT,
@@ -172,6 +225,11 @@ where
         )
         .and_then(|| windows_core::Type::from_abi(result__))
     }
+}
+#[inline]
+pub unsafe fn SelectObject(hdc: HDC, h: HGDIOBJ) -> HGDIOBJ {
+    windows_core::link!("gdi32.dll" "system" fn SelectObject(hdc : HDC, h : HGDIOBJ) -> HGDIOBJ);
+    unsafe { SelectObject(hdc, h) }
 }
 #[inline]
 pub unsafe fn SendInput(pinputs: &[INPUT], cbsize: i32) -> u32 {
@@ -233,6 +291,36 @@ pub unsafe fn WindowFromPoint(point: POINT) -> HWND {
 }
 pub const BHID_EnumItems: windows_core::GUID =
     windows_core::GUID::from_u128(0x94f60519_2850_4924_aa5a_d15e84868039);
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BITMAPINFO {
+    pub bmiHeader: BITMAPINFOHEADER,
+    pub bmiColors: [RGBQUAD; 1],
+}
+impl Default for BITMAPINFO {
+    fn default() -> Self {
+        unsafe { core::mem::zeroed() }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BITMAPINFOHEADER {
+    pub biSize: u32,
+    pub biWidth: i32,
+    pub biHeight: i32,
+    pub biPlanes: u16,
+    pub biBitCount: u16,
+    pub biCompression: u32,
+    pub biSizeImage: u32,
+    pub biXPelsPerMeter: i32,
+    pub biYPelsPerMeter: i32,
+    pub biClrUsed: u32,
+    pub biClrImportant: u32,
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct BI_COMPRESSION(pub u32);
+pub const BI_RGB: BI_COMPRESSION = BI_COMPRESSION(0u32);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CLSCTX(pub u32);
@@ -309,6 +397,10 @@ impl core::ops::Not for COINIT {
 pub const COINIT_MULTITHREADED: COINIT = COINIT(0i32);
 pub const CUIAutomation: windows_core::GUID =
     windows_core::GUID::from_u128(0xff48dba4_60ef_4201_aa87_54103eef594e);
+pub const DIB_RGB_COLORS: DIB_USAGE = DIB_USAGE(0u32);
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DIB_USAGE(pub u32);
 pub const DWMWA_CLOAKED: DWMWINDOWATTRIBUTE = DWMWINDOWATTRIBUTE(14i32);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -349,6 +441,73 @@ pub struct HARDWAREINPUT {
     pub uMsg: u32,
     pub wParamL: u16,
     pub wParamH: u16,
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HBITMAP(pub *mut core::ffi::c_void);
+impl HBITMAP {
+    pub fn is_invalid(&self) -> bool {
+        self.0 == -1 as _ || self.0 == 0 as _
+    }
+}
+impl windows_core::Free for HBITMAP {
+    #[inline]
+    unsafe fn free(&mut self) {
+        if !self.is_invalid() {
+            windows_core::link!("gdi32.dll" "system" fn DeleteObject(ho : *mut core::ffi::c_void) -> i32);
+            unsafe {
+                DeleteObject(self.0);
+            }
+        }
+    }
+}
+impl Default for HBITMAP {
+    fn default() -> Self {
+        unsafe { core::mem::zeroed() }
+    }
+}
+impl windows_core::imp::CanInto<HGDIOBJ> for HBITMAP {}
+impl From<HBITMAP> for HGDIOBJ {
+    fn from(value: HBITMAP) -> Self {
+        Self(value.0)
+    }
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HDC(pub *mut core::ffi::c_void);
+impl HDC {
+    pub fn is_invalid(&self) -> bool {
+        self.0 == -1 as _ || self.0 == 0 as _
+    }
+}
+impl Default for HDC {
+    fn default() -> Self {
+        unsafe { core::mem::zeroed() }
+    }
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HGDIOBJ(pub *mut core::ffi::c_void);
+impl HGDIOBJ {
+    pub fn is_invalid(&self) -> bool {
+        self.0 == -1 as _ || self.0 == 0 as _
+    }
+}
+impl windows_core::Free for HGDIOBJ {
+    #[inline]
+    unsafe fn free(&mut self) {
+        if !self.is_invalid() {
+            windows_core::link!("gdi32.dll" "system" fn DeleteObject(ho : *mut core::ffi::c_void) -> i32);
+            unsafe {
+                DeleteObject(self.0);
+            }
+        }
+    }
+}
+impl Default for HGDIOBJ {
+    fn default() -> Self {
+        unsafe { core::mem::zeroed() }
+    }
 }
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -6161,6 +6320,9 @@ pub struct POINT {
 }
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PRINT_WINDOW_FLAGS(pub u32);
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PROCESS_ACCESS_RIGHTS(pub u32);
 impl PROCESS_ACCESS_RIGHTS {
     pub const fn contains(&self, other: Self) -> bool {
@@ -6200,6 +6362,7 @@ impl core::ops::Not for PROCESS_ACCESS_RIGHTS {
 pub struct PROCESS_NAME_FORMAT(pub u32);
 pub const PROCESS_NAME_WIN32: PROCESS_NAME_FORMAT = PROCESS_NAME_FORMAT(0u32);
 pub const PROCESS_QUERY_LIMITED_INFORMATION: PROCESS_ACCESS_RIGHTS = PROCESS_ACCESS_RIGHTS(4096u32);
+pub const PW_RENDERFULLCONTENT: u32 = 2u32;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct RECT {
@@ -6207,6 +6370,14 @@ pub struct RECT {
     pub top: i32,
     pub right: i32,
     pub bottom: i32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RGBQUAD {
+    pub rgbBlue: u8,
+    pub rgbGreen: u8,
+    pub rgbRed: u8,
+    pub rgbReserved: u8,
 }
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

@@ -5,6 +5,12 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (agents that see)
+- An agent using your PC can ask for a **picture of the window** it works in, for apps that list no
+  buttons, and click a spot in it. This needs a model that reads images. PexVeth asks before the first
+  picture of each window and before every such click, takes none while a password field is showing, and
+  never stores them.
+
 ### Added (online MCP servers and keys)
 - Add MCP servers that live **online**, not only programs on this PC.
 - Save the **keys** a server needs. They are encrypted with a key kept in Windows Credential Manager,

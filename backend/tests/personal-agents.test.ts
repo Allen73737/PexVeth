@@ -225,3 +225,28 @@ describe("routines", () => {
     expect(listed.find((a) => a.id === free.id)?.routine?.nextAt).toBe("2026-12-06T08:00:00.000Z");
   });
 });
+
+describe("seeing the screen", () => {
+  const image = `data:image/png;base64,${"A".repeat(40)}`;
+  const actions = () => {
+    const tool = (fake.calls.filter((c) => c.path === "/chat/completions").at(-1)!.tools as unknown as { function: { name: string; parameters: { properties: { action: { enum: string[] } } } } }[]).find((t) => t.function.name === "use_computer");
+    return tool?.function.parameters.properties.action.enum;
+  };
+
+  it("offers pictures only to a model that can read them, and never stores one", async () => {
+    const blind = await chatWith((await make({ tools: ["computer"] })).id);
+    await call("POST", `/v1/conversations/${blind}/reply`, { content: "SAY hi", model: "auto", computer: true });
+    expect(actions()).toEqual(["look", "open", "switch", "click", "type", "key"]);
+
+    const id = await chatWith((await make({ tools: ["computer"], modelRef: "openrouter:vision-tool-model" })).id);
+    await call("POST", `/v1/conversations/${id}/reply`, { content: 'TOOL use_computer {"action":"see"}', model: "auto", computer: true });
+    expect(actions()).toContain("see");
+    const open = (await detail(id)).messages.at(-1)!;
+    expect((await call("POST", `/v1/conversations/${id}/reply`, { model: "auto", computer: true, toolDecisions: [{ id: open.toolCalls![0]!.id, approve: true, output: "Window", image }] })).body).not.toContain('"error"');
+    expect(JSON.stringify(lastCall().messages)).toContain(image);
+    expect(JSON.stringify(await detail(id))).not.toContain(image);
+    // So the next message doesn't send it again.
+    await call("POST", `/v1/conversations/${id}/reply`, { content: "SAY done", model: "auto", computer: true });
+    expect(JSON.stringify(lastCall().messages)).not.toContain(image);
+  });
+});

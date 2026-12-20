@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
+use base64::Engine as _;
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::companion::{self, Companion, Look};
@@ -598,7 +599,7 @@ pub async fn computer_grant(app: AppHandle, look: Look) -> Result<bool, CommandE
             "Let this agent use your computer?",
             format!(
                 "{name} wants to open apps, click and type on this PC for up to {GRANT_MINUTES} minutes.\n\n\
-                 The text in the window it works in is sent to the AI model it uses.\n\n\
+                 The text in the window it works in is sent to the AI model it uses. It asks before sending a picture.\n\n\
                  Press Esc at any time to stop it. It asks before sending, buying or deleting, and can't use password fields, terminals, code editors or Windows settings."
             ),
         );
@@ -621,8 +622,20 @@ pub fn computer_stop(computer: State<'_, Computer>) {
 }
 
 #[tauri::command]
-pub async fn computer_act(app: AppHandle, action: Action) -> Result<String, CommandError> {
-    blocking(app.clone(), move |_| Ok(app.state::<Computer>().act(action)?)).await
+pub async fn computer_act(app: AppHandle, action: Action) -> Result<ComputerResult, CommandError> {
+    blocking(app.clone(), move |_| {
+        let done = app.state::<Computer>().act(action)?;
+        let picture = done.picture.map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)));
+        Ok(ComputerResult { text: done.text, picture })
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct ComputerResult {
+    text: String,
+    /// A data: URL.
+    picture: Option<String>,
 }
 
 #[tauri::command]

@@ -232,3 +232,11 @@ Each value is tied to its row. The engine can use a secret; no endpoint returns 
 Online MCP servers need https (http only for this PC), redirects are refused, and moving a server to
 another address drops its keys, because each of those could hand a key to the wrong site. Servers that
 need a browser sign-in (OAuth) are not supported yet.
+
+### D-024 · 2026-12-21 · Accepted: Pictures of a window, as a second choice
+This extends D-019 for apps that expose no controls. Text stays first, because it is cheaper and its
+controls have names that can be checked. A picture shows only the chosen window, drawn by Windows, so
+nothing behind or over it is included. It is refused when the window shows a password field or wasn't read
+completely, and the user is asked once per window in each permission. A spot in a picture has no name, so
+every click on one asks, with the character standing on it. Pictures go to the model for one answer and are
+never saved. The actions are offered only when the agent's model can read images.

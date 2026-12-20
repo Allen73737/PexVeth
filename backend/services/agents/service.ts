@@ -147,7 +147,7 @@ export class AgentService {
   }
 
   /** Only the tools chosen for this agent. Approval rules are the tools' own and can't be relaxed here. */
-  async toolset(agent: AgentRow, use: { router: ChatRouter; allowPaid: boolean; computer?: boolean }): Promise<ChatTool[]> {
+  async toolset(agent: AgentRow, use: { router: ChatRouter; allowPaid: boolean; computer?: boolean; sees?: boolean }): Promise<ChatTool[]> {
     const has = (tool: AgentTool) => agent.tools.includes(tool);
     const team = has("team")
       ? await this.db
@@ -164,7 +164,7 @@ export class AgentService {
       ...(has("wikipedia") ? [wikipediaTool] : []),
       ...(has("weather") ? [weatherTool] : []),
       ...(team.length ? [teamTool(this.db, team, use.router, use.allowPaid)] : []),
-      ...(has("computer") && use.computer ? [computerTool] : []),
+      ...(has("computer") && use.computer ? [computerTool(use.sees ?? false)] : []),
       ...(has("mcp") ? await this.mcp.chatTools(agent.ownerId) : []),
     ];
   }

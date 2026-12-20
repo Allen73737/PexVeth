@@ -53,12 +53,20 @@ async function ask(content: string) {
 describe("an agent using the PC", () => {
   it("carries out each step, sends back what it saw, and stops when the agent is done", async () => {
     replies = [[asks("c1", { action: "open", app: "Notepad" })], [asks("c2", { action: "click", element: "3" })], [{ type: "delta", text: "Done" }]];
-    native.invoke.mockImplementation(async (cmd: string, args: { action: { action: string } }) => (cmd === "computer_grant" ? true : cmd === "computer_act" ? `after ${args.action.action}` : undefined));
+    native.invoke.mockImplementation(async (cmd: string, args: { action: { action: string } }) => (cmd === "computer_grant" ? true : cmd === "computer_act" ? { text: `after ${args.action.action}`, picture: args.action.action === "see" ? "data:image/png;base64,AAAA" : null } : undefined));
     await ask("open notepad");
     expect(sent.map((r) => r.toolDecisions)).toEqual([undefined, [{ id: "c1", approve: true, output: "after open" }], [{ id: "c2", approve: true, output: "after click" }]]);
     expect(sent.every((r) => r.computer)).toBe(true);
     expect(native.invoke).toHaveBeenCalledWith("computer_act", { action: { action: "click", element: 3 } });
     expect(useDesktop.getState().controlling?.name).toBe("Pal");
+  });
+
+  it("sends a picture only for the step that asked for one", async () => {
+    replies = [[asks("c1", { action: "see" })], [asks("c2", { action: "point", x: "500", y: 20 })], []];
+    native.invoke.mockImplementation(async (cmd: string, args: { action: { action: string } }) => (cmd === "computer_grant" ? true : cmd === "computer_act" ? { text: "ok", picture: args.action.action === "see" ? "data:image/png;base64,AAAA" : null } : undefined));
+    await ask("play");
+    expect(sent.map((r) => r.toolDecisions)).toEqual([undefined, [{ id: "c1", approve: true, output: "ok", image: "data:image/png;base64,AAAA" }], [{ id: "c2", approve: true, output: "ok" }]]);
+    expect(native.invoke).toHaveBeenCalledWith("computer_act", { action: { action: "point", x: 500, y: 20 } });
   });
 
   it("does nothing on the PC when the user says no", async () => {

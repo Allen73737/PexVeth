@@ -455,6 +455,8 @@ export const ConversationReplyRequestSchema = z.object({
         approve: z.boolean(),
         /** What happened, for a tool the desktop app ran itself (`use_computer`). Ignored for others. */
         output: z.string().max(40_000).optional(),
+        /** A picture of the window for the next answer only. It is not stored. */
+        image: ChatImageSchema.optional(),
       }),
     )
     .min(1)

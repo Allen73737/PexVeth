@@ -1,12 +1,15 @@
 //! Lets a personal agent use other apps on this PC (D-019).
 //!
-//! The model never sees the screen as a picture: it gets a numbered list of the controls in one
-//! window, read through Windows UI Automation, and answers with "click 12" or "type into 4". This
-//! module is the safety boundary, so every rule lives here and not in the page or the prompt:
+//! The model gets a numbered list of the controls in one window, read through Windows UI Automation,
+//! and answers with "click 12" or "type into 4". For apps that list nothing, it can ask for a picture
+//! of that window and point at a spot in it. This module is the safety boundary, so every rule lives
+//! here and not in the page or the prompt:
 //! - nothing happens without a grant, given in a native dialog, that ends by itself or with Esc;
 //! - PexVeth, terminals, code editors, password managers and Windows security tools are off limits;
 //! - password fields are never read or filled;
-//! - Enter, and controls named like "Send", "Pay" or "Delete", ask in a native dialog each time.
+//! - Enter, and controls named like "Send", "Pay" or "Delete", ask in a native dialog each time;
+//! - the first picture of each window asks too, and none is taken while a password field is in it;
+//! - a spot in a picture has no name to check, so every click on one asks.
 
 use std::collections::HashMap;
 use std::sync::{mpsc, Arc, Mutex};
@@ -50,6 +53,17 @@ pub enum Action {
     Key { key: String },
     Open { app: String },
     Switch { window: String },
+    /// A picture of the window.
+    See,
+    /// Click a spot in the last picture; 0 to 1000 from its left and top.
+    Point { x: f64, y: f64 },
+}
+
+/// What an action led to: the window's controls now, and its picture if one was asked for.
+#[derive(Debug)]
+pub struct Outcome {
+    pub text: String,
+    pub picture: Option<Vec<u8>>,
 }
 
 /// What the controller needs from the app: move the on-screen companion, and ask the user.
@@ -63,7 +77,7 @@ struct Grant {
     until: Instant,
 }
 type SharedGrant = Arc<Mutex<Option<Grant>>>;
-type Job = (Action, mpsc::Sender<Res<String>>);
+type Job = (Action, mpsc::Sender<Res<Outcome>>);
 
 /// Owns the grant, and the one thread that talks to UI Automation (its objects stay on it).
 pub struct Computer {
@@ -81,7 +95,7 @@ impl Computer {
         let (jobs, inbox) = mpsc::channel::<Job>();
         let shared = Arc::clone(&grant);
         std::thread::spawn(move || {
-            let mut worker = Worker { grant: shared, hooks, automation: None, target: None, items: vec![] };
+            let mut worker = Worker { grant: shared, hooks, automation: None, target: None, items: vec![], private: false, pictures: HashMap::new() };
             for (action, reply) in inbox {
                 let _ = reply.send(worker.perform(action));
             }
@@ -123,7 +137,7 @@ impl Computer {
     }
 
     /// Blocks until done. Returns what happened and the window's controls afterwards.
-    pub fn act(&self, action: Action) -> Res<String> {
+    pub fn act(&self, action: Action) -> Res<Outcome> {
         let (reply, result) = mpsc::channel();
         let jobs = self.jobs.lock().map_err(|_| Stopped)?.clone();
         jobs.send((action, reply)).map_err(|_| Failed("computer control is not running".into()))?;
@@ -331,13 +345,19 @@ struct Worker {
     automation: Option<IUIAutomation>,
     target: Option<HWND>,
     items: Vec<Item>,
+    /// The last listing met a password field or another protected part, so no picture may be taken.
+    private: bool,
+    /// Windows whose picture the user allowed, by grant, with where each was when last pictured.
+    pictures: HashMap<(u64, isize), RECT>,
 }
 
 impl Worker {
-    fn perform(&mut self, action: Action) -> Res<String> {
+    fn perform(&mut self, action: Action) -> Res<Outcome> {
         self.check()?;
+        let see = matches!(action, Action::See);
         let done = match action {
-            Action::Look => String::new(),
+            Action::Look | Action::See => String::new(),
+            Action::Point { x, y } => self.point(x, y)?,
             Action::Switch { window } => self.switch(&window)?,
             Action::Open { app } => self.open(&app)?,
             Action::Click { element } => self.click(element)?,
@@ -348,7 +368,51 @@ impl Worker {
             std::thread::sleep(SETTLE);
         }
         self.check()?;
-        Ok(format!("{done}{}", self.look()?))
+        let listing = self.look()?;
+        let picture = if see { Some(self.picture()?) } else { None };
+        let note = if see { "A picture of this window is attached.\n" } else { "" };
+        Ok(Outcome { text: format!("{done}{note}{listing}"), picture })
+    }
+
+    fn grant_id(&self) -> Res<u64> {
+        self.grant.lock().ok().and_then(|g| g.as_ref().map(|g| g.id)).ok_or(Stopped)
+    }
+
+    /// Call right after `look`, which finds out whether the window holds anything private.
+    fn picture(&mut self) -> Res<Vec<u8>> {
+        let target = self.target()?;
+        if self.private {
+            return Err(Refused("this window has a password field or another private part, so no picture of it may be taken".into()));
+        }
+        let key = (self.grant_id()?, target.0 as isize);
+        if !self.pictures.contains_key(&key) {
+            self.ask(&format!("send pictures of \"{}\" to the AI model it uses", title_of(target)))?;
+        }
+        let mut rect = RECT::default();
+        unsafe { GetWindowRect(target, &mut rect)? };
+        self.check()?;
+        let png = crate::picture::of_window(target).ok_or_else(|| Failed("Windows could not draw that window".into()))?;
+        self.pictures.insert(key, rect);
+        Ok(png)
+    }
+
+    fn point(&mut self, x: f64, y: f64) -> Res<String> {
+        let target = self.target()?;
+        if !(0.0..=1000.0).contains(&x) || !(0.0..=1000.0).contains(&y) {
+            return Err(Refused("x and y go from 0 to 1000".into()));
+        }
+        let seen = *self.pictures.get(&(self.grant_id()?, target.0 as isize)).ok_or_else(|| Refused("use see first".into()))?;
+        let mut now = RECT::default();
+        unsafe { GetWindowRect(target, &mut now)? };
+        if (seen.left, seen.top, seen.right, seen.bottom) != (now.left, now.top, now.right, now.bottom) {
+            return Err(Refused("the window has moved; use see again".into()));
+        }
+        let at = |from: i32, to: i32, v: f64| from + (f64::from(to - from - 1) * v / 1000.0).round() as i32;
+        let (px, py) = (at(now.left, now.right, x), at(now.top, now.bottom, y));
+        (self.hooks.point_at)(px, py);
+        self.ask(&format!("click the spot it is standing on, in \"{}\"", title_of(target)))?;
+        self.mouse_click(px, py)?;
+        Ok("Clicked that spot.\n".into())
     }
 
     /// Called again right before every effect, so Esc works in the middle of an action.
@@ -386,6 +450,7 @@ impl Worker {
 
     fn look(&mut self) -> Res<String> {
         self.items.clear();
+        self.private = false;
         let target = self.current();
         let windows = usable_windows();
         let mut out = String::new();
@@ -431,6 +496,8 @@ impl Worker {
                 for i in 0..found.Length()?.min(3_000) {
                     if self.items.len() >= MAX_ITEMS || out.len() >= MAX_LISTING_CHARS {
                         *out += "(More is not shown. Scroll with key pagedown.)\n";
+                        // What was not read could be a password field.
+                        self.private = true;
                         return Ok(());
                     }
                     let e = found.GetElement(i)?;
@@ -441,6 +508,7 @@ impl Worker {
                     let owner = e.CachedProcessId().unwrap_or(0);
                     // Settings and other protected apps can sit inside a generic frame window.
                     if *protected.entry(owner).or_insert_with(|| is_protected(&exe_name(owner as u32))) {
+                        self.private = true;
                         continue;
                     }
                     let name = one_line(&e.CachedName()?.to_string(), 120);
@@ -455,6 +523,7 @@ impl Worker {
                     let value = if !editable {
                         String::new()
                     } else if e.CachedIsPassword()?.as_bool() {
+                        self.private = true;
                         " (password, off limits)".into()
                     } else {
                         let v = one_line(&e.GetCachedPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.CachedValue()).map(|v| v.to_string()).unwrap_or_default(), 300);
@@ -783,7 +852,7 @@ mod tests {
             // skipped here by driving the worker directly.
             assert!(!usable_windows().iter().any(|w| w.hwnd == hwnd));
             let grant: SharedGrant = Arc::new(Mutex::new(Some(Grant { id: 1, until: Instant::now() + Duration::from_secs(60) })));
-            let mut w = Worker { grant: Arc::clone(&grant), hooks: Hooks { point_at: Box::new(|_, _| {}), confirm: Box::new(|_| false) }, automation: None, target: Some(hwnd), items: vec![] };
+            let mut w = Worker { grant: Arc::clone(&grant), hooks: Hooks { point_at: Box::new(|_, _| {}), confirm: Box::new(|_| false) }, automation: None, target: Some(hwnd), items: vec![], private: false, pictures: HashMap::new() };
             let read = |w: &mut Worker| {
                 w.items.clear();
                 let mut out = String::new();
@@ -795,6 +864,15 @@ mod tests {
             let listing = read(&mut w);
             assert!(listing.contains("button \"Apply\""), "{listing}");
             assert!(listing.contains("password, off limits") && !listing.contains("hunter2"), "{listing}");
+            // The window can be drawn, but not while it shows a password field.
+            assert!(crate::picture::of_window(hwnd).is_some_and(|p| p.starts_with(b"\x89PNG") && p.len() > 500));
+            assert!(w.private && matches!(w.picture(), Err(Refused(_))));
+            // Without that field it still asks, and here the answer is always no.
+            w.private = false;
+            assert!(matches!(w.picture(), Err(Refused(why)) if why.contains("said no")));
+            assert!(matches!(w.point(500.0, 500.0), Err(Refused(why)) if why.contains("see first")));
+            assert!(matches!(w.point(1000.5, 0.0), Err(Refused(_))));
+
             let n = find(&w, "Note");
             w.type_text(n, "hello").unwrap();
             let n = find(&w, "Apply");

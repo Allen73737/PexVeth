@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import {
   API_PATHS,
   BranchConversationRequestSchema,
+  COMPUTER_TOOL,
   CONVERSATION_SEARCH_MAX_LENGTH,
   ConversationReplyRequestSchema,
   RenameFolderRequestSchema,
@@ -93,7 +94,12 @@ export function registerConversationRoutes(
     };
     const tools = { ownerId, conversations, projects: deps.projects };
     const steps = agent ? { maxSteps: MAX_PERSONAL_AGENT_STEPS } : {};
-    const toolset = async () => (agent ? deps.agents.toolset(agent, { router: deps.router, allowPaid: body.allowPaid, computer: body.computer }) : [...CHAT_TOOLS, ...(await deps.mcp.chatTools(ownerId))]);
+    /** Whether a model this reply may use reads images. */
+    const sees = async () =>
+      body.computer &&
+      !!agent?.tools.includes("computer") &&
+      (await deps.router.candidates({ ...route, allowFallback: false, requireCapability: "vision" }).then(() => true, () => false));
+    const toolset = async () => (agent ? deps.agents.toolset(agent, { router: deps.router, allowPaid: body.allowPaid, computer: body.computer, sees: await sees() }) : [...CHAT_TOOLS, ...(await deps.mcp.chatTools(ownerId))]);
 
     // Continue a reply that paused for tool approvals.
     if (body.toolDecisions) {
@@ -103,6 +109,8 @@ export function registerConversationRoutes(
       const missing = pending.open.filter((c) => !decisions.has(c.id));
       if (missing.length) throw new AppError("validation_failed", `Decide on every waiting tool call (missing: ${missing.map((c) => c.id).join(", ")})`);
       const assistantMessageId = createId("message");
+      // Only from the tool the desktop app runs itself.
+      const pictures = pending.open.filter((c) => c.name === COMPUTER_TOOL).flatMap((c) => decisions.get(c.id)?.image ?? []);
       await streamAgentToSse(request, reply, {
         router: deps.router,
         conversations,
@@ -110,7 +118,8 @@ export function registerConversationRoutes(
         toolset: await toolset(),
         ...steps,
         conversationId: id,
-        route,
+        route: pictures.length ? { ...route, requireCapability: "vision" as const } : route,
+        pictures,
         loadHistory: async () => (await conversations.buildHistory(pending.convo)).messages,
         firstAssistantId: assistantMessageId,
         first: { type: "saved", userMessageId: null, assistantMessageId },

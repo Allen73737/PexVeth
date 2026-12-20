@@ -71,7 +71,7 @@ export const stopComputer = () => invoke<void>("computer_stop");
 const message = (err: unknown) => (err && typeof err === "object" && "message" in err ? String(err.message) : String(err));
 const stopped = (err: unknown) => !!err && typeof err === "object" && "code" in err && err.code === "stopped";
 
-const VERBS: Record<string, string> = { look: "Looking…", open: "Opening an app…", switch: "Switching window…", click: "Clicking…", type: "Typing…", key: "Pressing a key…" };
+const VERBS: Record<string, string> = { look: "Looking…", open: "Opening an app…", switch: "Switching window…", click: "Clicking…", type: "Typing…", key: "Pressing a key…", see: "Looking closely…", point: "Pointing…" };
 
 /** What the agent is visibly doing, from the chat and voice state. */
 export function moodOf(streaming: Pick<StreamingReply, "text" | "tools" | "error"> | null, voice: VoicePhase, step: string): { mood: Mood; text: string } {
@@ -120,12 +120,15 @@ export interface Decision {
   /** The call itself; needed for `use_computer`, which this app carries out. */
   call?: { name: string; arguments: string };
   output?: string;
+  /** A picture of the window (data: URL), for the next answer only. */
+  image?: string;
 }
 
 /** Models sometimes send numbers as text, or leave the arguments empty. */
 export function parseAction(args: string): Record<string, unknown> {
   const action = JSON.parse(args || "{}") as Record<string, unknown>;
-  return typeof action.element === "string" ? { ...action, element: Number(action.element) } : action;
+  for (const k of ["element", "x", "y"]) if (typeof action[k] === "string") action[k] = Number(action[k]);
+  return action;
 }
 
 /**
@@ -156,7 +159,8 @@ export async function carryOut(decisions: Decision[], conversationId: string, qu
       }
       useDesktop.setState({ companion: agent, controlling: agent });
       useStep.setState({ step: VERBS[String(action.action)] ?? "Working…" });
-      out.push({ ...decision, output: await invoke<string>("computer_act", { action }) });
+      const { text, picture } = await invoke<{ text: string; picture: string | null }>("computer_act", { action });
+      out.push({ ...decision, output: text, ...(picture ? { image: picture } : {}) });
     } catch (err) {
       halted = stopped(err);
       out.push(halted ? { ...decision, approve: false } : { ...decision, output: `Error: ${message(err)}` });

@@ -4,6 +4,7 @@ mod computer;
 mod credentials;
 mod engine;
 mod local_db;
+mod picture;
 mod pty;
 mod runner;
 mod win;
