@@ -1,4 +1,4 @@
-import { index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { users } from "./identity";
 
 /** A personal agent the user made (D-018): personality, tools, memory and an optional routine. */
@@ -39,4 +39,33 @@ export const agentMemories = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("agent_memories_agent_idx").on(t.agentId)],
+);
+
+/** A document in an agent's notebook. */
+export const agentNotes = pgTable(
+  "agent_notes",
+  {
+    id: text("id").primaryKey(),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    content: text("content").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("agent_notes_title_idx").on(t.agentId, t.title)],
+);
+
+/** A one-off reminder. The row is deleted when it is delivered or cancelled. */
+export const agentReminders = pgTable(
+  "agent_reminders",
+  {
+    id: text("id").primaryKey(),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("agent_reminders_agent_idx").on(t.agentId)],
 );

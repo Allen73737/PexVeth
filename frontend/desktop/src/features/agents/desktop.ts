@@ -20,7 +20,10 @@ import type { Mood } from "./Face";
 export interface Look extends Pick<Agent, "name" | "icon" | "color"> {
   mood: Mood;
   text: string;
+  answer: string;
   wander: boolean;
+  /** Whether the question box is open. Decided in Rust. */
+  panel?: boolean;
 }
 
 export const useDesktop = create<{
@@ -28,21 +31,32 @@ export const useDesktop = create<{
   companion: Agent | null;
   /** The agent that may use the PC right now, if any. */
   controlling: Agent | null;
-}>()(() => ({ companion: null, controlling: null }));
+  /** The companion's chat and its last reply there. */
+  chatId: string | null;
+  answer: string;
+  /** A reminder it is giving right now. */
+  saying: string;
+}>()(() => ({ companion: null, controlling: null, chatId: null, answer: "", saying: "" }));
 
-const lookOf = (agent: Agent, mood: Mood = "idle", text = ""): Look => ({
+const LAST = "pv.companion";
+/** The agent that was last on the desktop, for the shortcut. */
+export const lastCompanion = () => localStorage.getItem(LAST);
+
+const lookOf = (agent: Agent, mood: Mood = "idle", text = "", answer = ""): Look => ({
   name: agent.name,
   icon: agent.icon,
   color: agent.color,
   mood,
   text,
+  answer,
   wander: !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
 });
 
 export async function showCompanion(agent: Agent): Promise<void> {
   try {
     await invoke("companion_show", { look: lookOf(agent) });
-    useDesktop.setState({ companion: agent });
+    if (useDesktop.getState().companion?.id !== agent.id) useDesktop.setState({ companion: agent, chatId: null, answer: "", saying: "" });
+    localStorage.setItem(LAST, agent.id);
   } catch (err) {
     notify({ tone: "error", title: `${agent.name} could not come out`, description: message(err) });
   }
@@ -82,10 +96,12 @@ export function useAgentMood() {
 /** Keeps the companion in step with the chat, and the UI in step with Rust. Mounted once. */
 export function useDesktopSync(): void {
   const companion = useDesktop((s) => s.companion);
+  const answer = useDesktop((s) => s.answer);
+  const saying = useDesktop((s) => s.saying);
   const { mood, text } = useAgentMood();
   useEffect(() => {
-    if (companion) void invoke("companion_show", { look: lookOf(companion, mood, text) });
-  }, [companion, mood, text]);
+    if (companion) void invoke("companion_show", { look: lookOf(companion, mood, text || saying, answer) });
+  }, [companion, mood, text, saying, answer]);
   useEffect(() => {
     if (!isNative()) return;
     const offs = import("@tauri-apps/api/event").then(({ listen }) =>

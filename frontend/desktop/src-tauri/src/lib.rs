@@ -11,6 +11,7 @@ mod workspace;
 use std::sync::Mutex;
 
 use tauri::{Manager, RunEvent, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use commands::AppState;
 use engine::Engine;
@@ -28,6 +29,19 @@ pub fn run() {
                 app.path().app_log_dir()?,
             );
             app.manage(companion::Companion::default());
+            app.handle().plugin(
+                tauri_plugin_global_shortcut::Builder::new()
+                    .with_handler(|app, _, event| {
+                        if event.state() == ShortcutState::Pressed {
+                            companion::summon(app);
+                        }
+                    })
+                    .build(),
+            )?;
+            // Another app may already own it; then the companion's own button still works.
+            if let Err(err) = app.global_shortcut().register(commands::COMPANION_SHORTCUT) {
+                eprintln!("shortcut: {err}");
+            }
             let (mover, asker) = (app.handle().clone(), app.handle().clone());
             app.manage(computer::Computer::new(computer::Hooks {
                 point_at: Box::new(move |x, y| companion::point_at(&mover, x, y)),
@@ -82,6 +96,9 @@ pub fn run() {
             commands::companion_hide,
             commands::companion_state,
             commands::companion_open_main,
+            commands::companion_panel,
+            commands::companion_ask,
+            commands::companion_shortcut,
             commands::computer_grant,
             commands::computer_stop,
             commands::computer_act,

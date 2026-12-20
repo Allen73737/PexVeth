@@ -197,3 +197,23 @@ Pressing the microphone records until the user pauses, sends that clip to Groq's
 user's own key, sends the text as a message, and reads the answer with a voice installed in Windows.
 WebView2 has no built-in speech recognition, and a local model would add hundreds of megabytes. Audio
 is passed on by the engine and not stored. Only voices that run on the PC are used for speaking.
+
+### D-021 · 2026-12-20 · Accepted: What agents may do without asking, together and for later
+- **Teammates answer once, without tools.** `ask_teammate` runs another of the user's agents with its
+  own persona and memory, but no tools. Agents can't call each other in circles, and nothing reaches
+  outside PexVeth without the usual approval. A teammate's paid model is used only if the user allows
+  paid models.
+- **Fixed-address look-ups don't ask each time.** `wikipedia` and `weather` call only Wikipedia and
+  Open-Meteo, so a misled model can't choose where data goes. Only the search words or place name are
+  sent, and only for agents the user gave the tool. `fetch_url`, which can reach any address, still
+  asks every time.
+- **Notes are the user's.** Agents write and replace notes; only the user deletes them.
+- **Reminders are claimed, then shown.** The app deletes a reminder before showing it, so two open
+  windows can't both show it. They appear only while PexVeth is open.
+- **Shared agents arrive harmless.** A shared file never carries memories, notes, a schedule or a
+  model, and opening one drops PC and MCP access. The user reviews it before it is saved.
+- **The companion can pass on a question**, as plain text that becomes a chat message in the main
+  window. It still has no control commands. The shortcut is registered in Rust, and the plugin's own
+  commands are not granted to any page.
+- **Movement is decoration.** It stops with the reduced-motion setting, and it is hidden from screen
+  readers because everything it offers is also an ordinary button.

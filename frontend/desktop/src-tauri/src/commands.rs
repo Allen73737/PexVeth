@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::companion::{self, Companion, Look};
 use crate::computer::{Action, Computer, ComputerError, GRANT_MINUTES};
@@ -570,6 +571,31 @@ pub fn companion_hide(app: AppHandle) {
 #[tauri::command]
 pub fn companion_state(companion: State<'_, Companion>) -> Look {
     companion.look()
+}
+
+/// Calls the agent from any app.
+pub const COMPANION_SHORTCUT: &str = "Ctrl+Alt+P";
+
+/// The shortcut, or None if another app already uses it.
+#[tauri::command]
+pub fn companion_shortcut(app: AppHandle) -> Option<&'static str> {
+    app.global_shortcut().is_registered(COMPANION_SHORTCUT).then_some(COMPANION_SHORTCUT)
+}
+
+/// Opens or closes the companion's question box.
+#[tauri::command]
+pub async fn companion_panel(app: AppHandle, open: bool) -> Result<(), CommandError> {
+    companion::panel(&app, open).map_err(|e| internal(&e.to_string()))
+}
+
+/// Passes a question typed into the companion to PexVeth, which sends it as a chat message.
+#[tauri::command]
+pub fn companion_ask(app: AppHandle, text: String) -> Result<(), CommandError> {
+    let text: String = text.trim().chars().take(4_000).collect();
+    if text.is_empty() {
+        return Ok(());
+    }
+    app.emit_to("main", "companion-ask", text).map_err(|e| internal(&e.to_string()))
 }
 
 #[tauri::command]

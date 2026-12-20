@@ -10,6 +10,8 @@ import { openSse, runModelTurn, type SseChannel, type TurnContext, type TurnOutc
 
 /** Most model turns one reply may take. Stops a confused model from looping on tools. */
 export const MAX_AGENT_STEPS = 6;
+/** A personal agent works through longer tasks. */
+export const MAX_PERSONAL_AGENT_STEPS = 16;
 const PREVIEW_CHARS = 1_200;
 
 export interface AgentRun {
@@ -18,6 +20,7 @@ export interface AgentRun {
   tools: ToolContext;
   /** Tools offered for this reply: the built-in ones plus any from the user's MCP servers. */
   toolset?: readonly ChatTool[];
+  maxSteps?: number;
   conversationId: string;
   route: Omit<RouteRequest, "signal" | "requestId" | "messages" | "tools">;
   /** Called after any resumed tool calls are answered, so their results are part of the history. */
@@ -49,7 +52,7 @@ async function answerCall(
   const result = approved
     ? clientOutput !== undefined && findTool(call.name, toolset)?.client
       ? { ok: !clientOutput.startsWith("Error:"), content: clientOutput }
-      : await runTool(call.name, call.arguments, run.tools, toolset)
+      : await runTool(call.name, call.arguments, { ...run.tools, signal: channel.signal }, toolset)
     : { ok: false, content: "The user declined this tool call. Do not try it again; answer without it or ask the user." };
   await run.conversations.saveToolResult(run.conversationId, { toolCallId: call.id, toolName: call.name, ...result });
   channel.send({
@@ -104,7 +107,8 @@ export async function runAgentLoop(request: TurnContext, channel: SseChannel, ru
     const messages: ChatMessage[] = [...(toolset.length ? [{ role: "system" as const, content: AGENT_SYSTEM_PROMPT }] : []), ...(await run.loadHistory())];
     const definitions = toolset.map((t) => t.definition);
 
-    for (let step = 0; step < MAX_AGENT_STEPS; step++) {
+    const maxSteps = run.maxSteps ?? MAX_AGENT_STEPS;
+    for (let step = 0; step < maxSteps; step++) {
       const turn = await runModelTurn(request, channel, run.router, { ...run.route, messages, tools: definitions });
       const assistantId = step === 0 ? run.firstAssistantId : createId("message");
 
@@ -137,7 +141,7 @@ export async function runAgentLoop(request: TurnContext, channel: SseChannel, ru
     channel.send({
       type: "error",
       code: "tool_limit",
-      message: `The assistant used tools ${MAX_AGENT_STEPS} times without finishing. Ask it to answer with what it has.`,
+      message: `The assistant used tools ${maxSteps} times without finishing. Ask it to answer with what it has.`,
       retryable: false,
     });
   } catch (err) {

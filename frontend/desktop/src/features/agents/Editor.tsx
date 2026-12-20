@@ -1,18 +1,25 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Download, Sparkles, Trash2, X } from "lucide-react";
 import { AgentColorSchema, AgentIconSchema, type Agent, type AgentInput, type AgentRoutine, type AgentTool } from "@pexveth/api-contracts";
 import { Button, IconButton, Spinner } from "@pexveth/shared-ui";
 import { notify } from "../../stores/notifications";
 import { chatKeys, listModels } from "../chat/api";
 import { costLabel } from "../chat/ModelPicker";
 import { useChat } from "../chat/store";
-import { agentKeys, forgetMemory, listMemories, saveAgent } from "./api";
+import { Markdown } from "../chat/Markdown";
+import { agentKeys, deleteNote, draftAgent, forgetMemory, listMemories, listNotes, saveAgent } from "./api";
 import { AGENT_ICONS } from "./Avatar";
 import { AgentFace } from "./Face";
+import { downloadText, fileName } from "./share";
 
 const TOOLS: { id: AgentTool; label: string; hint: string }[] = [
   { id: "memory", label: "Memory", hint: "Remembers facts about you between chats" },
+  { id: "notebook", label: "Notebook", hint: "Keeps plans, lists and drafts you can read and download" },
+  { id: "reminders", label: "Reminders", hint: "Reminds you at a set time while PexVeth is open" },
+  { id: "team", label: "Teamwork", hint: "Asks your other agents for help" },
+  { id: "wikipedia", label: "Wikipedia", hint: "Sends its search words to Wikipedia" },
+  { id: "weather", label: "Weather", hint: "Sends the place name to Open-Meteo" },
   { id: "fetch_url", label: "Web pages", hint: "Asks you before opening each page" },
   { id: "search_chats", label: "Your chats", hint: "Searches earlier conversations" },
   { id: "list_projects", label: "Your projects", hint: "Reads project names and instructions" },
@@ -35,6 +42,14 @@ export function toLocalInput(iso: string): string {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
+/** The conversation starters, from a box with one per line. */
+const lines = (text: string) =>
+  text
+    .split("\n")
+    .map((s) => s.trim().slice(0, 200))
+    .filter(Boolean)
+    .slice(0, 4);
+
 /** Tomorrow at 8:00, local time. */
 function firstRun(): string {
   const d = new Date();
@@ -56,11 +71,7 @@ export function AgentEditor({ agent, initial, onClose, onSaved }: { agent: Agent
     mutationFn: () =>
       saveAgent(agent?.id ?? null, {
         ...form,
-        starters: starters
-          .split("\n")
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .slice(0, 4),
+        starters: lines(starters),
       }),
     onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: agentKeys.list });
@@ -92,6 +103,8 @@ export function AgentEditor({ agent, initial, onClose, onSaved }: { agent: Agent
           <X size={16} />
         </IconButton>
       </header>
+
+      {form.instructions.trim() && <ChangeInWords form={{ ...form, starters: lines(starters) }} onChange={(next) => (setForm(next), setStarters(next.starters.join("\n")))} />}
 
       <div className="agent-form__look">
         <div className="agent-form__swatches" role="radiogroup" aria-label="Colour">
@@ -228,6 +241,7 @@ export function AgentEditor({ agent, initial, onClose, onSaved }: { agent: Agent
       </div>
 
       {agent && <Memories agent={agent} />}
+      {agent && <Notes agent={agent} />}
 
       {save.isError && (
         <p className="auth__error" role="alert">
@@ -243,6 +257,105 @@ export function AgentEditor({ agent, initial, onClose, onSaved }: { agent: Agent
         </Button>
       </div>
     </form>
+  );
+}
+
+/** "Make it funnier": a model rewrites the form. Nothing is saved until the user saves. */
+function ChangeInWords({ form, onChange }: { form: AgentInput; onChange: (next: AgentInput) => void }) {
+  const [wish, setWish] = useState("");
+  const [before, setBefore] = useState<AgentInput | null>(null);
+  const change = useMutation({
+    mutationFn: () => draftAgent(wish.trim(), form),
+    onSuccess: (d) => {
+      setBefore(form);
+      setWish("");
+      // A model never adds or removes the far-reaching tools.
+      onChange({ ...form, ...d, tools: [...d.tools, ...form.tools.filter((t) => t === "computer" || t === "mcp")] });
+    },
+  });
+  const ready = wish.trim().length >= 3 && !change.isPending;
+  return (
+    <div className="agent-change">
+      <div className="agent-change__row">
+        <input
+          className="input"
+          aria-label="Change it in your own words"
+          placeholder="Change it in your own words: make it funnier, shorter answers…"
+          maxLength={2000}
+          value={wish}
+          disabled={change.isPending}
+          onChange={(e) => setWish(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            // Enter belongs to this box, not to the whole form.
+            e.preventDefault();
+            if (ready) change.mutate();
+          }}
+        />
+        <Button type="button" icon={<Sparkles size={14} strokeWidth={1.9} />} disabled={!ready} onClick={() => change.mutate()}>
+          {change.isPending ? "Changing…" : "Change"}
+        </Button>
+        {before && !change.isPending && (
+          <Button type="button" variant="ghost" onClick={() => (onChange(before), setBefore(null))}>
+            Undo
+          </Button>
+        )}
+      </div>
+      {change.isError && (
+        <p className="auth__error" role="alert">
+          {change.error.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Notes({ agent }: { agent: Agent }) {
+  const queryClient = useQueryClient();
+  const notes = useQuery({ queryKey: agentKeys.notes(agent.id), queryFn: () => listNotes(agent.id) });
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const remove = useMutation({
+    mutationFn: (noteId: string) => deleteNote(agent.id, noteId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: agentKeys.notes(agent.id) }),
+    onError: (err) => notify({ tone: "error", title: "Could not delete that note", description: err.message }),
+  });
+  if (notes.isPending || (notes.isSuccess && notes.data.length === 0 && !agent.tools.includes("notebook"))) return null;
+  return (
+    <section className="agent-memories" aria-labelledby="notes-title">
+      <h3 id="notes-title" className="field__label">
+        {agent.name}'s notebook
+      </h3>
+      {notes.isError ? (
+        <p className="auth__error" role="alert">
+          {notes.error.message}
+        </p>
+      ) : notes.data.length === 0 ? (
+        <p className="muted">Empty. Ask it to write something down.</p>
+      ) : (
+        notes.data.map((n) => (
+          <details key={n.id} className="agent-note">
+            <summary>{n.title}</summary>
+            <div className="agent-note__body pv-selectable">
+              <Markdown text={n.content} />
+            </div>
+            <div className="button-row">
+              <Button type="button" size="sm" icon={<Download size={13} />} onClick={() => downloadText(fileName(n.title, "md"), n.content, "text/markdown")}>
+                Download
+              </Button>
+              {confirm === n.id ? (
+                <Button type="button" size="sm" variant="danger" disabled={remove.isPending} onClick={() => remove.mutate(n.id)}>
+                  Delete for good
+                </Button>
+              ) : (
+                <Button type="button" size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => setConfirm(n.id)}>
+                  Delete
+                </Button>
+              )}
+            </div>
+          </details>
+        ))
+      )}
+    </section>
   );
 }
 

@@ -14,7 +14,7 @@ import { AppError } from "../../core/errors";
 import type { ChatRouter } from "../../providers/router";
 import type { ConversationService } from "../../services/chat/service";
 import type { ProjectService } from "../../services/project-management/service";
-import { streamAgentToSse } from "../agent-stream";
+import { MAX_PERSONAL_AGENT_STEPS, streamAgentToSse } from "../agent-stream";
 import { CHAT_TOOLS } from "../../services/chat/tools";
 import type { McpService } from "../../services/extensions/mcp/service";
 import type { AgentService } from "../../services/agents/service";
@@ -85,7 +85,8 @@ export function registerConversationRoutes(
       ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
     };
     const tools = { ownerId, conversations, projects: deps.projects };
-    const toolset = async () => (agent ? deps.agents.toolset(agent, { computer: body.computer }) : [...CHAT_TOOLS, ...(await deps.mcp.chatTools(ownerId))]);
+    const steps = agent ? { maxSteps: MAX_PERSONAL_AGENT_STEPS } : {};
+    const toolset = async () => (agent ? deps.agents.toolset(agent, { router: deps.router, allowPaid: body.allowPaid, computer: body.computer }) : [...CHAT_TOOLS, ...(await deps.mcp.chatTools(ownerId))]);
 
     // Continue a reply that paused for tool approvals.
     if (body.toolDecisions) {
@@ -100,6 +101,7 @@ export function registerConversationRoutes(
         conversations,
         tools,
         toolset: await toolset(),
+        ...steps,
         conversationId: id,
         route,
         loadHistory: async () => (await conversations.buildHistory(pending.convo)).messages,
@@ -132,6 +134,7 @@ export function registerConversationRoutes(
         conversations,
         tools,
         toolset: await toolset(),
+        ...steps,
         conversationId: id,
         route: visionRoute,
         loadHistory: async () => history,

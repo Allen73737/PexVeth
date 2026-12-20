@@ -303,3 +303,111 @@
     box-shadow: 0 0 0 5px var(--pv-accent-subtle);
   }
 }
+
+/* Where the characters walk about. */
+.stage {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+}
+.stage--home {
+  height: 180px;
+  margin-bottom: var(--pv-space-5);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-xl);
+  background: linear-gradient(to top, var(--pv-surface-2) 22px, transparent 22px), var(--pv-surface-1);
+}
+.stage--home .stage__agent {
+  bottom: 12px;
+}
+.stage--chat {
+  width: 100%;
+  height: 78px;
+  max-width: var(--pv-read-w);
+  flex: none;
+  margin: 0 auto -1px;
+}
+.stage__agent {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  cursor: grab;
+  touch-action: none;
+  will-change: transform;
+}
+.stage__agent:active {
+  z-index: 1;
+  cursor: grabbing;
+}
+.stage__agent .face {
+  display: block;
+}
+.stage__bubble {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 50%;
+  z-index: 1;
+  width: max-content;
+  max-width: 220px;
+  padding: 5px 12px;
+  border: 1px solid var(--pv-border-strong);
+  border-radius: 14px;
+  background: var(--pv-surface-2);
+  font-size: var(--pv-text-sm);
+  line-height: 1.35;
+  transform: translateX(-50%);
+}
+/* No room above it here. */
+.stage--chat .stage__bubble {
+  bottom: 12px;
+  left: calc(100% + 4px);
+  transform: none;
+}
+.agent-upcoming {
+  margin: 0 0 var(--pv-space-5);
+  padding: 0;
+  list-style: none;
+}
+.agent-upcoming li {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-3);
+  padding: var(--pv-space-2) 0;
+  border-bottom: 1px solid var(--pv-border);
+}
+.agent-upcoming li > span:first-of-type {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.agent-upcoming .muted {
+  font-size: var(--pv-text-sm);
+}
+.agent-change {
+  margin-top: var(--pv-space-4);
+}
+.agent-change__row {
+  display: flex;
+  gap: var(--pv-space-2);
+}
+.agent-change__row .input {
+  min-width: 0;
+  flex: 1;
+}
+.agent-note {
+  padding: var(--pv-space-2) 0;
+  border-bottom: 1px solid var(--pv-border);
+}
+.agent-note summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.agent-note__body {
+  max-height: 320px;
+  overflow-y: auto;
+  margin: var(--pv-space-3) 0;
+}
+.agent-shortcut {
+  margin: 0 0 var(--pv-space-5);
+  font-size: var(--pv-text-sm);
+}

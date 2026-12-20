@@ -39,6 +39,7 @@ import { useAgents } from "../agents/api";
 import { AgentAvatar } from "../agents/Avatar";
 import { hideCompanion, showCompanion, useAgentMood, useDesktop, type Decision } from "../agents/desktop";
 import { AgentFace } from "../agents/Face";
+import { Stage } from "../agents/Stage";
 import { isNative } from "../../services/native";
 import { startVoice, stopVoice, useVoice } from "./voice";
 import { branchConversation, chatKeys, createConversation, deleteConversation, getConversation, listConversations, searchConversations, updateConversation } from "./api";
@@ -358,6 +359,7 @@ function ChatView() {
       ) : (
         <Thread conversationId={activeId} messages={detail.data?.messages ?? []} agent={agent} />
       )}
+      {agent && !!detail.data?.messages.length && <ChatStage agent={agent} />}
       <Composer
         conversationId={activeId}
         agent={agent}
@@ -472,7 +474,6 @@ function Thread({ conversationId, messages, agent }: { conversationId: string | 
         )}
         {streaming && (
           <li className="msg msg--assistant" aria-busy="true">
-            {agent && <AgentFace agent={agent} size={52} mood={mood} />}
             <p className="msg__meta">
               {streaming.modelName ?? "Choosing a model…"}
               {streaming.fallback && <span className="msg__fallback">fallback</span>}
@@ -847,6 +848,13 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
       <p className="composer__hint">Enter to send · Shift+Enter for a new line · Answers can be wrong; check important facts.</p>
     </form>
   );
+}
+
+/** The agent, living above the message box. Empty while it is out on the desktop. */
+function ChatStage({ agent }: { agent: Agent }) {
+  const { mood } = useAgentMood();
+  const out = useDesktop((s) => s.companion?.id === agent.id);
+  return <Stage className="stage--chat" size={50} mood={mood} agents={out ? [] : [agent]} />;
 }
 
 /** Puts the agent on the desktop, outside the PexVeth window, or brings it back. */

@@ -1,13 +1,15 @@
-import { and, asc, count, desc, eq, isNotNull, lte } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull, lte, ne } from "drizzle-orm";
 import {
   AGENT_MEMORIES_MAX,
   AGENT_MEMORY_MAX_CHARS,
   AGENTS_MAX,
   AgentDraftSchema,
+  AgentToolSchema,
   type Agent,
   type AgentDraft,
   type AgentInput,
   type AgentMemory,
+  type AgentTool,
   type UpdateAgentRequest,
 } from "@pexveth/api-contracts";
 import { createId } from "@pexveth/shared-utils";
@@ -16,7 +18,11 @@ import type { Database } from "../../database/client";
 import { agentMemories, agents } from "../../database/schema";
 import { CHAT_TOOLS, ToolInputError, type ChatTool } from "../chat/tools";
 import type { McpService } from "../extensions/mcp/service";
+import type { ChatRouter } from "../../providers/router";
 import { computerTool } from "./computer-tool";
+import { AgentDesk, notebookTools, reminderTool } from "./desk";
+import { weatherTool, wikipediaTool } from "./look-up";
+import { teamTool } from "./team";
 
 export type AgentRow = typeof agents.$inferSelect;
 const HOUR_MS = 3_600_000;
@@ -60,8 +66,10 @@ export function nextRun(from: Date, everyHours: number, now: Date): Date {
   return new Date(from.getTime() + (Math.floor(Math.max(0, now.getTime() - from.getTime()) / step) + 1) * step);
 }
 
+const DRAFT_TOOLS = AgentToolSchema.options.filter((t) => t !== "mcp" && t !== "computer");
+
 export const DRAFT_PROMPT = `You design personal AI agents. From the user's idea, reply with ONE JSON object and nothing else:
-{"name": short memorable name (max 40 characters), "description": one sentence, "instructions": 80-250 words addressed to the agent as "you": its role, personality and tone, how it works step by step, what it must never do, "icon": one of ${AgentDraftSchema.shape.icon.unwrap().options.join("|")}, "color": one of ${AgentDraftSchema.shape.color.unwrap().options.join("|")}, "tools": the useful subset of ["memory","search_chats","calculate","current_time","list_projects","fetch_url"], "starters": 3 or 4 short messages the user might send first}`;
+{"name": short memorable name (max 40 characters), "description": one sentence, "instructions": 80-250 words addressed to the agent as "you": its role, personality and tone, how it works step by step, what it must never do, "icon": one of ${AgentDraftSchema.shape.icon.unwrap().options.join("|")}, "color": one of ${AgentDraftSchema.shape.color.unwrap().options.join("|")}, "tools": the useful subset of ${JSON.stringify(DRAFT_TOOLS)} (notebook keeps documents, team asks the user's other agents, fetch_url opens web pages), "starters": 3 or 4 short messages the user might send first}`;
 
 /** The agent in a model's reply, or null if it isn't usable. Text around the JSON is tolerated. */
 export function parseDraft(text: string): AgentDraft | null {
@@ -74,10 +82,14 @@ export function parseDraft(text: string): AgentDraft | null {
 }
 
 export class AgentService {
+  readonly desk: AgentDesk;
+
   constructor(
     private readonly db: Database,
     private readonly mcp: McpService,
-  ) {}
+  ) {
+    this.desk = new AgentDesk(db);
+  }
 
   async list(ownerId: string): Promise<Agent[]> {
     return (await this.db.select().from(agents).where(eq(agents.ownerId, ownerId)).orderBy(desc(agents.updatedAt))).map(toAgent);
@@ -135,12 +147,25 @@ export class AgentService {
   }
 
   /** Only the tools chosen for this agent. Approval rules are the tools' own and can't be relaxed here. */
-  async toolset(agent: AgentRow, client: { computer: boolean } = { computer: false }): Promise<ChatTool[]> {
+  async toolset(agent: AgentRow, use: { router: ChatRouter; allowPaid: boolean; computer?: boolean }): Promise<ChatTool[]> {
+    const has = (tool: AgentTool) => agent.tools.includes(tool);
+    const team = has("team")
+      ? await this.db
+          .select()
+          .from(agents)
+          .where(and(eq(agents.ownerId, agent.ownerId), ne(agents.id, agent.id)))
+          .orderBy(desc(agents.updatedAt))
+      : [];
     return [
       ...CHAT_TOOLS.filter((t) => agent.tools.includes(t.definition.name)),
-      ...(agent.tools.includes("memory") ? this.memoryTools(agent.id) : []),
-      ...(agent.tools.includes("computer") && client.computer ? [computerTool] : []),
-      ...(agent.tools.includes("mcp") ? await this.mcp.chatTools(agent.ownerId) : []),
+      ...(has("memory") ? this.memoryTools(agent.id) : []),
+      ...(has("notebook") ? notebookTools(this.db, agent.id) : []),
+      ...(has("reminders") ? [reminderTool(this.db, agent.id)] : []),
+      ...(has("wikipedia") ? [wikipediaTool] : []),
+      ...(has("weather") ? [weatherTool] : []),
+      ...(team.length ? [teamTool(this.db, team, use.router, use.allowPaid)] : []),
+      ...(has("computer") && use.computer ? [computerTool] : []),
+      ...(has("mcp") ? await this.mcp.chatTools(agent.ownerId) : []),
     ];
   }
 

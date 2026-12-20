@@ -52,6 +52,8 @@
     "allow-open-release-page",
     "allow-companion-show",
     "allow-companion-hide",
+    "allow-companion-panel",
+    "allow-companion-shortcut",
     "allow-computer-grant",
     "allow-computer-stop",
     "allow-computer-act"

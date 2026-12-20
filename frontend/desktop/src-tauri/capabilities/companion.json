@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "companion",
-  "description": "The agent's character on the desktop. It can only show itself, be dragged, close, and bring PexVeth forward; it can't control the PC.",
+  "description": "The agent's character on the desktop. It can only show itself, be dragged, close, pass a question to PexVeth, and bring PexVeth forward; it can't control the PC.",
   "windows": [
     "companion"
   ],
@@ -11,6 +11,8 @@
     "core:window:allow-start-dragging",
     "allow-companion-state",
     "allow-companion-hide",
-    "allow-companion-open-main"
+    "allow-companion-open-main",
+    "allow-companion-panel",
+    "allow-companion-ask"
   ]
 }

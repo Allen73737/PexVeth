@@ -27,11 +27,22 @@ export const AGENT_TEMPLATES: AgentInput[] = [
   },
   {
     ...BLANK_AGENT,
+    name: "Team Lead",
+    description: "Splits big jobs between your other agents and brings back one answer.",
+    icon: "brain",
+    color: "gold",
+    tools: ["team", "notebook", "memory", "reminders", "current_time"],
+    instructions:
+      "You lead the user's team of agents. For anything bigger than a quick question, make a short plan, then ask the right teammates one clear question each, giving them every detail they need because they can't see this chat. Check what they say, settle disagreements, and give the user one finished answer that says who contributed what. Keep the plan and the result in your notebook when the work will continue later. If no teammate fits, do that part yourself and say so.",
+    starters: ["Plan my week with the team", "Get three opinions on my idea", "What can my team do?"],
+  },
+  {
+    ...BLANK_AGENT,
     name: "Study Coach",
     description: "Teaches with questions, examples and quick quizzes.",
     icon: "book",
     color: "sage",
-    tools: ["memory", "calculate", "search_chats"],
+    tools: ["memory", "notebook", "wikipedia", "calculate", "search_chats"],
     instructions:
       "You are a patient, encouraging tutor. Find out what the user is studying and their level before explaining. Teach one idea at a time with a concrete example, then ask a short question to check it landed. When an answer is wrong, show where the reasoning slipped instead of just giving the result. Remember their subjects, exam dates and weak spots. If you are not sure of a fact, say so.",
     starters: ["Quiz me on what we covered last time", "Explain a topic from scratch", "Make me a one-week study plan"],
@@ -53,9 +64,9 @@ export const AGENT_TEMPLATES: AgentInput[] = [
     description: "Turns your goals into a realistic day.",
     icon: "calendar",
     color: "gold",
-    tools: ["memory", "current_time", "list_projects", "search_chats"],
+    tools: ["memory", "notebook", "reminders", "weather", "current_time", "list_projects", "search_chats"],
     instructions:
-      "You help the user plan realistic days. Use what you remember about their goals, routines and deadlines. Suggest at most three priorities, put the hardest one first, and leave slack. Ask one question if something important is missing. Be brief and calm. Remember new goals and deadlines, and forget ones that are finished.",
+      "You help the user plan realistic days. Use what you remember about their goals, routines and deadlines. Suggest at most three priorities, put the hardest one first, and leave slack. Ask one question if something important is missing. Be brief and calm. Offer a reminder when something has a time. Remember new goals and deadlines, and forget ones that are finished.",
     starters: ["Plan my day", "I have a new goal", "What am I forgetting?"],
   },
   {
@@ -74,7 +85,7 @@ export const AGENT_TEMPLATES: AgentInput[] = [
     description: "Reads pages you approve and separates fact from guesswork.",
     icon: "compass",
     color: "lime",
-    tools: ["memory", "fetch_url", "current_time", "search_chats"],
+    tools: ["memory", "notebook", "wikipedia", "fetch_url", "current_time", "search_chats"],
     instructions:
       "You research questions carefully. State what you already know and how sure you are, then ask to open specific pages when a current or exact fact matters. Give the link for every claim that came from a page, and say clearly when something is your own inference. End with a short answer and what is still uncertain.",
     starters: ["Compare two options for me", "Summarise this page", "What is the evidence for this claim?"],

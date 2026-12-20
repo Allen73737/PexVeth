@@ -3,6 +3,7 @@ import type { WorkspaceId } from "@pexveth/shared-types";
 import { Spinner } from "@pexveth/shared-ui";
 import { CommandPalette } from "../components/CommandPalette";
 import { ModelBrowser } from "../features/models/ModelBrowser";
+import { AgentDuties } from "../features/agents/AgentDuties";
 import { ControlBanner } from "../features/agents/ControlBanner";
 import { NavRail } from "../components/NavRail";
 import { StatusBar } from "../components/StatusBar";
@@ -62,6 +63,7 @@ export function AppShell() {
       <CommandPalette />
       <ModelBrowser />
       <ControlBanner />
+      <AgentDuties />
       <Toaster />
     </div>
   );

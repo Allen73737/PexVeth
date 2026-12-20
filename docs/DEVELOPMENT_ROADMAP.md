@@ -111,6 +111,8 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Integrations: live status of every provider, local runtime, the API and the engine (real checks only)
 - ✅ Chat export as Markdown (copy or download; tests)
 - ✅ Project files and notes: relevant excerpts added to project chats, shown as “Using project files” (6 tests)
+- ✅ Agents on the move and ten powers (D-021): playground and livelier companion, teamwork, notebook, reminders,
+  Wikipedia, weather, desktop question box, global shortcut, change in words, sharing, longer tasks.
 - ✅ Agents using the PC (D-019): open apps, click and type under native rules, with an animated companion on the
   desktop that goes where it works (6 Rust, 8 UI and 2 engine tests)
 - ✅ Voice conversations (D-020): speak, hear the answer, keep talking (4 tests)

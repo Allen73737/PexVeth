@@ -32,6 +32,8 @@ export const ID_PREFIXES = {
   mcpServer: "mcp",
   agent: "agt",
   agentMemory: "mem",
+  agentNote: "nte",
+  agentReminder: "rem",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 

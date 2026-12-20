@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-companion-shortcut"
+description = "Enables the companion_shortcut command without any pre-configured scope."
+commands.allow = ["companion_shortcut"]
+
+[[permission]]
+identifier = "deny-companion-shortcut"
+description = "Denies the companion_shortcut command without any pre-configured scope."
+commands.deny = ["companion_shortcut"]

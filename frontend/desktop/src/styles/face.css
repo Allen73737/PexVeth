@@ -63,6 +63,27 @@
 .face[data-mood="working"] .face__hand--right { animation-delay: -0.11s; }
 .face[data-mood="working"] .face__bulb { animation: face-pulse 0.35s ease-in-out infinite alternate; }
 
+/* Follows the pointer (companion window). */
+[data-gaze] .face[data-mood="idle"] .face__eyes { animation: none; transform: translate(calc(var(--gaze-x, 0) * 8px), calc(var(--gaze-y, 0) * 5px)); transition: transform 160ms ease-out; }
+
+/* What the body does, from Stage.tsx and src-tauri/src/companion.rs. */
+[data-act] > .face svg { transform-origin: 50% 92%; transition: transform 180ms ease-out; }
+[data-act="dance"] > .face svg { animation: face-dance 0.8s ease-in-out infinite; }
+[data-act="dance"] .face__hand { animation: face-wave 0.4s ease-in-out infinite alternate; }
+[data-act="hop"] > .face svg { animation: face-hop 0.5s ease-in-out infinite; }
+[data-act="wave"] .face__hand--right { animation: face-wave 0.35s ease-in-out infinite alternate; }
+[data-act="fall"] .face__hand { transform: translateY(-24px); transition: transform 120ms ease-out; }
+[data-act="fall"] .face__eye { animation: none; transform: scale(1.25); }
+[data-act="land"] > .face svg { animation: face-land 0.35s ease-out; }
+[data-act="nap"] > .face svg { transform: rotate(-9deg) scaleY(0.94); }
+[data-act="nap"] .face__eye { animation: none; transform: scaleY(0.1); }
+[data-act="nap"] > .face::after { position: absolute; top: -6%; right: 6%; color: var(--agent); content: "z"; font: 600 18px/1 var(--pv-font-display); animation: face-snore 2.2s ease-out infinite; }
+/* Feet on the wall. */
+[data-act="climb-left"] > .face svg { transform-origin: 50% 50%; transform: rotate(90deg); }
+[data-act="climb-right"] > .face svg { transform-origin: 50% 50%; transform: rotate(-90deg); }
+:is([data-act="climb-left"], [data-act="climb-right"]) .face__hand { animation: face-tap 0.24s ease-in-out infinite alternate; }
+:is([data-act="climb-left"], [data-act="climb-right"]) .face__feet rect { animation: face-step 0.18s ease-in-out infinite alternate; }
+
 [data-walk]:not([data-walk="0"]) .face__body { animation: face-waddle 0.42s ease-in-out infinite alternate; }
 [data-walk]:not([data-walk="0"]) .face__feet rect { animation: face-step 0.21s ease-in-out infinite alternate; }
 [data-walk]:not([data-walk="0"]) .face__feet rect + rect { animation-delay: -0.21s; }
@@ -81,3 +102,13 @@
 @keyframes face-tap { to { transform: translateY(-7px); } }
 @keyframes face-waddle { from { transform: rotate(-5deg) translateY(0); } to { transform: rotate(5deg) translateY(-2px); } }
 @keyframes face-step { to { transform: translateY(-4px); } }
+@keyframes face-dance { 0%, 100% { transform: rotate(-9deg); } 25% { transform: translateY(-8%) rotate(0); } 50% { transform: rotate(9deg); } 75% { transform: translateY(-8%) rotate(0); } }
+@keyframes face-hop { 50% { transform: translateY(-16%) scale(0.97, 1.04); } }
+@keyframes face-land { 0% { transform: scale(1.14, 0.8); } 60% { transform: scale(0.97, 1.04); } 100% { transform: none; } }
+@keyframes face-snore { from { opacity: 0; transform: translate(0, 8px) scale(0.6); } 40% { opacity: 1; } to { opacity: 0; transform: translate(12px, -16px) scale(1.2); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .face,
+  .face *,
+  .face::after { animation: none !important; transition: none !important; }
+}

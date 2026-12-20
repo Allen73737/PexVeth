@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import { createId } from "@pexveth/shared-utils";
-import { runAgentLoop } from "../../api/agent-stream";
+import { MAX_PERSONAL_AGENT_STEPS, runAgentLoop } from "../../api/agent-stream";
 import type { ChatRouter } from "../../providers/router";
 import type { ConversationService } from "../chat/service";
 import type { ProjectService } from "../project-management/service";
@@ -73,7 +73,8 @@ export class RoutineRunner {
         router,
         conversations,
         tools: { ownerId, conversations, projects },
-        toolset: await agents.toolset(agent),
+        toolset: await agents.toolset(agent, { router, allowPaid: false }),
+        maxSteps: MAX_PERSONAL_AGENT_STEPS,
         conversationId: chat.id,
         // Naming a model counts as consent to its price; `chain` drops that, so a paid one is refused.
         route: { model: modelRef, ...(modelRef === "auto" ? {} : { chain: [modelRef] }), allowPaid: false, allowFallback: true },

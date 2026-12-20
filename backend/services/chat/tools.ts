@@ -26,6 +26,8 @@ export interface ToolContext {
   projects: ProjectService;
   now?: () => Date;
   fetchImpl?: typeof fetch;
+  /** Aborted when the reply is stopped. */
+  signal?: AbortSignal;
 }
 
 const MAX_RESULT_CHARS = 24_000;

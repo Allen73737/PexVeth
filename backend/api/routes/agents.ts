@@ -26,7 +26,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: { auth: AuthServ
 
   /** Turns an idea into an agent for the user to review. Nothing is saved. */
   app.post(API_PATHS.agentDraft, guard, async (request, reply) => {
-    const { idea, model, allowPaid } = parseBody(DraftAgentRequestSchema, request.body);
+    const { idea, current, model, allowPaid } = parseBody(DraftAgentRequestSchema, request.body);
     const route = { model, allowPaid, allowFallback: true };
     await assertRoutable(router, route);
     const gone = new AbortController();
@@ -35,7 +35,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: { auth: AuthServ
     try {
       const messages = [
         { role: "system" as const, content: DRAFT_PROMPT },
-        { role: "user" as const, content: idea },
+        { role: "user" as const, content: current ? `Here is an existing agent:\n${JSON.stringify(current)}\n\nChange it as the user asks, keep everything else as it is, and reply with the whole agent.\nThe user asks: ${idea}` : idea },
       ];
       const signal = AbortSignal.any([gone.signal, AbortSignal.timeout(DRAFT_TIMEOUT_MS)]);
       for await (const event of router.stream({ ...route, messages, requestId: request.id, signal })) {
@@ -68,6 +68,24 @@ export function registerAgentRoutes(app: FastifyInstance, deps: { auth: AuthServ
 
   app.delete<{ Params: { agentId: string; memoryId: string } }>(API_PATHS.agentMemory, guard, async (request, reply) => {
     await agents.forget(authContext(request).userId, request.params.agentId, request.params.memoryId);
+    return reply.status(204).send();
+  });
+
+  app.get<IdParams>(API_PATHS.agentNotes, guard, async (request) => {
+    const agent = await agents.require(authContext(request).userId, request.params.agentId);
+    return { notes: await agents.desk.notes(agent.id) };
+  });
+
+  app.delete<{ Params: { agentId: string; noteId: string } }>(API_PATHS.agentNote, guard, async (request, reply) => {
+    const agent = await agents.require(authContext(request).userId, request.params.agentId);
+    await agents.desk.deleteNote(agent.id, request.params.noteId);
+    return reply.status(204).send();
+  });
+
+  app.get(API_PATHS.agentReminders, guard, async (request) => ({ reminders: await agents.desk.reminders(authContext(request).userId) }));
+
+  app.delete<{ Params: { reminderId: string } }>(API_PATHS.agentReminder, guard, async (request, reply) => {
+    await agents.desk.deleteReminder(authContext(request).userId, request.params.reminderId);
     return reply.status(204).send();
   });
 }

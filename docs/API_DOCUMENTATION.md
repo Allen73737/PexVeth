@@ -251,14 +251,19 @@ guessed. `/v1/usage` totals add `costUsd` and `requestsWithoutCost` the same way
 |---|---|---|
 | `GET /v1/agents` | none | `{ agents }` |
 | `POST /v1/agents` | `{ name, description, instructions, icon, color, modelRef, tools, starters (≤ 4), routine \| null }` | 201 `{ agent }`; 409 above 100 agents |
-| `POST /v1/agents/draft` | `{ idea, model, allowPaid? }` | `{ draft }`, not saved; 502 if the model's answer isn't usable |
+| `POST /v1/agents/draft` | `{ idea, current?, model, allowPaid? }`; `current` is an agent to change instead | `{ draft }`, not saved; 502 if the model's answer isn't usable |
 | `PATCH /v1/agents/:id` | any of the fields above | `{ agent }` |
 | `DELETE /v1/agents/:id` | none | 204; its memory goes too, its chats stay |
 | `GET /v1/agents/:id/memories` | none | `{ memories }` |
 | `DELETE /v1/agents/:id/memories/:memoryId` | none | 204 |
+| `GET /v1/agents/:id/notes` | none | `{ notes }` |
+| `DELETE /v1/agents/:id/notes/:noteId` | none | 204 |
+| `GET /v1/agents/reminders` | none | `{ reminders }`, soonest first |
+| `DELETE /v1/agents/reminders/:reminderId` | none | 204. Cancels it, or claims it before showing; a second call gets 404 |
 
-`routine` is `{ prompt, everyHours (1–720), nextAt }`. `tools` holds built-in tool names plus `memory`
-and `mcp`. Start a chat with `POST /v1/conversations { agentId }`. Replies in that chat use the agent's
+`routine` is `{ prompt, everyHours (1–720), nextAt }`. `tools` holds built-in tool names plus `memory`,
+`notebook`, `reminders`, `team`, `wikipedia`, `weather`, `mcp` and `computer`. An agent may take 16 tool steps
+per message. Start a chat with `POST /v1/conversations { agentId }`. Replies in that chat use the agent's
 model and tools; `model` and `tools` in the reply request are ignored.
 
 ### Computer use (D-019) and voice (D-020)

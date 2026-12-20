@@ -33,6 +33,10 @@ export const API_PATHS = {
   agent: "/v1/agents/:agentId",
   agentMemories: "/v1/agents/:agentId/memories",
   agentMemory: "/v1/agents/:agentId/memories/:memoryId",
+  agentNotes: "/v1/agents/:agentId/notes",
+  agentNote: "/v1/agents/:agentId/notes/:noteId",
+  agentReminders: "/v1/agents/reminders",
+  agentReminder: "/v1/agents/reminders/:reminderId",
   mcpServers: "/v1/mcp-servers",
   mcpServer: "/v1/mcp-servers/:serverId",
   mcpServerTest: "/v1/mcp-servers/:serverId/test",
@@ -732,13 +736,30 @@ export type McpServerTestResponse = z.infer<typeof McpServerTestResponseSchema>;
 export const AGENTS_MAX = 100;
 export const AGENT_MEMORIES_MAX = 100;
 export const AGENT_MEMORY_MAX_CHARS = 500;
+export const AGENT_NOTES_MAX = 100;
+export const AGENT_NOTE_MAX_CHARS = 20_000;
+export const AGENT_REMINDERS_MAX = 50;
 
 export const AgentIconSchema = z.enum(["sparkles", "brain", "book", "code", "pen", "chart", "compass", "dumbbell", "chef", "music", "globe", "heart", "calendar", "shield"]);
 export type AgentIcon = z.infer<typeof AgentIconSchema>;
 export const AgentColorSchema = z.enum(["lime", "gold", "sage", "coral", "sand"]);
 export type AgentColor = z.infer<typeof AgentColorSchema>;
-/** Built-in tool names, plus `memory` (remember/forget), `mcp` (every enabled MCP server) and `computer`. */
-export const AgentToolSchema = z.enum(["memory", "search_chats", "calculate", "current_time", "list_projects", "fetch_url", "mcp", "computer"]);
+/** What an agent may use. `memory`, `notebook` and `mcp` each stand for several tools. */
+export const AgentToolSchema = z.enum([
+  "memory",
+  "notebook",
+  "reminders",
+  "team",
+  "wikipedia",
+  "weather",
+  "search_chats",
+  "calculate",
+  "current_time",
+  "list_projects",
+  "fetch_url",
+  "mcp",
+  "computer",
+]);
 export type AgentTool = z.infer<typeof AgentToolSchema>;
 
 export const AgentRoutineSchema = z.object({
@@ -777,8 +798,28 @@ export const AgentMemorySchema = z.object({ id: z.string(), content: z.string(),
 export type AgentMemory = z.infer<typeof AgentMemorySchema>;
 export const AgentMemoryListResponseSchema = z.object({ memories: z.array(AgentMemorySchema) });
 
+export const AgentNoteSchema = z.object({ id: z.string(), title: z.string(), content: z.string(), updatedAt: z.string() });
+export type AgentNote = z.infer<typeof AgentNoteSchema>;
+export const AgentNoteListResponseSchema = z.object({ notes: z.array(AgentNoteSchema) });
+
+export const AgentReminderSchema = z.object({ id: z.string(), agentId: z.string(), text: z.string(), dueAt: z.string() });
+export type AgentReminder = z.infer<typeof AgentReminderSchema>;
+export const AgentReminderListResponseSchema = z.object({ reminders: z.array(AgentReminderSchema) });
+
 export const DraftAgentRequestSchema = z.object({
   idea: z.string().trim().min(3).max(2_000),
+  /** An agent to change instead of designing a new one. It need not be complete. */
+  current: z
+    .object({
+      name: z.string().max(40),
+      description: z.string().max(200),
+      instructions: z.string().max(8_000),
+      icon: AgentIconSchema,
+      color: AgentColorSchema,
+      tools: z.array(AgentToolSchema).max(AgentToolSchema.options.length),
+      starters: z.array(z.string().max(200)).max(4),
+    })
+    .optional(),
   model: z.string().min(1).max(300),
   allowPaid: z.boolean().default(false),
 });

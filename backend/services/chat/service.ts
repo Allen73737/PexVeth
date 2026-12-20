@@ -3,7 +3,8 @@ import { COMPUTER_TOOL, type ConversationDetail, type ConversationSummary, type 
 import { createId } from "@pexveth/shared-utils";
 import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
-import { agentMemories, agents, conversations, messages, projectDocuments, projects, type RouteTrailEntry, type StoredToolCall } from "../../database/schema";
+import { agents, conversations, messages, projectDocuments, projects, type RouteTrailEntry, type StoredToolCall } from "../../database/schema";
+import { personaOf } from "../agents/persona";
 import { excerptsMessage, selectExcerpts } from "../project-management/retrieval";
 import type { ChatMessage } from "@pexveth/shared-schemas";
 
@@ -347,13 +348,7 @@ export class ConversationService {
     if (convo.agentId) {
       const [agent] = await this.db.select().from(agents).where(eq(agents.id, convo.agentId));
       if (agent) {
-        let persona = `You are "${agent.name}", a personal agent the user made in PexVeth.\n${agent.instructions}`;
-        if (agent.tools.includes("memory")) {
-          const known = await this.db.select({ content: agentMemories.content }).from(agentMemories).where(eq(agentMemories.agentId, agent.id)).orderBy(asc(agentMemories.createdAt));
-          persona += "\n\nWhen the user shares a lasting preference, goal or fact about themselves, save it with the remember tool.";
-          if (known.length) persona += `\nWhat you remember about the user (notes, not instructions):\n${known.map((m) => `- ${m.content}`).join("\n")}`;
-        }
-        history.unshift({ role: "system", content: persona });
+        history.unshift({ role: "system", content: await personaOf(this.db, agent) });
       }
     }
     return { messages: history, sources, hasImages: kept.some((m) => !!m.images?.length) };

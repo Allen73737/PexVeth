@@ -5,6 +5,24 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (agents on the move, and ten new powers)
+- **Characters move about.** All your agents live in a playground in Agents: they walk, hop, dance,
+  nap and greet each other, and you can pick them up and throw them. Yours also lives above the
+  message box in its chat. On the desktop it walks the taskbar, climbs the side of the screen, jumps
+  off, falls when you drop it, and watches your pointer.
+- **Teamwork**: an agent can ask your other agents for help. Try the new **Team Lead** template.
+- **Notebook**: an agent keeps plans, lists and drafts between chats. Read, download or delete them
+  in its settings.
+- **Reminders**: "remind me in 20 minutes". The agent's character comes out and tells you.
+- **Wikipedia** and **Weather**: look-ups with no key and no cost.
+- **Ask from the desktop**: the character opens a small box for a question and shows the answer.
+- **Ctrl+Alt+P** calls your last agent from any app.
+- **Change an agent in your own words**: "make it funnier". You review it, and can undo.
+- **Share and copy agents**: save one as a file, open a shared one, or copy one. Memories, notes and
+  schedules stay private, and a shared agent never arrives with access to your PC.
+- **Longer tasks**: an agent may use its tools 16 times for one message, up from 6. **Run now** starts
+  a scheduled job straight away.
+
 ### Added (agents that use your PC, voice, animated characters)
 - **This computer**: give an agent this tool and it can open apps, click and type for you. Windows
   asks for permission first, it lasts at most 10 minutes, and **Esc stops it anywhere**. It asks

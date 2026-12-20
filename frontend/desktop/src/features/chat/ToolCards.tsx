@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Calculator, CheckCircle2, ChevronDown, Clock, FolderKanban, Globe, Loader2, MonitorSmartphone, Plug, Search, ShieldAlert, Wrench, XCircle } from "lucide-react";
+import { Bell, BookOpen, Brain, Calculator, CheckCircle2, ChevronDown, Clock, CloudSun, FolderKanban, Globe, Loader2, MonitorSmartphone, NotebookPen, Plug, Search, ShieldAlert, Users, Wrench, XCircle } from "lucide-react";
 import { Button } from "@pexveth/shared-ui";
 
 /** One tool call as the UI shows it, from a stored message or the live stream. */
@@ -19,6 +19,15 @@ const ICONS: Record<string, typeof Wrench> = {
   list_projects: FolderKanban,
   fetch_url: Globe,
   use_computer: MonitorSmartphone,
+  remember: Brain,
+  forget: Brain,
+  list_notes: NotebookPen,
+  read_note: NotebookPen,
+  write_note: NotebookPen,
+  remind_user: Bell,
+  ask_teammate: Users,
+  wikipedia: BookOpen,
+  weather: CloudSun,
 };
 
 const LABELS: Record<string, string> = {
@@ -28,6 +37,15 @@ const LABELS: Record<string, string> = {
   list_projects: "Read your projects",
   fetch_url: "Fetch web page",
   use_computer: "On this PC",
+  remember: "Remembered",
+  forget: "Forgot",
+  list_notes: "Looked in its notebook",
+  read_note: "Read a note",
+  write_note: "Wrote a note",
+  remind_user: "Set a reminder",
+  ask_teammate: "Asked a teammate",
+  wikipedia: "Wikipedia",
+  weather: "Weather",
 };
 
 /** A short, readable form of the arguments: `{"url":"…"}` → `https://…`. */
