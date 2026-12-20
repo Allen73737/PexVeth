@@ -252,3 +252,10 @@ by the desktop engine.
   mislead an agent, so nothing an agent reads can make it send by itself, schedules included.
 - **Drafted and shared agents never get these tools**; only the user switches them on.
 - Calendars are read-only.
+
+### D-027 · 2026-12-21 · Accepted: Research reads pages without asking, because the user asked for it
+Research is turned on per message by the user, so the search words and page requests are expected; asking
+about each page would make it unusable. The model only chooses search words. The engine chooses the pages
+(the search results), reads them through the same guarded fetch as `fetch_url` (public addresses only,
+size and time limits), and numbers them. Claims are linked only to numbers that exist, so an invented
+citation stays plain text. Search uses the user's own key, or Wikipedia, which needs none.

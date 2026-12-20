@@ -73,6 +73,9 @@ const ConfigSchema = z
     /** Any other OpenAI-compatible endpoint. */
     OPENAI_COMPATIBLE_BASE_URL: z.string().url().optional(),
     OPENAI_COMPATIBLE_API_KEY: z.string().min(1).optional(),
+    /** Web search for Research. Without either, Research uses Wikipedia. */
+    BRAVE_SEARCH_API_KEY: z.string().min(1).optional(),
+    TAVILY_API_KEY: z.string().min(1).optional(),
     OPENAI_COMPATIBLE_NAME: z.string().min(1).max(40).default("Custom endpoint"),
   })
   .superRefine((cfg, ctx) => {

@@ -1397,3 +1397,12 @@
   padding-left: 6px;
   border-left: 1px solid var(--pv-border);
 }
+.msg__citations {
+  margin: var(--pv-space-3) 0 0;
+  padding-left: var(--pv-space-6);
+  color: var(--pv-text-2);
+  font-size: var(--pv-text-sm);
+}
+.msg__citations li {
+  overflow-wrap: anywhere;
+}

@@ -74,7 +74,9 @@ export type ProviderField =
   | "cloudflare_api_token"
   | "custom_base_url"
   | "custom_api_key"
-  | "custom_name";
+  | "custom_name"
+  | "brave_search"
+  | "tavily";
 
 /** Which provider fields are stored. Values are write-only: the runtime never returns them. */
 export async function getProviderKeyStatus(): Promise<Record<ProviderField, boolean>> {

@@ -58,6 +58,7 @@ export function useReply() {
               computer: isNative(),
               ...(opts.images?.length ? { images: opts.images } : {}),
               tools: chat.toolsEnabled || !!opts.toolDecisions,
+              research: chat.researchEnabled && !opts.toolDecisions,
             },
             controller.signal,
           )) {
@@ -73,10 +74,17 @@ export function useReply() {
                 s.patchStream({ retrying: `Retrying (attempt ${event.attempt + 1})…` });
                 break;
               case "delta":
+                if (s.streaming?.researching) s.patchStream({ researching: null });
                 s.appendText(event.text);
                 break;
               case "error":
                 s.patchStream({ error: { message: event.message, retryable: event.retryable } });
+                break;
+              case "research":
+                s.patchStream({ researching: event.step });
+                break;
+              case "citations":
+                s.patchStream({ citations: event.citations });
                 break;
               case "context":
                 s.patchStream({ sources: event.sources });

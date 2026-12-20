@@ -20,7 +20,9 @@ import { MAX_PERSONAL_AGENT_STEPS, streamAgentToSse } from "../agent-stream";
 import { CHAT_TOOLS } from "../../services/chat/tools";
 import type { McpService } from "../../services/extensions/mcp/service";
 import type { AgentService } from "../../services/agents/service";
-import { streamChatToSse } from "../chat-stream";
+import { openSse, runModelTurn, streamChatToSse } from "../chat-stream";
+import { research } from "../../services/research/research";
+import type { Search } from "../../services/research/search";
 import { assertRoutable } from "./ai";
 import { authContext, parseBody, requireAuth } from "./auth";
 
@@ -28,7 +30,16 @@ type IdParams = { Params: { conversationId: string } };
 
 export function registerConversationRoutes(
   app: FastifyInstance,
-  deps: { auth: AuthService; conversations: ConversationService; router: ChatRouter; projects: ProjectService; mcp: McpService; agents: AgentService },
+  deps: {
+    auth: AuthService;
+    conversations: ConversationService;
+    router: ChatRouter;
+    projects: ProjectService;
+    mcp: McpService;
+    agents: AgentService;
+    search: Search;
+    fetchPage?: (url: string) => Promise<string>;
+  },
 ): void {
   const { conversations } = deps;
   const guard = { preHandler: requireAuth(deps.auth) };
@@ -81,7 +92,7 @@ export function registerConversationRoutes(
     const { agentId } = await conversations.requireConversation(ownerId, id);
     const agent = agentId ? await deps.agents.require(ownerId, agentId) : null;
     // A personal agent brings its own model and tools.
-    if (agent) Object.assign(body, { model: agent.modelRef, tools: true });
+    if (agent) Object.assign(body, { model: agent.modelRef, tools: true, research: false });
     // Images in this message, or earlier in the chat, need a vision model. Checked before anything is
     // stored, so a refused message does not linger in the conversation.
     const needsVision = !!body.images?.length || (await conversations.hasImages(ownerId, id));
@@ -143,6 +154,48 @@ export function registerConversationRoutes(
     });
     const assistantMessageId = createId("message");
     const visionRoute = hasImages ? { ...route, requireCapability: "vision" as const } : route;
+
+    if (body.research && !body.tools) {
+      const channel = openSse(request, reply);
+      channel.send({ type: "saved", userMessageId, assistantMessageId });
+      const latest = [...history].reverse().find((m) => m.role === "user");
+      const question = typeof latest?.content === "string" ? latest.content : (latest?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "");
+      let found: Awaited<ReturnType<typeof research>> = { citations: [], context: null };
+      try {
+        found = await research(question, history.filter((m) => m.role === "user" || m.role === "assistant"), {
+          router: deps.router,
+          route: visionRoute,
+          search: deps.search,
+          signal: channel.signal,
+          progress: (step) => channel.send({ type: "research", step }),
+          ...(deps.fetchPage ? { fetchPage: deps.fetchPage } : {}),
+        });
+      } catch (err) {
+        if (!channel.signal.aborted) request.log.warn({ err }, "research failed");
+      }
+      if (found.citations.length) channel.send({ type: "citations", citations: found.citations });
+      else if (!channel.signal.aborted) channel.send({ type: "research", step: "Found nothing to read, so this answer is not from the web" });
+      const messages = found.context ? [found.context, ...history] : history;
+      const outcome = await runModelTurn(request, channel, deps.router, { ...visionRoute, messages });
+      if (outcome.status === "complete" && outcome.usage) channel.send({ type: "done", finishReason: outcome.finishReason ?? "stop", usage: outcome.usage, latencyMs: outcome.latencyMs });
+      try {
+        await conversations.saveAssistant(id, assistantMessageId, {
+          content: outcome.text,
+          modelRef: outcome.modelRef,
+          routedVia: outcome.trail,
+          status: outcome.status,
+          errorCode: outcome.errorCode,
+          inputTokens: outcome.usage?.inputTokens ?? null,
+          outputTokens: outcome.usage?.outputTokens ?? null,
+          usageSource: outcome.usage?.source ?? null,
+          latencyMs: outcome.latencyMs,
+          citations: found.citations.length ? found.citations : null,
+        });
+      } finally {
+        channel.end();
+      }
+      return;
+    }
 
     if (body.tools) {
       await streamAgentToSse(request, reply, {

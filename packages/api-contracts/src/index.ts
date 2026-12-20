@@ -233,6 +233,10 @@ export const ChatStreamRequestSchema = z.object({
 });
 export type ChatStreamRequest = z.input<typeof ChatStreamRequestSchema>;
 
+/** A page a researched answer cites as [n]. */
+export const CitationSchema = z.object({ n: z.number().int().positive(), title: z.string(), url: z.string() });
+export type Citation = z.infer<typeof CitationSchema>;
+
 /** One Server-Sent Event `data:` payload from POST /v1/chat/stream. */
 export const ChatStreamEventSchema = z.discriminatedUnion("type", [
   z.object({
@@ -263,6 +267,10 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("tool_call"), id: z.string(), name: z.string(), arguments: z.string(), needsApproval: z.boolean() }),
   /** A tool finished; `content` is what the model sees (trimmed for display). */
   z.object({ type: z.literal("tool_result"), id: z.string(), name: z.string(), ok: z.boolean(), content: z.string() }),
+  /** Research: what it is doing now. */
+  z.object({ type: z.literal("research"), step: z.string() }),
+  /** Research: the numbered pages the answer may cite. */
+  z.object({ type: z.literal("citations"), citations: z.array(CitationSchema) }),
   /** The reply is paused until the user approves or declines these calls. */
   z.object({
     type: z.literal("tool_approval"),
@@ -317,6 +325,8 @@ export const StoredMessageSchema = z.object({
   images: z.array(z.string()).nullable().default(null),
   toolCallId: z.string().nullable().default(null),
   toolName: z.string().nullable().default(null),
+  /** Pages a researched answer cites. */
+  citations: z.array(CitationSchema).nullable().optional(),
   errorCode: z.string().nullable(),
   inputTokens: z.number().nullable(),
   outputTokens: z.number().nullable(),
@@ -449,6 +459,8 @@ export const ConversationReplyRequestSchema = z.object({
   images: z.array(ChatImageSchema).max(CHAT_IMAGES_MAX).optional(),
   /** Agent mode: the assistant may use PexVeth's tools (see docs/API_DOCUMENTATION.md §Agent tools). */
   tools: z.boolean().default(false),
+  /** Search the web first and answer with numbered citations. Not with tools or an agent. */
+  research: z.boolean().default(false),
   /** Answers to a paused reply's tool approvals; continues that reply instead of sending a message. */
   toolDecisions: z
     .array(

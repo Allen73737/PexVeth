@@ -22,6 +22,9 @@ export interface StreamingReply {
   tools: ToolCardData[];
   /** Project files whose excerpts were added to this reply. */
   sources?: string[];
+  /** Research: what it is doing now. */
+  researching?: string | null;
+  citations?: { n: number; title: string; url: string }[];
   /** Images sent with the message, shown until the stored message arrives. */
   userImages?: string[];
 }
@@ -39,6 +42,9 @@ interface ChatState {
   /** Agent mode: the assistant may use tools. Remembered between launches. */
   toolsEnabled: boolean;
   setToolsEnabled: (on: boolean) => void;
+  /** Search the web first and cite sources. Remembered between launches. */
+  researchEnabled: boolean;
+  setResearchEnabled: (on: boolean) => void;
   setDraft: (draft: string) => void;
   setActive: (id: string | null) => void;
   setModel: (ref: string) => void;
@@ -61,7 +67,9 @@ export const useChat = create<ChatState>()(
       draft: "",
       setDraft: (draft) => set({ draft }),
       toolsEnabled: false,
-      setToolsEnabled: (toolsEnabled) => set({ toolsEnabled }),
+      setToolsEnabled: (toolsEnabled) => set({ toolsEnabled, ...(toolsEnabled ? { researchEnabled: false } : {}) }),
+      researchEnabled: false,
+      setResearchEnabled: (researchEnabled) => set({ researchEnabled, ...(researchEnabled ? { toolsEnabled: false } : {}) }),
       sidebarWidth: 300,
       streaming: null,
       setActive: (activeId) => set({ activeId }),
@@ -79,7 +87,7 @@ export const useChat = create<ChatState>()(
       name: "pexveth.chat",
       version: 1,
       storage: createJSONStorage(() => localStorage),
-      partialize: ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled }) => ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled }),
+      partialize: ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled, researchEnabled }) => ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled, researchEnabled }),
     },
   ),
 );

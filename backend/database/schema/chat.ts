@@ -75,6 +75,8 @@ export const messages = pgTable(
     /** Tool result messages: which call they answer, and the tool's name. */
     toolCallId: text("tool_call_id"),
     toolName: text("tool_name"),
+    /** Pages a researched answer cites. */
+    citations: jsonb("citations").$type<{ n: number; title: string; url: string }[]>(),
     createdAt: createdAt(),
   },
   (t) => [index("messages_conversation_created_idx").on(t.conversationId, t.createdAt)],

@@ -13,6 +13,7 @@ import {
   Folder,
   FolderInput,
   FolderX,
+  Globe,
   GitBranch,
   ImagePlus,
   Lightbulb,
@@ -580,8 +581,13 @@ function Thread({ conversationId, messages, agent }: { conversationId: string | 
                 <FileText size={13} strokeWidth={1.6} aria-hidden /> Using project files: {streaming.sources.join(", ")}
               </p>
             )}
+            {streaming.researching && (
+              <p className="msg__sources" role="status">
+                <Globe size={13} strokeWidth={1.6} aria-hidden /> {streaming.researching}…
+              </p>
+            )}
             {streaming.tools.length > 0 && <ToolCards calls={streaming.tools} busy />}
-            {streaming.text ? <Markdown text={streaming.text} /> : !streaming.error && <span className="typing" aria-label="Generating" />}
+            {streaming.text ? <Markdown text={cited(streaming.text, streaming.citations)} /> : !streaming.error && <span className="typing" aria-label="Generating" />}
             {streaming.error && (
               <p className="msg__error" role="alert">
                 <AlertTriangle size={14} /> {streaming.error.message}
@@ -705,9 +711,10 @@ function MessageItem({
       {tools && tools.length > 0 && <ToolCards calls={tools} onDecide={onDecide} />}
       {message.content && (
         <div className="pv-selectable">
-          <Markdown text={message.content} />
+          <Markdown text={cited(message.content, message.citations)} />
         </div>
       )}
+      {!!message.citations?.length && <Sources citations={message.citations} />}
       {message.status === "error" && (
         <p className="msg__error" role="status">
           <AlertTriangle size={14} /> This answer failed{message.errorCode ? ` (${message.errorCode.replace(/_/g, " ")})` : ""}.
@@ -904,6 +911,7 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
         />
         <SkillPicker disabled={busy} />
         {!agent && <ToolsToggle />}
+        {!agent && <ResearchToggle />}
         <textarea
           ref={area}
           className="composer__input"
@@ -1007,6 +1015,49 @@ function ToolsToggle() {
     >
       <Wrench size={14} strokeWidth={1.75} aria-hidden /> Tools
     </button>
+  );
+}
+
+/** Web research: search, read pages, answer with numbered sources. */
+function ResearchToggle() {
+  const on = useChat((s) => s.researchEnabled);
+  const set = useChat((s) => s.setResearchEnabled);
+  return (
+    <button
+      type="button"
+      className="composer__tools"
+      aria-pressed={on}
+      title={on ? "Research on: each message is searched on the web, up to six pages are read without asking, and the answer cites them" : "Search the web and cite sources"}
+      onClick={() => set(!on)}
+    >
+      <Globe size={14} strokeWidth={1.75} aria-hidden /> Research
+    </button>
+  );
+}
+
+type Citations = { n: number; title: string; url: string }[] | null | undefined;
+
+/** Turns [2] into a link to source 2. Numbers the model made up stay plain text. */
+export function cited(text: string, citations: Citations): string {
+  if (!citations?.length) return text;
+  return text.replace(/\[(\d{1,2})\](?!\()/g, (whole, n: string) => {
+    const source = citations.find((c) => c.n === Number(n));
+    return source ? `[[${n}]](${source.url})` : whole;
+  });
+}
+
+function Sources({ citations }: { citations: NonNullable<Citations> }) {
+  return (
+    <ol className="msg__citations" aria-label="Sources">
+      {citations.map((c) => (
+        <li key={c.n} value={c.n}>
+          <a href={c.url} target="_blank" rel="noreferrer noopener">
+            {c.title}
+          </a>{" "}
+          <span className="muted">{new URL(c.url).hostname}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

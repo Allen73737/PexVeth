@@ -61,7 +61,7 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Images in messages for vision models (paste or attach; stored; vision-only routing; 6 tests)
 - ✅ Branch any answer into a new chat (5 tests)
 - ✅ Folders: file, rename, merge, remove without losing chats (2 tests)
-- ⬜ Research with citations
+- ✅ Research with citations (D-027): Brave, Tavily or Wikipedia; numbered, linked, stored sources (4 engine tests, 1 UI test)
 
 ## Milestone 4: PexVeth API ⏳
 - ✅ API keys: shown once, HMAC-SHA256 digest with pepper, prefix display, expiry, revoke,

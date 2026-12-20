@@ -67,6 +67,7 @@ function toMessage(row: MessageRow): StoredMessage {
     images: row.images ?? null,
     toolCallId: row.toolCallId,
     toolName: row.toolName,
+    citations: row.citations ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -82,6 +83,7 @@ export interface AssistantRecord {
   usageSource: "provider_reported" | "estimated" | null;
   latencyMs: number;
   toolCalls?: StoredToolCall[] | null;
+  citations?: { n: number; title: string; url: string }[] | null;
 }
 
 export class ConversationService {

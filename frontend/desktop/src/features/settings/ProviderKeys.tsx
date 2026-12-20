@@ -56,6 +56,20 @@ const PROVIDERS: ProviderForm[] = [
     ],
   },
   {
+    id: "brave",
+    name: "Brave Search (for Research)",
+    signup: "api-dashboard.search.brave.com",
+    note: "Lets Research search the whole web. Without a search key, Research uses Wikipedia.",
+    fields: [{ field: "brave_search", label: "API key", secret: true, placeholder: "Subscription token" }],
+  },
+  {
+    id: "tavily",
+    name: "Tavily (for Research)",
+    signup: "app.tavily.com",
+    note: "Another web search for Research, with a free monthly allowance. Brave is used if both are set.",
+    fields: [{ field: "tavily", label: "API key", secret: true, placeholder: "tvly-…" }],
+  },
+  {
     id: "custom",
     name: "Custom OpenAI-compatible endpoint",
     signup: "",

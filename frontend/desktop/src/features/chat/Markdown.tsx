@@ -99,7 +99,7 @@ function parseBlocks(text: string): ReactNode[] {
   });
 }
 
-const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
+const INLINE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[(?:\[\d{1,2}\]|[^\]\n]+)\]\(https?:\/\/[^\s)]+\))/g;
 
 export function inline(text: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -113,7 +113,7 @@ export function inline(text: string): ReactNode[] {
     else if (m[2]) out.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
     else if (m[3]) out.push(<em key={key++}>{token.slice(1, -1)}</em>);
     else if (m[4]) {
-      const [, label = "", href = ""] = /^\[([^\]]+)\]\((.+)\)$/.exec(token) ?? [];
+      const [, label = "", href = ""] = /^\[(\[\d{1,2}\]|[^\]]+)\]\((.+)\)$/.exec(token) ?? [];
       out.push(
         <a key={key++} href={href} target="_blank" rel="noreferrer noopener">
           {label}

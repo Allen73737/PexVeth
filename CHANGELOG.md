@@ -5,6 +5,11 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (research with citations)
+- Turn on **Research** in Chat and each message is searched on the web, up to six pages are read, and
+  the answer cites them as [1], [2] linked to a list of sources kept with the answer.
+- It uses Brave Search or Tavily with your own key (Settings → Providers), or Wikipedia without one.
+
 ### Added (email and calendar)
 - **Integrations → Email and calendar**: connect Gmail, iCloud, Yahoo, Zoho or any provider with IMAP,
   using an app password, and calendars by their private iCal address.

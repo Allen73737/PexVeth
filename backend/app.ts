@@ -17,6 +17,7 @@ import { registerMcpRoutes } from "./api/routes/mcp";
 import { registerAgentRoutes } from "./api/routes/agents";
 import { registerVoiceRoutes } from "./api/routes/voice";
 import { Vault } from "./core/vault";
+import { chooseSearch } from "./services/research/search";
 import { registerConnectionRoutes } from "./api/routes/connections";
 import { ConnectionService, type ConnectionOptions } from "./services/connections/service";
 import { AgentService } from "./services/agents/service";
@@ -46,10 +47,12 @@ export interface AppDeps {
   fetchImpl?: typeof fetch;
   /** Tests use a local mail server. */
   connectionOptions?: ConnectionOptions;
+  /** Tests read pages without the network. */
+  fetchPage?: (url: string) => Promise<string>;
 }
 
 /** Build the Fastify app without listening, so tests can use `app.inject()`. */
-export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl, connectionOptions }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl, connectionOptions, fetchPage }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     bodyLimit: config.BODY_LIMIT_BYTES,
     requestIdHeader: false,
@@ -110,7 +113,8 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const connections = new ConnectionService(database.db, vault, mcpEnabled(config), { ...(fetchImpl ? { fetchImpl } : {}), ...connectionOptions });
   registerConnectionRoutes(app, { auth, connections });
   const agents = new AgentService(database.db, mcp, connections);
-  registerConversationRoutes(app, { auth, router, conversations, projects, mcp, agents });
+  const search = chooseSearch({ brave: config.BRAVE_SEARCH_API_KEY, tavily: config.TAVILY_API_KEY }, fetchImpl);
+  registerConversationRoutes(app, { auth, router, conversations, projects, mcp, agents, search, ...(fetchPage ? { fetchPage } : {}) });
   registerAgentRoutes(app, { auth, agents, router });
   registerVoiceRoutes(app, { auth, groqKey: config.GROQ_API_KEY, ...(fetchImpl ? { fetchImpl } : {}) });
   const routines = new RoutineRunner({ agents, conversations, projects, router, log: app.log });

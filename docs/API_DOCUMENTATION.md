@@ -142,7 +142,7 @@ All require sign-in. Another user's conversation returns 404.
 | `PATCH /v1/conversations/:id` | `{ title?, pinned?, instructions?, modelRef?, folder? }`; `folder: null` takes it out | `{ conversation }` |
 | `POST /v1/conversations/folders` | `{ from, to }` renames a folder (an existing name merges them); `to: null` removes it and keeps the chats | 204 |
 | `DELETE /v1/conversations/:id` | none | 204 (messages are deleted with it) |
-| `POST /v1/conversations/:id/reply` | `{ content, model, allowPaid?, allowFallback?, temperature?, regenerateFrom? \| editFrom? }` | SSE stream (above). `editFrom` replaces that user message and everything after it with `content`. |
+| `POST /v1/conversations/:id/reply` | `{ content, model, allowPaid?, allowFallback?, temperature?, regenerateFrom? \| editFrom?, research? }`; `research` adds `research` and `citations` events and stores `citations` on the answer | SSE stream (above). `editFrom` replaces that user message and everything after it with `content`. |
 
 The assistant message is saved before the stream closes, including partial
 (`cancelled`) and failed (`error`, with `errorCode`) answers, so the stored
