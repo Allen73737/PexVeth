@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Sparkles, Trash2, X } from "lucide-react";
-import { AgentColorSchema, AgentIconSchema, type Agent, type AgentInput, type AgentRoutine, type AgentTool } from "@pexveth/api-contracts";
+import { AgentColorSchema, AgentIconSchema, PRIVILEGED_AGENT_TOOLS, type Agent, type AgentInput, type AgentRoutine, type AgentTool } from "@pexveth/api-contracts";
 import { Button, IconButton, Spinner } from "@pexveth/shared-ui";
 import { notify } from "../../stores/notifications";
 import { chatKeys, listModels } from "../chat/api";
@@ -18,6 +18,8 @@ const TOOLS: { id: AgentTool; label: string; hint: string }[] = [
   { id: "notebook", label: "Notebook", hint: "Keeps plans, lists and drafts you can read and download" },
   { id: "reminders", label: "Reminders", hint: "Reminds you at a set time while PexVeth is open" },
   { id: "team", label: "Teamwork", hint: "Asks your other agents for help" },
+  { id: "email", label: "Email", hint: "Reads your inbox; you approve each email it sends. Connect in Integrations" },
+  { id: "calendar", label: "Calendar", hint: "Reads your events. Connect in Integrations" },
   { id: "wikipedia", label: "Wikipedia", hint: "Sends its search words to Wikipedia" },
   { id: "weather", label: "Weather", hint: "Sends the place name to Open-Meteo" },
   { id: "fetch_url", label: "Web pages", hint: "Asks you before opening each page" },
@@ -270,7 +272,7 @@ function ChangeInWords({ form, onChange }: { form: AgentInput; onChange: (next: 
       setBefore(form);
       setWish("");
       // A model never adds or removes the far-reaching tools.
-      onChange({ ...form, ...d, tools: [...d.tools, ...form.tools.filter((t) => t === "computer" || t === "mcp")] });
+      onChange({ ...form, ...d, tools: [...d.tools, ...form.tools.filter((t) => PRIVILEGED_AGENT_TOOLS.includes(t))] });
     },
   });
   const ready = wish.trim().length >= 3 && !change.isPending;

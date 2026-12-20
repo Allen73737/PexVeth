@@ -119,6 +119,7 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Agents using the PC (D-019): open apps, click and type under native rules, with an animated companion on the
   desktop that goes where it works (6 Rust, 8 UI and 2 engine tests)
 - ✅ Pictures of a window for apps without controls (D-024): asked first, never stored, vision models only (2 Rust, 2 UI/engine tests)
+- ✅ Email and calendar for agents (D-026): IMAP, SMTP and iCal, every email approved (7 engine tests against a real protocol server, 2 UI tests)
 - ✅ Voice conversations (D-020): speak, hear the answer, keep talking (4 tests)
 - ✅ Personal agents (D-018): draft from one sentence, templates or by hand; persona, look, model, tool allowlist,
   starters, memory and scheduled routines on free models (13 tests)

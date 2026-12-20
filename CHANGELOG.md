@@ -5,6 +5,13 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (email and calendar)
+- **Integrations → Email and calendar**: connect Gmail, iCloud, Yahoo, Zoho or any provider with IMAP,
+  using an app password, and calendars by their private iCal address.
+- Give an agent the **Email** tool to search and read your inbox and write replies. You see each email in
+  full and it is sent only when you press **Send**. Reading never marks mail as read.
+- Give an agent the **Calendar** tool to answer questions about your events, repeating ones included.
+
 ### Added (agents that see)
 - An agent using your PC can ask for a **picture of the window** it works in, for apps that list no
   buttons, and click a spot in it. This needs a model that reads images. PexVeth asks before the first

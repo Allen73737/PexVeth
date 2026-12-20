@@ -38,6 +38,8 @@ export const API_PATHS = {
   agentNote: "/v1/agents/:agentId/notes/:noteId",
   agentReminders: "/v1/agents/reminders",
   agentReminder: "/v1/agents/reminders/:reminderId",
+  connections: "/v1/connections",
+  connection: "/v1/connections/:connectionId",
   mcpServers: "/v1/mcp-servers",
   mcpServer: "/v1/mcp-servers/:serverId",
   mcpServerTest: "/v1/mcp-servers/:serverId/test",
@@ -754,6 +756,38 @@ export const McpServerTestResponseSchema = z.object({
 export type McpServerTestResponse = z.infer<typeof McpServerTestResponseSchema>;
 
 // ---------------------------------------------------------------------------
+// Email and calendars agents may use (D-026).
+// ---------------------------------------------------------------------------
+
+export const CONNECTIONS_MAX = 10;
+export const ConnectionSchema = z.object({ id: z.string(), kind: z.enum(["email", "calendar"]), name: z.string(), detail: z.string(), createdAt: z.string() });
+export type Connection = z.infer<typeof ConnectionSchema>;
+export const ConnectionListResponseSchema = z.object({
+  connections: z.array(ConnectionSchema),
+  /** False on a shared server, which never signs in to anyone's mail. */
+  available: z.boolean(),
+});
+export const ConnectionResponseSchema = z.object({ connection: ConnectionSchema });
+
+const MailHostSchema = z.string().trim().regex(/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/i, "Enter a server name such as imap.example.com");
+const PortSchema = z.number().int().min(1).max(65_535);
+export const CreateConnectionRequestSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("email"),
+    /** Shown to people who receive mail. */
+    name: z.string().trim().min(1).max(80).regex(/^[^\r\n<>"]*$/, "Use plain characters"),
+    email: z.email().max(254),
+    password: z.string().min(1).max(500),
+    imapHost: MailHostSchema,
+    imapPort: PortSchema.default(993),
+    smtpHost: MailHostSchema,
+    smtpPort: PortSchema.default(465),
+  }),
+  z.object({ kind: z.literal("calendar"), name: z.string().trim().min(1).max(80), url: z.string().trim().min(1).max(2_000).regex(/^(https|webcal):\/\/\S+$/i, "Enter the calendar's https:// address") }),
+]);
+export type CreateConnectionRequest = z.infer<typeof CreateConnectionRequestSchema>;
+
+// ---------------------------------------------------------------------------
 // Personal agents (D-018): a personality, tools, memory and an optional routine.
 // ---------------------------------------------------------------------------
 
@@ -774,6 +808,8 @@ export const AgentToolSchema = z.enum([
   "notebook",
   "reminders",
   "team",
+  "email",
+  "calendar",
   "wikipedia",
   "weather",
   "search_chats",
@@ -785,6 +821,8 @@ export const AgentToolSchema = z.enum([
   "computer",
 ]);
 export type AgentTool = z.infer<typeof AgentToolSchema>;
+/** Only the user may switch these on: never a drafted or shared agent. */
+export const PRIVILEGED_AGENT_TOOLS: readonly AgentTool[] = ["email", "calendar", "mcp", "computer"];
 
 export const AgentRoutineSchema = z.object({
   prompt: z.string().trim().min(1).max(4_000),
@@ -858,7 +896,7 @@ export const AgentDraftSchema = z.object({
   instructions: z.string().trim().min(1).transform((v) => v.slice(0, 8_000)),
   icon: AgentIconSchema.catch("sparkles"),
   color: AgentColorSchema.catch("lime"),
-  tools: z.array(z.unknown()).transform((v) => AgentToolSchema.options.filter((t) => t !== "mcp" && t !== "computer" && v.includes(t))).catch([]),
+  tools: z.array(z.unknown()).transform((v) => AgentToolSchema.options.filter((t) => !PRIVILEGED_AGENT_TOOLS.includes(t) && v.includes(t))).catch([]),
   starters: z
     .array(z.unknown())
     .transform((v) => v.filter((s): s is string => typeof s === "string" && !!s.trim()).slice(0, 4).map((s) => s.trim().slice(0, 200)))

@@ -17,6 +17,8 @@ import { registerMcpRoutes } from "./api/routes/mcp";
 import { registerAgentRoutes } from "./api/routes/agents";
 import { registerVoiceRoutes } from "./api/routes/voice";
 import { Vault } from "./core/vault";
+import { registerConnectionRoutes } from "./api/routes/connections";
+import { ConnectionService, type ConnectionOptions } from "./services/connections/service";
 import { AgentService } from "./services/agents/service";
 import { RoutineRunner } from "./services/agents/routines";
 import { McpService } from "./services/extensions/mcp/service";
@@ -42,10 +44,12 @@ export interface AppDeps {
   mcpOptions?: McpClientOptions;
   /** Tests replace the network for voice transcription. */
   fetchImpl?: typeof fetch;
+  /** Tests use a local mail server. */
+  connectionOptions?: ConnectionOptions;
 }
 
 /** Build the Fastify app without listening, so tests can use `app.inject()`. */
-export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl, connectionOptions }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     bodyLimit: config.BODY_LIMIT_BYTES,
     requestIdHeader: false,
@@ -102,7 +106,10 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const mcp = new McpService(database.db, mcpEnabled(config), vault, mcpOptions);
   app.addHook("onClose", async () => mcp.closeAll());
   const conversations = new ConversationService(database.db);
-  const agents = new AgentService(database.db, mcp);
+  // Like MCP, only the desktop engine reaches out to the user's own accounts.
+  const connections = new ConnectionService(database.db, vault, mcpEnabled(config), { ...(fetchImpl ? { fetchImpl } : {}), ...connectionOptions });
+  registerConnectionRoutes(app, { auth, connections });
+  const agents = new AgentService(database.db, mcp, connections);
   registerConversationRoutes(app, { auth, router, conversations, projects, mcp, agents });
   registerAgentRoutes(app, { auth, agents, router });
   registerVoiceRoutes(app, { auth, groqKey: config.GROQ_API_KEY, ...(fetchImpl ? { fetchImpl } : {}) });

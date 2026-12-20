@@ -277,6 +277,14 @@ for `use_computer`. Only the latest two screen readings are sent to the model ag
 `POST /v1/voice/transcribe { audio: "data:audio/webm;base64,…" }` returns `{ text }`. 503 without a Groq
 key, 502 if Groq fails.
 
+## Email and calendar (D-026)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/connections` | none | `{ connections, available }`; never a password or secret address |
+| `POST /v1/connections` | `{ kind: "email", name, email, password, imapHost, imapPort?, smtpHost, smtpPort? }` or `{ kind: "calendar", name, url }` | 201 `{ connection }` after a successful check; 502 with the reason otherwise; 403 on a shared server |
+| `DELETE /v1/connections/:id` | none | 204 |
+
 ## MCP servers (D-017)
 
 | Method & path | Body | Success |

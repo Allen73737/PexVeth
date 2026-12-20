@@ -5,6 +5,7 @@ import {
   AGENTS_MAX,
   AgentDraftSchema,
   AgentToolSchema,
+  PRIVILEGED_AGENT_TOOLS,
   type Agent,
   type AgentDraft,
   type AgentInput,
@@ -17,6 +18,7 @@ import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
 import { agentMemories, agents } from "../../database/schema";
 import { CHAT_TOOLS, ToolInputError, type ChatTool } from "../chat/tools";
+import type { ConnectionService } from "../connections/service";
 import type { McpService } from "../extensions/mcp/service";
 import type { ChatRouter } from "../../providers/router";
 import { computerTool } from "./computer-tool";
@@ -66,7 +68,7 @@ export function nextRun(from: Date, everyHours: number, now: Date): Date {
   return new Date(from.getTime() + (Math.floor(Math.max(0, now.getTime() - from.getTime()) / step) + 1) * step);
 }
 
-const DRAFT_TOOLS = AgentToolSchema.options.filter((t) => t !== "mcp" && t !== "computer");
+const DRAFT_TOOLS = AgentToolSchema.options.filter((t) => !PRIVILEGED_AGENT_TOOLS.includes(t));
 
 export const DRAFT_PROMPT = `You design personal AI agents. From the user's idea, reply with ONE JSON object and nothing else:
 {"name": short memorable name (max 40 characters), "description": one sentence, "instructions": 80-250 words addressed to the agent as "you": its role, personality and tone, how it works step by step, what it must never do, "icon": one of ${AgentDraftSchema.shape.icon.unwrap().options.join("|")}, "color": one of ${AgentDraftSchema.shape.color.unwrap().options.join("|")}, "tools": the useful subset of ${JSON.stringify(DRAFT_TOOLS)} (notebook keeps documents, team asks the user's other agents, fetch_url opens web pages), "starters": 3 or 4 short messages the user might send first}`;
@@ -87,6 +89,7 @@ export class AgentService {
   constructor(
     private readonly db: Database,
     private readonly mcp: McpService,
+    private readonly connections: ConnectionService,
   ) {
     this.desk = new AgentDesk(db);
   }
@@ -161,6 +164,8 @@ export class AgentService {
       ...(has("memory") ? this.memoryTools(agent.id) : []),
       ...(has("notebook") ? notebookTools(this.db, agent.id) : []),
       ...(has("reminders") ? [reminderTool(this.db, agent.id)] : []),
+      ...(has("email") ? await this.connections.emailTools(agent.ownerId) : []),
+      ...(has("calendar") ? await this.connections.calendarTools(agent.ownerId) : []),
       ...(has("wikipedia") ? [wikipediaTool] : []),
       ...(has("weather") ? [weatherTool] : []),
       ...(team.length ? [teamTool(this.db, team, use.router, use.allowPaid)] : []),

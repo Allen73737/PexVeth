@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, BookOpen, Brain, Calculator, CheckCircle2, ChevronDown, Clock, CloudSun, FolderKanban, Globe, Loader2, MonitorSmartphone, NotebookPen, Plug, Search, ShieldAlert, Users, Wrench, XCircle } from "lucide-react";
+import { Bell, BookOpen, Brain, Calculator, CheckCircle2, ChevronDown, Clock, CalendarDays, CloudSun, FolderKanban, Globe, Loader2, Mail, MonitorSmartphone, NotebookPen, Plug, Search, ShieldAlert, Users, Wrench, XCircle } from "lucide-react";
 import { Button } from "@pexveth/shared-ui";
 
 /** One tool call as the UI shows it, from a stored message or the live stream. */
@@ -28,6 +28,10 @@ const ICONS: Record<string, typeof Wrench> = {
   ask_teammate: Users,
   wikipedia: BookOpen,
   weather: CloudSun,
+  list_emails: Mail,
+  read_email: Mail,
+  send_email: Mail,
+  read_calendar: CalendarDays,
 };
 
 const LABELS: Record<string, string> = {
@@ -46,6 +50,10 @@ const LABELS: Record<string, string> = {
   ask_teammate: "Asked a teammate",
   wikipedia: "Wikipedia",
   weather: "Weather",
+  list_emails: "Looked through your inbox",
+  read_email: "Read an email",
+  send_email: "Send an email",
+  read_calendar: "Looked at your calendar",
 };
 
 /** A short, readable form of the arguments: `{"url":"…"}` → `https://…`. */
@@ -99,6 +107,16 @@ export function toolLabel(name: string): string {
   return mcp ? `${mcp[1]} · ${mcp[2]}` : (LABELS[name] ?? name);
 }
 
+/** An email as it will be sent. */
+function letter(args: string): string {
+  try {
+    const m = JSON.parse(args) as { to?: unknown; subject?: unknown; body?: unknown; account?: unknown };
+    return `${m.account ? `From: ${String(m.account)}\n` : ""}To: ${[m.to].flat().join(", ")}\nSubject: ${String(m.subject ?? "")}\n\n${String(m.body ?? "")}`;
+  } catch {
+    return args;
+  }
+}
+
 function ToolCard({ call, decided, onDecide }: { call: ToolCardData; decided?: boolean; onDecide?: (approve: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const Icon = ICONS[call.name] ?? (call.name.startsWith("mcp__") ? Plug : Wrench);
@@ -131,15 +149,22 @@ function ToolCard({ call, decided, onDecide }: { call: ToolCardData; decided?: b
       </div>
       {call.state === "waiting" && (
         <div className="tools__approval">
+          {call.name === "send_email" && (
+            <pre className="tools__result pv-selectable" aria-label="The email">
+              {letter(call.arguments)}
+            </pre>
+          )}
           <p>
             {call.name === "use_computer"
               ? "The agent wants to use an app on this PC. Windows will ask you to allow it."
-              : "This reaches outside PexVeth. Approve only if you expect it: the page's content will be sent to the model."}
+              : call.name === "send_email"
+                ? "This is sent from your address as soon as you approve it. Check who it goes to and what it says."
+                : "This reaches outside PexVeth. Approve only if you expect it: the page's content will be sent to the model."}
           </p>
           {decided === undefined ? (
             <div className="button-row">
               <Button size="sm" variant="primary" disabled={!onDecide} onClick={() => onDecide?.(true)}>
-                Approve
+                {call.name === "send_email" ? "Send" : "Approve"}
               </Button>
               <Button size="sm" disabled={!onDecide} onClick={() => onDecide?.(false)}>
                 Deny

@@ -34,6 +34,7 @@ export const ID_PREFIXES = {
   agentMemory: "mem",
   agentNote: "nte",
   agentReminder: "rem",
+  connection: "con",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 

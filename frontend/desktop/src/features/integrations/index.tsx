@@ -9,6 +9,7 @@ import { getEngineStatus, isNative } from "../../services/native";
 import { useLayout } from "../../stores/layout";
 import { sessionActions, useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
+import { Accounts } from "./Accounts";
 
 /** Every connection PexVeth supports, so the page shows what is set up and what could be. */
 const CATALOG: { id: string; name: string; kind: "cloud" | "local"; blurb: string; setup: string }[] = [
@@ -97,6 +98,8 @@ function Dashboard() {
           {checking ? "Checking…" : "Check all again"}
         </Button>
       </header>
+
+      <Accounts />
 
       <dl className="stat-row">
         <div className="stat">

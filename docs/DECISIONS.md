@@ -240,3 +240,15 @@ nothing behind or over it is included. It is refused when the window shows a pas
 completely, and the user is asked once per window in each permission. A spot in a picture has no name, so
 every click on one asks, with the character standing on it. Pictures go to the model for one answer and are
 never saved. The actions are offered only when the agent's model can read images.
+
+### D-026 · 2026-12-21 · Accepted: Email and calendar through open standards
+IMAP and SMTP with an app password, and iCal addresses, work with most providers without registering
+PexVeth with each of them. Outlook.com accounts accept only a browser sign-in (OAuth), so they are not
+supported yet. Sign-ins are checked, then sealed (D-023). Connections are always encrypted and are made only
+by the desktop engine.
+- **Reading runs without asking**, because the user connected the account and gave this agent the tool.
+  It opens the inbox read-only, so nothing is marked as read.
+- **Sending always asks**, showing the whole message. Email text is the easiest way for a stranger to
+  mislead an agent, so nothing an agent reads can make it send by itself, schedules included.
+- **Drafted and shared agents never get these tools**; only the user switches them on.
+- Calendars are read-only.
