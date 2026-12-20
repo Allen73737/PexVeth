@@ -49,6 +49,11 @@
     "allow-git-unstage",
     "allow-git-branches",
     "allow-git-switch",
-    "allow-open-release-page"
+    "allow-open-release-page",
+    "allow-companion-show",
+    "allow-companion-hide",
+    "allow-computer-grant",
+    "allow-computer-stop",
+    "allow-computer-act"
   ]
 }

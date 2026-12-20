@@ -13,6 +13,8 @@ import type { ConversationService } from "./service";
 export interface ChatTool {
   definition: ToolDefinition;
   approval: boolean;
+  /** Carried out by the desktop app, which sends the result with the approval. */
+  client?: boolean;
   /** One line for the approval card, from the arguments. */
   describe(args: Record<string, unknown>): string;
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<string>;

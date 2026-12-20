@@ -1,0 +1,83 @@
+/* The animated agent character. Also loaded by the companion window. */
+[data-color="lime"] { --agent: #c5f36b; }
+[data-color="gold"] { --agent: #e6c15a; }
+[data-color="sage"] { --agent: #a9d39c; }
+[data-color="coral"] { --agent: #f08a7a; }
+[data-color="sand"] { --agent: #e3d3a1; }
+
+.face {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+.face svg {
+  display: block;
+  overflow: visible;
+}
+.face__light { stop-color: color-mix(in srgb, var(--agent), white 50%); }
+.face__mid { stop-color: var(--agent); }
+.face__dark { stop-color: color-mix(in srgb, var(--agent), black 22%); }
+.face__shadow { fill: rgb(0 0 0 / 0.28); }
+.face__feet { fill: color-mix(in srgb, var(--agent), black 34%); }
+.face__hand { fill: color-mix(in srgb, var(--agent), black 10%); }
+.face__stem { fill: none; stroke: color-mix(in srgb, var(--agent), black 30%); stroke-width: 3; stroke-linecap: round; }
+.face__bulb { fill: color-mix(in srgb, var(--agent), white 55%); }
+.face__glow { fill: var(--agent); opacity: 0; }
+.face__eye rect { fill: #0b0b0b; }
+.face__eye circle { fill: #fff; }
+.face__mouth { fill: none; stroke: #0b0b0b; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.face[data-mood="speaking"] .face__mouth { fill: #0b0b0b; }
+.face__badge {
+  position: absolute;
+  right: 15%;
+  bottom: 15%;
+  display: grid;
+  width: 22%;
+  height: 22%;
+  place-items: center;
+  border-radius: 50%;
+  background: #0b0b0b;
+  color: var(--agent);
+}
+
+.face :is(g, circle, path, ellipse) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.face__body { animation: face-breathe 3.6s ease-in-out infinite; }
+.face__body:is(g) { transform-origin: 50% 100%; }
+.face__shadow { animation: face-shadow 3.6s ease-in-out infinite; }
+.face__eyes { animation: face-look 9s ease-in-out infinite; }
+.face__eye { animation: face-blink 4.8s linear infinite; }
+
+/* Greets on hover. */
+:is(.agent-card, .companion):hover .face[data-mood="idle"] .face__hand--right { animation: face-wave 0.5s ease-in-out 4 alternate; }
+
+.face[data-mood="listening"] .face__glow { animation: face-ping 1.3s ease-out infinite; }
+.face[data-mood="listening"] .face__body { animation: face-lean 1.6s ease-in-out infinite alternate; }
+.face[data-mood="thinking"] .face__eyes { animation: none; transform: translate(3px, -5px); }
+.face[data-mood="thinking"] .face__bulb { animation: face-pulse 0.7s ease-in-out infinite alternate; }
+.face[data-mood="speaking"] .face__mouth { animation: face-talk 0.26s ease-in-out infinite alternate; }
+.face[data-mood="working"] .face__eyes { animation: none; transform: translateY(3px); }
+.face[data-mood="working"] .face__hand { animation: face-tap 0.22s ease-in-out infinite alternate; }
+.face[data-mood="working"] .face__hand--right { animation-delay: -0.11s; }
+.face[data-mood="working"] .face__bulb { animation: face-pulse 0.35s ease-in-out infinite alternate; }
+
+[data-walk]:not([data-walk="0"]) .face__body { animation: face-waddle 0.42s ease-in-out infinite alternate; }
+[data-walk]:not([data-walk="0"]) .face__feet rect { animation: face-step 0.21s ease-in-out infinite alternate; }
+[data-walk]:not([data-walk="0"]) .face__feet rect + rect { animation-delay: -0.21s; }
+[data-walk="1"] .face__eyes { animation: none; transform: translateX(7px); }
+[data-walk="-1"] .face__eyes { animation: none; transform: translateX(-7px); }
+
+@keyframes face-breathe { 50% { transform: translateY(-2.5px) scale(1.012, 0.99); } }
+@keyframes face-shadow { 50% { transform: scaleX(0.9); } }
+@keyframes face-look { 0%, 38%, 66%, 100% { transform: none; } 44%, 52% { transform: translateX(5px); } 57%, 62% { transform: translateX(-5px); } }
+@keyframes face-blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(0.08); } }
+@keyframes face-wave { from { transform: translate(0, -16px) rotate(-10deg); } to { transform: translate(5px, -21px) rotate(14deg); } }
+@keyframes face-ping { from { opacity: 0.55; transform: scale(0.6); } to { opacity: 0; transform: scale(2.4); } }
+@keyframes face-lean { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+@keyframes face-pulse { to { transform: scale(1.45); } }
+@keyframes face-talk { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+@keyframes face-tap { to { transform: translateY(-7px); } }
+@keyframes face-waddle { from { transform: rotate(-5deg) translateY(0); } to { transform: rotate(5deg) translateY(-2px); } }
+@keyframes face-step { to { transform: translateY(-4px); } }

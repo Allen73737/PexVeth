@@ -49,6 +49,13 @@ fn main() {
         "git_branches",
         "git_switch",
         "open_release_page",
+        "companion_show",
+        "companion_hide",
+        "companion_state",
+        "companion_open_main",
+        "computer_grant",
+        "computer_stop",
+        "computer_act",
     ])))
     .expect("failed to run tauri-build");
 }

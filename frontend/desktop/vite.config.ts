@@ -18,6 +18,7 @@ export default defineConfig({
   build: {
     target: "chrome120", // WebView2 is evergreen Chromium
     sourcemap: false,
+    rollupOptions: { input: ["index.html", "companion.html"] },
     chunkSizeWarningLimit: 600,
   },
   test: {

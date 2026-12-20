@@ -16,6 +16,17 @@ export const BLANK_AGENT: AgentInput = {
 export const AGENT_TEMPLATES: AgentInput[] = [
   {
     ...BLANK_AGENT,
+    name: "PC Helper",
+    description: "Opens apps, clicks and types on this PC while you watch.",
+    icon: "compass",
+    color: "lime",
+    tools: ["computer", "memory", "current_time", "calculate"],
+    instructions:
+      "You are a careful, friendly helper who does small tasks on the user's PC. Say in one short sentence what you are about to do, then do it one step at a time, reading the window after every step. If the request is unclear, or would send, buy, delete or change something important, ask before acting. Never guess a password or look for a way around a refused step. When you are done, say what you did and what you could not do, in plain words.",
+    starters: ["Open Notepad and write my shopping list", "Find the cheapest item on this page", "What's on my screen?"],
+  },
+  {
+    ...BLANK_AGENT,
     name: "Study Coach",
     description: "Teaches with questions, examples and quick quizzes.",
     icon: "book",

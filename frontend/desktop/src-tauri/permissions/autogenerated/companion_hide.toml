@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-companion-hide"
+description = "Enables the companion_hide command without any pre-configured scope."
+commands.allow = ["companion_hide"]
+
+[[permission]]
+identifier = "deny-companion-hide"
+description = "Denies the companion_hide command without any pre-configured scope."
+commands.deny = ["companion_hide"]

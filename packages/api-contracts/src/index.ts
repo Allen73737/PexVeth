@@ -27,6 +27,7 @@ export const API_PATHS = {
   projectDocument: "/v1/projects/:projectId/documents/:documentId",
   skills: "/v1/skills",
   skill: "/v1/skills/:skillId",
+  voiceTranscribe: "/v1/voice/transcribe",
   agents: "/v1/agents",
   agentDraft: "/v1/agents/draft",
   agent: "/v1/agents/:agentId",
@@ -433,7 +434,20 @@ export const ConversationReplyRequestSchema = z.object({
   /** Agent mode: the assistant may use PexVeth's tools (see docs/API_DOCUMENTATION.md §Agent tools). */
   tools: z.boolean().default(false),
   /** Answers to a paused reply's tool approvals; continues that reply instead of sending a message. */
-  toolDecisions: z.array(z.object({ id: z.string().min(1).max(200), approve: z.boolean() })).min(1).max(64).optional(),
+  toolDecisions: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        approve: z.boolean(),
+        /** What happened, for a tool the desktop app ran itself (`use_computer`). Ignored for others. */
+        output: z.string().max(40_000).optional(),
+      }),
+    )
+    .min(1)
+    .max(64)
+    .optional(),
+  /** This client can carry out `use_computer` calls, so agents that have it may be offered it. */
+  computer: z.boolean().default(false),
   model: z.string().min(1).max(300),
   allowPaid: z.boolean().default(false),
   allowFallback: z.boolean().default(true),
@@ -723,8 +737,8 @@ export const AgentIconSchema = z.enum(["sparkles", "brain", "book", "code", "pen
 export type AgentIcon = z.infer<typeof AgentIconSchema>;
 export const AgentColorSchema = z.enum(["lime", "gold", "sage", "coral", "sand"]);
 export type AgentColor = z.infer<typeof AgentColorSchema>;
-/** Built-in tool names, plus `memory` (remember/forget) and `mcp` (every enabled MCP server). */
-export const AgentToolSchema = z.enum(["memory", "search_chats", "calculate", "current_time", "list_projects", "fetch_url", "mcp"]);
+/** Built-in tool names, plus `memory` (remember/forget), `mcp` (every enabled MCP server) and `computer`. */
+export const AgentToolSchema = z.enum(["memory", "search_chats", "calculate", "current_time", "list_projects", "fetch_url", "mcp", "computer"]);
 export type AgentTool = z.infer<typeof AgentToolSchema>;
 
 export const AgentRoutineSchema = z.object({
@@ -769,14 +783,17 @@ export const DraftAgentRequestSchema = z.object({
   allowPaid: z.boolean().default(false),
 });
 
-/** Written by a model, so it is lenient: text is cut to size and unknown choices fall back. */
+/** Control of the PC; the desktop app runs these calls itself (D-019). */
+export const COMPUTER_TOOL = "use_computer";
+
+/** Written by a model, so it never gets the far-reaching tools, and it is lenient: text is cut to size and unknown choices fall back. */
 export const AgentDraftSchema = z.object({
   name: z.string().trim().min(1).transform((v) => v.slice(0, 40)),
   description: z.string().trim().transform((v) => v.slice(0, 200)).catch(""),
   instructions: z.string().trim().min(1).transform((v) => v.slice(0, 8_000)),
   icon: AgentIconSchema.catch("sparkles"),
   color: AgentColorSchema.catch("lime"),
-  tools: z.array(z.unknown()).transform((v) => AgentToolSchema.options.filter((t) => v.includes(t))).catch([]),
+  tools: z.array(z.unknown()).transform((v) => AgentToolSchema.options.filter((t) => t !== "mcp" && t !== "computer" && v.includes(t))).catch([]),
   starters: z
     .array(z.unknown())
     .transform((v) => v.filter((s): s is string => typeof s === "string" && !!s.trim()).slice(0, 4).map((s) => s.trim().slice(0, 200)))
@@ -784,3 +801,7 @@ export const AgentDraftSchema = z.object({
 });
 export type AgentDraft = z.infer<typeof AgentDraftSchema>;
 export const AgentDraftResponseSchema = z.object({ draft: AgentDraftSchema });
+
+/** One short voice message as a data: URL (about 8 MB at most). */
+export const TranscribeRequestSchema = z.object({ audio: z.string().max(11_000_000).regex(/^data:audio\/(webm|ogg|mp4|wav)(;codecs=[\w.]+)?;base64,/, "Unsupported audio") });
+export const TranscribeResponseSchema = z.object({ text: z.string() });

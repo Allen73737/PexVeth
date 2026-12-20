@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Calculator, CheckCircle2, ChevronDown, Clock, FolderKanban, Globe, Loader2, Plug, Search, ShieldAlert, Wrench, XCircle } from "lucide-react";
+import { Calculator, CheckCircle2, ChevronDown, Clock, FolderKanban, Globe, Loader2, MonitorSmartphone, Plug, Search, ShieldAlert, Wrench, XCircle } from "lucide-react";
 import { Button } from "@pexveth/shared-ui";
 
 /** One tool call as the UI shows it, from a stored message or the live stream. */
@@ -18,6 +18,7 @@ const ICONS: Record<string, typeof Wrench> = {
   current_time: Clock,
   list_projects: FolderKanban,
   fetch_url: Globe,
+  use_computer: MonitorSmartphone,
 };
 
 const LABELS: Record<string, string> = {
@@ -26,6 +27,7 @@ const LABELS: Record<string, string> = {
   current_time: "Checked the time",
   list_projects: "Read your projects",
   fetch_url: "Fetch web page",
+  use_computer: "On this PC",
 };
 
 /** A short, readable form of the arguments: `{"url":"…"}` → `https://…`. */
@@ -112,7 +114,9 @@ function ToolCard({ call, decided, onDecide }: { call: ToolCardData; decided?: b
       {call.state === "waiting" && (
         <div className="tools__approval">
           <p>
-            This reaches outside PexVeth. Approve only if you expect it: the page's content will be sent to the model.
+            {call.name === "use_computer"
+              ? "The agent wants to use an app on this PC. Windows will ask you to allow it."
+              : "This reaches outside PexVeth. Approve only if you expect it: the page's content will be sent to the model."}
           </p>
           {decided === undefined ? (
             <div className="button-row">

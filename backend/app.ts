@@ -15,6 +15,7 @@ import { ModelAliasService } from "./services/api-key-management/aliases";
 import { registerSkillRoutes } from "./api/routes/skills";
 import { registerMcpRoutes } from "./api/routes/mcp";
 import { registerAgentRoutes } from "./api/routes/agents";
+import { registerVoiceRoutes } from "./api/routes/voice";
 import { AgentService } from "./services/agents/service";
 import { RoutineRunner } from "./services/agents/routines";
 import { McpService } from "./services/extensions/mcp/service";
@@ -38,10 +39,12 @@ export interface AppDeps {
   routerOptions?: RouterOptions;
   /** Tests launch a fixture MCP server through Node. */
   mcpOptions?: McpClientOptions;
+  /** Tests replace the network for voice transcription. */
+  fetchImpl?: typeof fetch;
 }
 
 /** Build the Fastify app without listening, so tests can use `app.inject()`. */
-export async function buildApp({ config, database, providers, routerOptions, mcpOptions }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     bodyLimit: config.BODY_LIMIT_BYTES,
     requestIdHeader: false,
@@ -100,6 +103,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const agents = new AgentService(database.db, mcp);
   registerConversationRoutes(app, { auth, router, conversations, projects, mcp, agents });
   registerAgentRoutes(app, { auth, agents, router });
+  registerVoiceRoutes(app, { auth, groqKey: config.GROQ_API_KEY, ...(fetchImpl ? { fetchImpl } : {}) });
   const routines = new RoutineRunner({ agents, conversations, projects, router, log: app.log });
   // Tests drive ticks themselves.
   if (config.NODE_ENV !== "test") routines.start();

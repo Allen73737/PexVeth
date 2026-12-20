@@ -4,8 +4,10 @@
 use std::sync::Mutex;
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::companion::{self, Companion, Look};
+use crate::computer::{Action, Computer, ComputerError, GRANT_MINUTES};
 use crate::credentials::{self, CredentialError, PROVIDER_FIELDS};
 use crate::engine::{Engine, EngineError, EngineStatus};
 use crate::local_db::{DbError, LocalDb};
@@ -483,6 +485,99 @@ pub async fn git_switch(app: AppHandle, root: String, name: String, create: bool
         Ok(runner::git_switch(&cwd, &name, create)?)
     })
     .await
+}
+
+// Personal agents on the desktop (computer.rs, companion.rs).
+
+impl From<ComputerError> for CommandError {
+    fn from(err: ComputerError) -> Self {
+        let code = match err {
+            ComputerError::Stopped => "stopped",
+            ComputerError::Refused(_) => "forbidden",
+            ComputerError::Failed(_) => "computer_error",
+        };
+        Self { code, message: err.to_string() }
+    }
+}
+
+fn ask(title: &str, text: String) -> bool {
+    let answer = rfd::MessageDialog::new().set_level(rfd::MessageLevel::Warning).set_title(title).set_description(text).set_buttons(rfd::MessageButtons::YesNo).show();
+    matches!(answer, rfd::MessageDialogResult::Yes)
+}
+
+/// An agent's name as it may appear in a native dialog.
+fn agent_name(app: &AppHandle) -> String {
+    let name: String = app.state::<Companion>().look().name().chars().filter(|c| !c.is_control()).take(40).collect();
+    if name.trim().is_empty() { "Your agent".into() } else { name }
+}
+
+pub fn confirm_action(app: &AppHandle, what: &str) -> bool {
+    ask("Allow this step?", format!("{} wants to {what}.\n\nOnly choose Yes if you expected this.", agent_name(app)))
+}
+
+/// Shows the agent on the desktop and asks, in a native dialog, whether it may use the PC.
+#[tauri::command]
+pub async fn computer_grant(app: AppHandle, look: Look) -> Result<bool, CommandError> {
+    companion::show(&app, look).map_err(|e| internal(&e.to_string()))?;
+    blocking(app.clone(), move |_| {
+        let computer = app.state::<Computer>();
+        if computer.active() {
+            return Ok(true);
+        }
+        let name = agent_name(&app);
+        let ok = ask(
+            "Let this agent use your computer?",
+            format!(
+                "{name} wants to open apps, click and type on this PC for up to {GRANT_MINUTES} minutes.\n\n\
+                 The text in the window it works in is sent to the AI model it uses.\n\n\
+                 Press Esc at any time to stop it. It asks before sending, buying or deleting, and can't use password fields, terminals, code editors or Windows settings."
+            ),
+        );
+        if ok {
+            companion::click_through(&app, true);
+            let ended = app.clone();
+            computer.allow(move || {
+                companion::click_through(&ended, false);
+                let _ = ended.emit_to("main", "computer-ended", ());
+            });
+        }
+        Ok(ok)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn computer_stop(computer: State<'_, Computer>) {
+    computer.stop();
+}
+
+#[tauri::command]
+pub async fn computer_act(app: AppHandle, action: Action) -> Result<String, CommandError> {
+    blocking(app.clone(), move |_| Ok(app.state::<Computer>().act(action)?)).await
+}
+
+#[tauri::command]
+pub async fn companion_show(app: AppHandle, look: Look) -> Result<(), CommandError> {
+    companion::show(&app, look).map_err(|e| internal(&e.to_string()))
+}
+
+#[tauri::command]
+pub fn companion_hide(app: AppHandle) {
+    companion::hide(&app);
+    let _ = app.emit_to("main", "companion-hidden", ());
+}
+
+#[tauri::command]
+pub fn companion_state(companion: State<'_, Companion>) -> Look {
+    companion.look()
+}
+
+#[tauri::command]
+pub fn companion_open_main(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
 }
 
 // Updates.

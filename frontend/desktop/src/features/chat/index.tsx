@@ -14,7 +14,10 @@ import {
   ImagePlus,
   Lightbulb,
   MessagesSquare,
+  Mic,
+  MicOff,
   Paperclip,
+  PictureInPicture2,
   Pencil,
   PenLine,
   Pin,
@@ -34,6 +37,10 @@ import { useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
 import { useAgents } from "../agents/api";
 import { AgentAvatar } from "../agents/Avatar";
+import { hideCompanion, showCompanion, useAgentMood, useDesktop, type Decision } from "../agents/desktop";
+import { AgentFace } from "../agents/Face";
+import { isNative } from "../../services/native";
+import { startVoice, stopVoice, useVoice } from "./voice";
 import { branchConversation, chatKeys, createConversation, deleteConversation, getConversation, listConversations, searchConversations, updateConversation } from "./api";
 import { attachmentsSize, composeMessage, MAX_ATTACHMENTS_CHARS, readAttachment, type Attachment } from "./attachments";
 import { Markdown } from "./Markdown";
@@ -326,9 +333,12 @@ function ChatView() {
           </Button>
           {/* An agent brings its own model and tools. */}
           {agent ? (
-            <span className="chat__agent">
-              <AgentAvatar agent={agent} size={24} /> {agent.name}
-            </span>
+            <>
+              {isNative() && <CompanionToggle agent={agent} />}
+              <span className="chat__agent">
+                <AgentAvatar agent={agent} size={24} /> {agent.name}
+              </span>
+            </>
           ) : (
             <ModelPicker />
           )}
@@ -361,6 +371,7 @@ function Thread({ conversationId, messages, agent }: { conversationId: string | 
   const queryClient = useQueryClient();
   const streaming = useChat((s) => (s.streaming && s.streaming.conversationId === conversationId ? s.streaming : null));
   const reply = useReply();
+  const { mood } = useAgentMood();
   const end = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const pinnedToBottom = useRef(true);
@@ -373,7 +384,7 @@ function Thread({ conversationId, messages, agent }: { conversationId: string | 
     return (
       <div className="chat__thread chat__thread--empty">
         <div className="chat__welcome">
-          <AgentAvatar agent={agent} size={88} />
+          <AgentFace agent={agent} size={132} mood={mood} />
           <h2 className="chat__agent-name">{agent.name}</h2>
           <p>{agent.description}</p>
           <div className="agent-hero__templates" role="group" aria-label="Conversation starters">
@@ -411,7 +422,6 @@ function Thread({ conversationId, messages, agent }: { conversationId: string | 
   }
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
-  const results = new Map(messages.filter((m) => m.role === "tool" && m.toolCallId).map((m) => [m.toolCallId!, m]));
   const branchFrom = async (messageId: string) => {
     try {
       const copy = await branchConversation(conversationId, messageId);
@@ -438,11 +448,14 @@ function Thread({ conversationId, messages, agent }: { conversationId: string | 
             <MessageItem
               key={m.id}
               message={m}
-              tools={m.toolCalls ? toolCardsFor(m, results) : undefined}
+              tools={m.toolCalls ? toolCardsFor(m, resultsAfter(messages, m)).map((t) => (streaming && t.state === "waiting" ? { ...t, state: "running" as const } : t)) : undefined}
               onBranch={!streaming && m.role === "assistant" ? () => void branchFrom(m.id) : undefined}
               onDecide={
                 !streaming && m.status === "awaiting_approval"
-                  ? (toolDecisions) => void reply(conversationId, { content: "", toolDecisions })
+                  ? (decisions) => {
+                      const toolDecisions: Decision[] = decisions.map((d) => ({ ...d, call: m.toolCalls?.find((c) => c.id === d.id) }));
+                      void reply(conversationId, { content: "", toolDecisions });
+                    }
                   : undefined
               }
               onRegenerate={
@@ -459,6 +472,7 @@ function Thread({ conversationId, messages, agent }: { conversationId: string | 
         )}
         {streaming && (
           <li className="msg msg--assistant" aria-busy="true">
+            {agent && <AgentFace agent={agent} size={52} mood={mood} />}
             <p className="msg__meta">
               {streaming.modelName ?? "Choosing a model…"}
               {streaming.fallback && <span className="msg__fallback">fallback</span>}
@@ -482,6 +496,13 @@ function Thread({ conversationId, messages, agent }: { conversationId: string | 
       <div ref={end} />
     </div>
   );
+}
+
+/** Results of one message's tool calls. Call ids can repeat later in the chat, so only its own are used. */
+function resultsAfter(messages: StoredMessage[], message: StoredMessage): Map<string, StoredMessage> {
+  const rest = messages.slice(messages.indexOf(message) + 1);
+  const end = rest.findIndex((m) => m.role !== "tool");
+  return new Map(rest.slice(0, end < 0 ? undefined : end).map((m) => [m.toolCallId ?? "", m]));
 }
 
 /** Tool cards for a stored assistant message, with each call's stored result. */
@@ -627,6 +648,8 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
   const picker = useRef<HTMLInputElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
 
+  const voice = useVoice((s) => s.phase);
+  useEffect(() => stopVoice, [conversationId]);
   const [images, setImages] = useState<string[]>([]);
   const addImages = async (files: File[]) => {
     const next = [...images];
@@ -685,6 +708,26 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
     const typed = text.trim();
     if ((!typed && attachments.length === 0 && images.length === 0) || streaming || starting) return;
     const content = attachments.length ? composeMessage(typed || "Please review the attached file.", attachments) : typed;
+    const id = await ensureChat();
+    if (!id) return;
+    const sent = images;
+    setText("");
+    setAttachments([]);
+    setImages([]);
+    await reply(id, { content, ...(sent.length ? { images: sent } : {}) });
+  }
+
+  /** Sends one spoken message and returns the answer, for reading aloud. */
+  async function say(content: string): Promise<string> {
+    const id = await ensureChat();
+    if (!id) return "";
+    await reply(id, { content });
+    const last = queryClient.getQueryData<ConversationDetail>(chatKeys.detail(id))?.messages.at(-1);
+    if (last?.status === "awaiting_approval") return "I need your approval on screen first.";
+    return last?.role === "assistant" ? last.content : "";
+  }
+
+  async function ensureChat(): Promise<string | null> {
     let id = conversationId;
     if (!id) {
       setStarting(true);
@@ -695,16 +738,12 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
         id = c.id;
       } catch (err) {
         notify({ tone: "error", title: "Could not start a chat", description: err instanceof Error ? err.message : undefined });
-        return;
+        return null;
       } finally {
         setStarting(false);
       }
     }
-    const sent = images;
-    setText("");
-    setAttachments([]);
-    setImages([]);
-    await reply(id, { content, ...(sent.length ? { images: sent } : {}) });
+    return id;
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -785,6 +824,16 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
             }
           }}
         />
+        <IconButton
+          label={voice === "off" ? "Talk (your voice goes to Groq to be transcribed)" : "Stop talking"}
+          className="composer__attach composer__voice"
+          aria-pressed={voice !== "off"}
+          data-phase={voice}
+          disabled={voice === "off" && busy}
+          onClick={() => (voice === "off" ? void startVoice(say) : stopVoice())}
+        >
+          {voice === "off" ? <Mic size={16} strokeWidth={1.75} /> : <MicOff size={16} strokeWidth={1.75} />}
+        </IconButton>
         {streaming ? (
           <IconButton label="Stop generating" className="composer__send composer__send--stop" onClick={() => streaming.controller.abort()}>
             <Square size={13} fill="currentColor" />
@@ -797,6 +846,16 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
       </div>
       <p className="composer__hint">Enter to send · Shift+Enter for a new line · Answers can be wrong; check important facts.</p>
     </form>
+  );
+}
+
+/** Puts the agent on the desktop, outside the PexVeth window, or brings it back. */
+function CompanionToggle({ agent }: { agent: Agent }) {
+  const out = useDesktop((s) => s.companion?.id === agent.id);
+  return (
+    <IconButton label={out ? `Bring ${agent.name} back` : `Let ${agent.name} out on the desktop`} aria-pressed={out} onClick={() => void (out ? hideCompanion() : showCompanion(agent))}>
+      <PictureInPicture2 size={16} strokeWidth={1.6} />
+    </IconButton>
   );
 }
 

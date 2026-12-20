@@ -261,6 +261,16 @@ guessed. `/v1/usage` totals add `costUsd` and `requestsWithoutCost` the same way
 and `mcp`. Start a chat with `POST /v1/conversations { agentId }`. Replies in that chat use the agent's
 model and tools; `model` and `tools` in the reply request are ignored.
 
+### Computer use (D-019) and voice (D-020)
+
+An agent whose `tools` include `computer` is offered `use_computer` when the reply request has
+`computer: true` (the desktop app sends it). Each call pauses the reply (`tool_approval`). The app
+carries it out and answers with `toolDecisions: [{ id, approve, output }]`. `output` is accepted only
+for `use_computer`. Only the latest two screen readings are sent to the model again.
+
+`POST /v1/voice/transcribe { audio: "data:audio/webm;base64,…" }` returns `{ text }`. 503 without a Groq
+key, 502 if Groq fails.
+
 ## MCP servers (D-017)
 
 | Method & path | Body | Success |

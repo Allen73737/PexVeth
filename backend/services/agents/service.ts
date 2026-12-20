@@ -16,6 +16,7 @@ import type { Database } from "../../database/client";
 import { agentMemories, agents } from "../../database/schema";
 import { CHAT_TOOLS, ToolInputError, type ChatTool } from "../chat/tools";
 import type { McpService } from "../extensions/mcp/service";
+import { computerTool } from "./computer-tool";
 
 export type AgentRow = typeof agents.$inferSelect;
 const HOUR_MS = 3_600_000;
@@ -134,10 +135,11 @@ export class AgentService {
   }
 
   /** Only the tools chosen for this agent. Approval rules are the tools' own and can't be relaxed here. */
-  async toolset(agent: AgentRow): Promise<ChatTool[]> {
+  async toolset(agent: AgentRow, client: { computer: boolean } = { computer: false }): Promise<ChatTool[]> {
     return [
       ...CHAT_TOOLS.filter((t) => agent.tools.includes(t.definition.name)),
       ...(agent.tools.includes("memory") ? this.memoryTools(agent.id) : []),
+      ...(agent.tools.includes("computer") && client.computer ? [computerTool] : []),
       ...(agent.tools.includes("mcp") ? await this.mcp.chatTools(agent.ownerId) : []),
     ];
   }

@@ -25,7 +25,7 @@ export interface AgentRun {
   firstAssistantId: string;
   first?: ChatStreamEvent | ChatStreamEvent[];
   /** Continue a reply paused for approval: run approved calls, decline the rest, then carry on. */
-  resume?: { messageId: string; open: StoredToolCall[]; decisions: Map<string, boolean> };
+  resume?: { messageId: string; open: StoredToolCall[]; decisions: Map<string, { approve: boolean; output?: string | undefined }> };
 }
 
 function summary(call: { name: string; arguments: string }, toolset: readonly ChatTool[]): string {
@@ -43,9 +43,13 @@ async function answerCall(
   channel: SseChannel,
   call: { id: string; name: string; arguments: string },
   approved: boolean,
+  clientOutput?: string,
 ): Promise<ChatMessage> {
+  const toolset = run.toolset ?? CHAT_TOOLS;
   const result = approved
-    ? await runTool(call.name, call.arguments, run.tools, run.toolset ?? CHAT_TOOLS)
+    ? clientOutput !== undefined && findTool(call.name, toolset)?.client
+      ? { ok: !clientOutput.startsWith("Error:"), content: clientOutput }
+      : await runTool(call.name, call.arguments, run.tools, toolset)
     : { ok: false, content: "The user declined this tool call. Do not try it again; answer without it or ask the user." };
   await run.conversations.saveToolResult(run.conversationId, { toolCallId: call.id, toolName: call.name, ...result });
   channel.send({
@@ -90,7 +94,8 @@ export async function runAgentLoop(request: TurnContext, channel: SseChannel, ru
     if (run.resume) {
       for (const call of run.resume.open) {
         if (channel.signal.aborted) return;
-        await answerCall(run, channel, call, run.resume.decisions.get(call.id) === true);
+        const decision = run.resume.decisions.get(call.id);
+        await answerCall(run, channel, call, decision?.approve === true, decision?.output);
       }
       await run.conversations.setMessageStatus(run.resume.messageId, "complete");
     }

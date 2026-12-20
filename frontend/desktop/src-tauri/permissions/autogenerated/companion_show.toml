@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-companion-show"
+description = "Enables the companion_show command without any pre-configured scope."
+commands.allow = ["companion_show"]
+
+[[permission]]
+identifier = "deny-companion-show"
+description = "Denies the companion_show command without any pre-configured scope."
+commands.deny = ["companion_show"]

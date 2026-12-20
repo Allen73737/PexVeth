@@ -4,6 +4,7 @@ import "./styles/account.css";
 import "./styles/chat.css";
 import "./styles/hub.css";
 import "./styles/agents.css";
+import "./styles/face.css";
 import "./styles/studio.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

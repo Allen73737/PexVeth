@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, exists, gte, ilike, inArray, isNull, or, sql } from "drizzle-orm";
-import type { ConversationDetail, ConversationSummary, StoredMessage, UpdateConversationRequest } from "@pexveth/api-contracts";
+import { COMPUTER_TOOL, type ConversationDetail, type ConversationSummary, type StoredMessage, type UpdateConversationRequest } from "@pexveth/api-contracts";
 import { createId } from "@pexveth/shared-utils";
 import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
@@ -298,10 +298,12 @@ export class ConversationService {
     const kept = rows.reverse().filter((m) => m.status === "complete" || (m.role === "assistant" && (m.content.length > 0 || m.toolCalls?.length)));
     // A tool call must be followed by its result; drop calls whose results are missing (e.g. a cancelled turn).
     const answered = new Set(kept.filter((m) => m.role === "tool" && m.toolCallId).map((m) => m.toolCallId!));
+    // Screen readings are long and go stale at once; only the last two are worth sending again.
+    const screens = kept.filter((m) => m.toolName === COMPUTER_TOOL).map((m) => m.id).slice(0, -2);
     const history: ChatMessage[] = [];
     for (const m of kept) {
       if (m.role === "tool") {
-        if (m.toolCallId) history.push({ role: "tool", content: m.content, toolCallId: m.toolCallId });
+        if (m.toolCallId) history.push({ role: "tool", content: screens.includes(m.id) ? `${m.content.split("\n", 1)[0]}\n[Older screen left out]` : m.content, toolCallId: m.toolCallId });
         continue;
       }
       const calls = (m.toolCalls ?? []).filter((c) => answered.has(c.id));
@@ -396,7 +398,8 @@ export class ConversationService {
       .limit(80);
     const paused = rows.find((m) => m.role === "assistant");
     if (!paused || paused.status !== "awaiting_approval") return null;
-    const answered = new Set(rows.filter((m) => m.role === "tool").map((m) => m.toolCallId));
+    // Only results after it count: some providers reuse the same call ids every turn.
+    const answered = new Set(rows.slice(0, rows.indexOf(paused)).filter((m) => m.role === "tool").map((m) => m.toolCallId));
     return { convo, messageId: paused.id, open: (paused.toolCalls ?? []).filter((c) => !answered.has(c.id)) };
   }
 

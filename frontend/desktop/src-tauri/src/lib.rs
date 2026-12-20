@@ -1,13 +1,16 @@
 mod commands;
+mod companion;
+mod computer;
 mod credentials;
 mod engine;
 mod local_db;
 mod runner;
+mod win;
 mod workspace;
 
 use std::sync::Mutex;
 
-use tauri::{Manager, RunEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 
 use commands::AppState;
 use engine::Engine;
@@ -24,6 +27,12 @@ pub fn run() {
                 data_dir.join("engine"),
                 app.path().app_log_dir()?,
             );
+            app.manage(companion::Companion::default());
+            let (mover, asker) = (app.handle().clone(), app.handle().clone());
+            app.manage(computer::Computer::new(computer::Hooks {
+                point_at: Box::new(move |x, y| companion::point_at(&mover, x, y)),
+                confirm: Box::new(move |what| commands::confirm_action(&asker, what)),
+            }));
             app.manage(AppState { db: Mutex::new(db), engine, runner: runner::Runner::default() });
             // Start the local engine off the main thread so the window paints immediately.
             let handle = app.handle().clone();
@@ -69,15 +78,26 @@ pub fn run() {
             commands::git_branches,
             commands::git_switch,
             commands::open_release_page,
+            commands::companion_show,
+            commands::companion_hide,
+            commands::companion_state,
+            commands::companion_open_main,
+            commands::computer_grant,
+            commands::computer_stop,
+            commands::computer_act,
         ])
         .build(tauri::generate_context!())
         .expect("error while building PexVeth");
 
-    app.run(|handle, event| {
-        if let RunEvent::Exit = event {
+    app.run(|handle, event| match event {
+        // The companion window alone must not keep PexVeth running.
+        RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "main" => handle.exit(0),
+        RunEvent::Exit => {
+            handle.state::<computer::Computer>().stop();
             let state = handle.state::<AppState>();
             state.runner.kill_all();
             state.engine.stop();
         }
+        _ => {}
     });
 }

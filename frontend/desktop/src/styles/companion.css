@@ -1,0 +1,58 @@
+/* The transparent companion window. Only the character and its bubble are visible. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+.companion {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  cursor: grab;
+}
+/* Let the drag region receive the pointer, not the drawing. */
+.companion > .face {
+  pointer-events: none;
+}
+.companion__bubble {
+  max-width: 176px;
+  margin-bottom: 4px;
+  padding: 6px 12px;
+  border: 1px solid var(--pv-border-strong);
+  border-radius: 14px;
+  background: var(--pv-surface-2);
+  color: var(--pv-text);
+  font-family: var(--pv-font-ui);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.companion__actions {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 4px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.companion:hover .companion__actions,
+.companion__actions:focus-within {
+  opacity: 1;
+}
+.companion__actions button {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--pv-border-strong);
+  border-radius: 50%;
+  background: var(--pv-surface-2);
+  color: var(--pv-text);
+  cursor: pointer;
+}

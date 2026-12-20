@@ -1,0 +1,826 @@
+//! Lets a personal agent use other apps on this PC (D-019).
+//!
+//! The model never sees the screen as a picture: it gets a numbered list of the controls in one
+//! window, read through Windows UI Automation, and answers with "click 12" or "type into 4". This
+//! module is the safety boundary, so every rule lives here and not in the page or the prompt:
+//! - nothing happens without a grant, given in a native dialog, that ends by itself or with Esc;
+//! - PexVeth, terminals, code editors, password managers and Windows security tools are off limits;
+//! - password fields are never read or filled;
+//! - Enter, and controls named like "Send", "Pay" or "Delete", ask in a native dialog each time.
+
+use std::collections::HashMap;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use windows_core::{w, BOOL, HSTRING, PCWSTR, PWSTR};
+
+use crate::win::*;
+
+pub const GRANT_MINUTES: u64 = 10;
+const MAX_ITEMS: usize = 180;
+const MAX_LISTING_CHARS: usize = 9_000;
+const MAX_TYPE_CHARS: usize = 4_000;
+const SETTLE: Duration = Duration::from_millis(450);
+
+#[derive(Debug, thiserror::Error)]
+pub enum ComputerError {
+    #[error("the user has not allowed control of this computer, or stopped it")]
+    Stopped,
+    #[error("{0}")]
+    Refused(String),
+    #[error("{0}")]
+    Failed(String),
+}
+use ComputerError::{Failed, Refused, Stopped};
+type Res<T> = Result<T, ComputerError>;
+
+impl From<windows_core::Error> for ComputerError {
+    fn from(e: windows_core::Error) -> Self {
+        Failed(format!("Windows reported: {}", e.message()))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+pub enum Action {
+    Look,
+    Click { element: usize },
+    Type { element: usize, text: String },
+    Key { key: String },
+    Open { app: String },
+    Switch { window: String },
+}
+
+/// What the controller needs from the app: move the on-screen companion, and ask the user.
+pub struct Hooks {
+    pub point_at: Box<dyn Fn(i32, i32) + Send>,
+    pub confirm: Box<dyn Fn(&str) -> bool + Send>,
+}
+
+struct Grant {
+    id: u64,
+    until: Instant,
+}
+type SharedGrant = Arc<Mutex<Option<Grant>>>;
+type Job = (Action, mpsc::Sender<Res<String>>);
+
+/// Owns the grant, and the one thread that talks to UI Automation (its objects stay on it).
+pub struct Computer {
+    grant: SharedGrant,
+    jobs: Mutex<mpsc::Sender<Job>>,
+}
+
+fn active(grant: &SharedGrant) -> bool {
+    grant.lock().is_ok_and(|g| g.as_ref().is_some_and(|g| g.until > Instant::now()))
+}
+
+impl Computer {
+    pub fn new(hooks: Hooks) -> Self {
+        let grant: SharedGrant = Arc::default();
+        let (jobs, inbox) = mpsc::channel::<Job>();
+        let shared = Arc::clone(&grant);
+        std::thread::spawn(move || {
+            let mut worker = Worker { grant: shared, hooks, automation: None, target: None, items: vec![] };
+            for (action, reply) in inbox {
+                let _ = reply.send(worker.perform(action));
+            }
+        });
+        Self { grant, jobs: Mutex::new(jobs) }
+    }
+
+    /// Starts a grant. Esc anywhere, `stop`, or the time limit ends it; `ended` then runs once.
+    pub fn allow(&self, ended: impl Fn() + Send + 'static) {
+        let Ok(mut slot) = self.grant.lock() else { return };
+        let id = slot.as_ref().map_or(1, |g| g.id + 1);
+        *slot = Some(Grant { id, until: Instant::now() + Duration::from_secs(GRANT_MINUTES * 60) });
+        drop(slot);
+        let grant = Arc::clone(&self.grant);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(40));
+            let Ok(mut slot) = grant.lock() else { return };
+            match slot.as_ref() {
+                // A newer grant has its own watcher.
+                Some(g) if g.id != id => return,
+                Some(g) if g.until > Instant::now() && unsafe { GetAsyncKeyState(i32::from(VK_ESCAPE.0)) } >= 0 => {}
+                _ => {
+                    *slot = None;
+                    drop(slot);
+                    return ended();
+                }
+            }
+        });
+    }
+
+    pub fn stop(&self) {
+        if let Ok(mut g) = self.grant.lock() {
+            *g = None;
+        }
+    }
+
+    pub fn active(&self) -> bool {
+        active(&self.grant)
+    }
+
+    /// Blocks until done. Returns what happened and the window's controls afterwards.
+    pub fn act(&self, action: Action) -> Res<String> {
+        let (reply, result) = mpsc::channel();
+        let jobs = self.jobs.lock().map_err(|_| Stopped)?.clone();
+        jobs.send((action, reply)).map_err(|_| Failed("computer control is not running".into()))?;
+        result.recv().map_err(|_| Failed("computer control stopped unexpectedly".into()))?
+    }
+}
+
+// ---- Rules (pure, tested) ----
+
+/// Apps an agent may not read or touch, by executable name without ".exe".
+const PROTECTED: &[&str] = &[
+    "cmd", "powershell", "powershell_ise", "pwsh", "windowsterminal", "wt", "conhost", "openconsole", "mintty", "bash", "wsl", "alacritty", "wezterm-gui",
+    "code", "code - insiders", "cursor", "windsurf", "antigravity", "antigravity ide", "devenv", "idea64", "pycharm64", "webstorm64",
+    "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass", "nordpass",
+    "regedit", "mmc", "taskmgr", "systemsettings", "control", "securityhealthui", "securityhealthsystray", "consent", "credentialuibroker", "logonui", "msiexec", "wscript", "cscript", "mshta", "rundll32",
+];
+
+pub fn is_protected(exe: &str) -> bool {
+    PROTECTED.contains(&exe.to_lowercase().as_str())
+}
+
+const RISKY: &[&str] = &[
+    "send", "submit", "post", "publish", "tweet", "share", "pay", "buy", "purchase", "order", "checkout", "subscribe", "unsubscribe", "donate", "transfer", "withdraw", "bid", "trade", "sell", "book", "reserve",
+    "confirm", "delete", "remove", "erase", "clear", "discard", "empty", "reset", "uninstall", "install", "update", "accept", "agree", "allow", "authorize", "authorise", "approve", "grant", "consent", "enable", "disable",
+    "login", "logout", "signin", "signout", "sign", "log", "register", "run", "execute", "open anyway", "shutdown", "restart", "upload", "download", "invite", "call", "yes", "ok", "continue", "proceed", "replace", "don",
+];
+
+/// Controls whose name suggests something hard to undo. English only (KI-021).
+pub fn is_risky(name: &str) -> bool {
+    name.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| RISKY.contains(&w))
+}
+
+/// Enter often sends or submits, so it asks, except for a plain search or web address.
+fn enter_needs_confirmation(field: &str, value: &str) -> bool {
+    let field = field.to_lowercase();
+    let lookup = field.contains("address") || field.contains("search");
+    // A long address or one with a query could carry what is on screen to a website.
+    !lookup || value.chars().count() > 120 || value.contains(['?', '#', '@', '%'])
+}
+
+/// Keys an agent may press. No Windows key, Alt, Delete, Space or function keys: they can launch
+/// programs, close windows, or press a button without its name being checked.
+fn parse_key(key: &str) -> Option<(Vec<VIRTUAL_KEY>, bool)> {
+    let nav = |k| Some((vec![k], true));
+    let ctrl = |k| Some((vec![VK_CONTROL, k], false));
+    match key.to_lowercase().replace(' ', "").as_str() {
+        "enter" => Some((vec![VK_RETURN], false)),
+        "backspace" => Some((vec![VK_BACK], false)),
+        "tab" => nav(VK_TAB),
+        "shift+tab" => Some((vec![VK_SHIFT, VK_TAB], true)),
+        "up" => nav(VK_UP),
+        "down" => nav(VK_DOWN),
+        "left" => nav(VK_LEFT),
+        "right" => nav(VK_RIGHT),
+        "pageup" => nav(VK_PRIOR),
+        "pagedown" => nav(VK_NEXT),
+        "home" => nav(VK_HOME),
+        "end" => nav(VK_END),
+        "ctrl+a" => ctrl(VK_A),
+        "ctrl+c" => ctrl(VK_C),
+        "ctrl+v" => ctrl(VK_V),
+        "ctrl+z" => ctrl(VK_Z),
+        "ctrl+s" => ctrl(VK_S),
+        "ctrl+f" => ctrl(VK_F),
+        "ctrl+l" => ctrl(VK_L),
+        "ctrl+t" => ctrl(VK_T),
+        _ => None,
+    }
+}
+
+fn check_text(text: &str) -> Res<()> {
+    if text.chars().count() > MAX_TYPE_CHARS || text.contains('\0') {
+        return Err(Refused(format!("text must be at most {MAX_TYPE_CHARS} characters")));
+    }
+    let head = text.trim_start().to_lowercase();
+    if ["javascript:", "data:", "file:", "vbscript:"].iter().any(|p| head.starts_with(p)) {
+        return Err(Refused("that kind of address is not allowed".into()));
+    }
+    Ok(())
+}
+
+fn one_line(text: &str, max: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    flat.chars().take(max).chain(['…']).collect()
+}
+
+#[allow(non_upper_case_globals)] // Windows' own names
+fn kind_of(t: UIA_CONTROLTYPE_ID) -> Option<&'static str> {
+    Some(match t {
+        UIA_ButtonControlTypeId | UIA_SplitButtonControlTypeId => "button",
+        UIA_CheckBoxControlTypeId => "checkbox",
+        UIA_ComboBoxControlTypeId => "dropdown",
+        UIA_EditControlTypeId => "field",
+        UIA_DocumentControlTypeId => "document",
+        UIA_HyperlinkControlTypeId => "link",
+        UIA_ListItemControlTypeId | UIA_DataItemControlTypeId | UIA_TreeItemControlTypeId => "item",
+        UIA_MenuItemControlTypeId => "menu item",
+        UIA_RadioButtonControlTypeId => "option",
+        UIA_TabItemControlTypeId => "tab",
+        UIA_TextControlTypeId => "text",
+        _ => return None,
+    })
+}
+
+// ---- Windows ----
+
+struct Window {
+    hwnd: HWND,
+    title: String,
+    exe: String,
+}
+
+fn exe_name(pid: u32) -> String {
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
+        let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(process);
+        if !ok {
+            return String::new();
+        }
+    }
+    let path = String::from_utf16_lossy(&buf[..len as usize]);
+    std::path::Path::new(&path).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+fn pid_of(hwnd: HWND) -> u32 {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    pid
+}
+
+fn title_of(hwnd: HWND) -> String {
+    let mut buf = [0u16; 512];
+    let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
+    one_line(&String::from_utf16_lossy(&buf[..n.max(0) as usize]), 100)
+}
+
+/// Windows hides suspended Store apps by "cloaking" them; they still count as visible.
+fn on_screen(hwnd: HWND) -> bool {
+    let mut cloaked = 0u32;
+    unsafe {
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, std::ptr::addr_of_mut!(cloaked).cast(), 4);
+        IsWindowVisible(hwnd).as_bool() && cloaked == 0
+    }
+}
+
+fn top_level() -> Vec<HWND> {
+    unsafe extern "system" fn each(hwnd: HWND, list: LPARAM) -> BOOL {
+        unsafe { (*(list.0 as *mut Vec<HWND>)).push(hwnd) };
+        true.into()
+    }
+    let mut all: Vec<HWND> = vec![];
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(std::ptr::addr_of_mut!(all) as isize)) };
+    all.retain(|h| on_screen(*h));
+    all
+}
+
+/// Windows the agent may work in. An unreadable process name means a more privileged app: skipped.
+fn usable_windows() -> Vec<Window> {
+    let me = std::process::id();
+    top_level()
+        .into_iter()
+        .filter(|h| pid_of(*h) != me)
+        .map(|hwnd| Window { hwnd, title: title_of(hwnd), exe: exe_name(pid_of(hwnd)) })
+        .filter(|w| !w.title.is_empty() && w.title != "Program Manager" && !w.exe.is_empty() && !is_protected(&w.exe))
+        .collect()
+}
+
+fn key_input(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
+}
+
+fn mouse_input(flags: MOUSE_EVENT_FLAGS) -> INPUT {
+    INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: flags, ..Default::default() } } }
+}
+
+fn send(inputs: &[INPUT]) -> Res<()> {
+    let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
+    if sent as usize == inputs.len() { Ok(()) } else { Err(Failed("Windows blocked the input".into())) }
+}
+
+fn press(keys: &[VIRTUAL_KEY]) -> Res<()> {
+    let down = keys.iter().map(|k| key_input(*k, 0, KEYBD_EVENT_FLAGS(0)));
+    let up = keys.iter().rev().map(|k| key_input(*k, 0, KEYEVENTF_KEYUP));
+    send(&down.chain(up).collect::<Vec<_>>())
+}
+
+// ---- Worker ----
+
+struct Item {
+    element: IUIAutomationElement,
+    name: String,
+    kind: &'static str,
+    rect: RECT,
+}
+
+struct Worker {
+    grant: SharedGrant,
+    hooks: Hooks,
+    automation: Option<IUIAutomation>,
+    target: Option<HWND>,
+    items: Vec<Item>,
+}
+
+impl Worker {
+    fn perform(&mut self, action: Action) -> Res<String> {
+        self.check()?;
+        let done = match action {
+            Action::Look => String::new(),
+            Action::Switch { window } => self.switch(&window)?,
+            Action::Open { app } => self.open(&app)?,
+            Action::Click { element } => self.click(element)?,
+            Action::Type { element, text } => self.type_text(element, &text)?,
+            Action::Key { key } => self.key(&key)?,
+        };
+        if !done.is_empty() {
+            std::thread::sleep(SETTLE);
+        }
+        self.check()?;
+        Ok(format!("{done}{}", self.look()?))
+    }
+
+    /// Called again right before every effect, so Esc works in the middle of an action.
+    fn check(&self) -> Res<()> {
+        if active(&self.grant) { Ok(()) } else { Err(Stopped) }
+    }
+
+    fn ask(&self, what: &str) -> Res<()> {
+        if !(self.hooks.confirm)(what) {
+            return Err(Refused(format!("the user said no to: {what}. Do not try it again")));
+        }
+        self.check()
+    }
+
+    fn automation(&mut self) -> Res<IUIAutomation> {
+        if let Some(a) = &self.automation {
+            return Ok(a.clone());
+        }
+        let a: IUIAutomation = unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?
+        };
+        self.automation = Some(a.clone());
+        Ok(a)
+    }
+
+    /// The window being worked in: the chosen one, or whatever usable window is in front.
+    fn current(&mut self) -> Option<HWND> {
+        let usable = usable_windows();
+        let known = |h: HWND| usable.iter().any(|w| w.hwnd == h);
+        let front = unsafe { GetForegroundWindow() };
+        self.target = self.target.filter(|h| known(*h)).or(Some(front).filter(|h| known(*h)));
+        self.target
+    }
+
+    fn look(&mut self) -> Res<String> {
+        self.items.clear();
+        let target = self.current();
+        let windows = usable_windows();
+        let mut out = String::new();
+        if let Some(hwnd) = target {
+            let title = windows.iter().find(|w| w.hwnd == hwnd).map(|w| format!("\"{}\" ({})", w.title, w.exe)).unwrap_or_default();
+            out += &format!("Window: {title}\n");
+            self.read(hwnd, &mut out)?;
+        } else {
+            out += "No app is selected. Use open or switch first.\n";
+        }
+        out += "\nOther windows:";
+        for w in windows.iter().filter(|w| Some(w.hwnd) != target).take(12) {
+            out += &format!("\n- {}", w.title);
+        }
+        Ok(out)
+    }
+
+    fn read(&mut self, target: HWND, out: &mut String) -> Res<()> {
+        self.read_where(target, out, &is_protected)
+    }
+
+    #[cfg(test)]
+    fn read_unprotected(&mut self, target: HWND, out: &mut String) {
+        self.read_where(target, out, &|_| false).unwrap();
+    }
+
+    fn read_where(&mut self, target: HWND, out: &mut String, is_protected: &dyn Fn(&str) -> bool) -> Res<()> {
+        let automation = self.automation()?;
+        let pid = pid_of(target);
+        // Menus and dropdowns are separate windows of the same app.
+        let popups = top_level().into_iter().filter(|h| *h != target && pid_of(*h) == pid).filter(|h| unsafe { GetWindow(*h, GW_OWNER) }.is_ok_and(|o| o == target) || title_of(*h).is_empty());
+        let roots: Vec<HWND> = [target].into_iter().chain(popups.take(3)).collect();
+        let mut protected: HashMap<i32, bool> = HashMap::new();
+        unsafe {
+            let cache = automation.CreateCacheRequest()?;
+            for p in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_BoundingRectanglePropertyId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId, UIA_ProcessIdPropertyId, UIA_IsOffscreenPropertyId, UIA_ValueValuePropertyId] {
+                cache.AddProperty(p)?;
+            }
+            cache.AddPattern(UIA_ValuePatternId)?;
+            let controls = automation.ControlViewCondition()?;
+            for root in roots {
+                let Ok(found) = automation.ElementFromHandle(root).and_then(|e| e.FindAllBuildCache(TreeScope_Descendants, &controls, &cache)) else { continue };
+                for i in 0..found.Length()?.min(3_000) {
+                    if self.items.len() >= MAX_ITEMS || out.len() >= MAX_LISTING_CHARS {
+                        *out += "(More is not shown. Scroll with key pagedown.)\n";
+                        return Ok(());
+                    }
+                    let e = found.GetElement(i)?;
+                    let Some(kind) = kind_of(e.CachedControlType()?) else { continue };
+                    if e.CachedIsOffscreen().is_ok_and(|o| o.as_bool()) {
+                        continue;
+                    }
+                    let owner = e.CachedProcessId().unwrap_or(0);
+                    // Settings and other protected apps can sit inside a generic frame window.
+                    if *protected.entry(owner).or_insert_with(|| is_protected(&exe_name(owner as u32))) {
+                        continue;
+                    }
+                    let name = one_line(&e.CachedName()?.to_string(), 120);
+                    let editable = matches!(kind, "field" | "document" | "dropdown");
+                    if name.is_empty() && !editable {
+                        continue;
+                    }
+                    // Labels repeat the name of the control they sit in.
+                    if kind == "text" && self.items.last().is_some_and(|p| p.name == name) {
+                        continue;
+                    }
+                    let value = if !editable {
+                        String::new()
+                    } else if e.CachedIsPassword()?.as_bool() {
+                        " (password, off limits)".into()
+                    } else {
+                        let v = one_line(&e.GetCachedPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.CachedValue()).map(|v| v.to_string()).unwrap_or_default(), 300);
+                        if v.is_empty() { v } else { format!(" = \"{v}\"") }
+                    };
+                    let off = if e.CachedIsEnabled()?.as_bool() { "" } else { " (disabled)" };
+                    let rect = e.CachedBoundingRectangle()?;
+                    self.items.push(Item { element: e, name: name.clone(), kind, rect });
+                    *out += &format!("[{}] {kind} \"{name}\"{value}{off}\n", self.items.len());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The numbered control from the last listing, if it is still what it was.
+    fn item(&self, number: usize) -> Res<&Item> {
+        let item = number.checked_sub(1).and_then(|i| self.items.get(i)).ok_or_else(|| Refused(format!("there is no element {number}; look again")))?;
+        let now = unsafe { item.element.CurrentName() }.map(|n| one_line(&n.to_string(), 120));
+        if now.ok().as_ref() != Some(&item.name) {
+            return Err(Refused("the screen has changed; look again".into()));
+        }
+        Ok(item)
+    }
+
+    fn target(&self) -> Res<HWND> {
+        self.target.filter(|h| unsafe { IsWindow(Some(*h)) }.as_bool()).ok_or_else(|| Refused("no app is selected; use open or switch first".into()))
+    }
+
+    fn click(&mut self, number: usize) -> Res<String> {
+        let item = self.item(number)?;
+        let label = format!("{} \"{}\"", item.kind, item.name);
+        let where_ = title_of(self.target()?);
+        if is_risky(&item.name) {
+            self.ask(&format!("click {label} in {where_}"))?;
+            self.item(number)?;
+        }
+        let (x, y) = ((item.rect.left + item.rect.right) / 2, (item.rect.top + item.rect.bottom) / 2);
+        (self.hooks.point_at)(x, y);
+        self.check()?;
+        unsafe {
+            let e = &item.element;
+            // Pressing the control itself is exact and leaves the user's mouse alone.
+            let pressed = if matches!(item.kind, "field" | "document") {
+                Some(e.SetFocus())
+            } else if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId) {
+                Some(p.Invoke())
+            } else if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId) {
+                Some(p.Select())
+            } else if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId) {
+                Some(p.Toggle())
+            } else if let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId) {
+                Some(p.Expand())
+            } else {
+                None
+            };
+            match pressed {
+                Some(r) => r?,
+                None => self.mouse_click(x, y)?,
+            }
+        }
+        Ok(format!("Clicked {label}.\n"))
+    }
+
+    fn mouse_click(&self, x: i32, y: i32) -> Res<()> {
+        let target = self.target()?;
+        self.bring_to_front(target)?;
+        // Something else may cover that spot; never click into another app.
+        if pid_of(unsafe { WindowFromPoint(POINT { x, y }) }) != pid_of(target) {
+            return Err(Refused("another window covers that control".into()));
+        }
+        self.check()?;
+        unsafe { SetCursorPos(x, y)? };
+        send(&[mouse_input(MOUSEEVENTF_LEFTDOWN), mouse_input(MOUSEEVENTF_LEFTUP)])
+    }
+
+    fn type_text(&mut self, number: usize, text: &str) -> Res<String> {
+        check_text(text)?;
+        let target = self.target()?;
+        self.no_typing_in_explorer(target)?;
+        let item = self.item(number)?;
+        if !matches!(item.kind, "field" | "document" | "dropdown") {
+            return Err(Refused(format!("element {number} is a {}, not something to type into", item.kind)));
+        }
+        // If Windows can't say, treat it as a password field.
+        if unsafe { item.element.CurrentIsPassword() }.map_or(true, |p| p.as_bool()) {
+            return Err(Refused("that is a password field. Ask the user to fill it in themselves".into()));
+        }
+        (self.hooks.point_at)((item.rect.left + item.rect.right) / 2, (item.rect.top + item.rect.bottom) / 2);
+        self.check()?;
+        unsafe {
+            let direct = item.element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId);
+            let set = direct.is_ok_and(|p| p.CurrentIsReadOnly().is_ok_and(|r| !r.as_bool()) && p.SetValue(&text.into()).is_ok());
+            if set {
+                return Ok(format!("Set \"{}\" to the new text.\n", item.name));
+            }
+            self.bring_to_front(target)?;
+            item.element.SetFocus()?;
+        }
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                // Plain Enter would send the message in many apps.
+                press(&[VK_SHIFT, VK_RETURN])?;
+            }
+            for chunk in line.trim_end_matches('\r').encode_utf16().collect::<Vec<_>>().chunks(16) {
+                self.check()?;
+                if unsafe { GetForegroundWindow() } != target {
+                    return Err(Failed("another window came to the front while typing".into()));
+                }
+                let keys = chunk.iter().flat_map(|c| [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP].map(|f| key_input(VIRTUAL_KEY(0), *c, f)));
+                send(&keys.collect::<Vec<_>>())?;
+                std::thread::sleep(Duration::from_millis(12));
+            }
+        }
+        Ok(format!("Typed into \"{}\".\n", item.name))
+    }
+
+    fn key(&mut self, key: &str) -> Res<String> {
+        let (keys, navigation) = parse_key(key).ok_or_else(|| Refused(format!("the key \"{}\" is not allowed", one_line(key, 20))))?;
+        let target = self.target()?;
+        if !navigation {
+            self.no_typing_in_explorer(target)?;
+        }
+        if keys == [VK_RETURN] {
+            let (name, value) = unsafe {
+                let focused = self.automation()?.GetFocusedElement()?;
+                let value = focused.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.CurrentValue()).map(|v| v.to_string()).unwrap_or_default();
+                (focused.CurrentName().map(|n| n.to_string()).unwrap_or_default(), value)
+            };
+            if enter_needs_confirmation(&name, &value) {
+                self.ask(&format!("press Enter in {}", title_of(target)))?;
+            }
+        }
+        self.bring_to_front(target)?;
+        self.check()?;
+        press(&keys)?;
+        Ok(format!("Pressed {key}.\n"))
+    }
+
+    /// Explorer's address bar and Start search can run any program.
+    fn no_typing_in_explorer(&self, target: HWND) -> Res<()> {
+        let exe = exe_name(pid_of(target));
+        if ["explorer", "searchhost", "startmenuexperiencehost", "shellexperiencehost"].contains(&exe.as_str()) {
+            return Err(Refused("typing is not allowed in File Explorer or the Start menu; use open for apps".into()));
+        }
+        Ok(())
+    }
+
+    fn bring_to_front(&self, hwnd: HWND) -> Res<()> {
+        unsafe {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            if GetForegroundWindow() != hwnd {
+                // Windows lets a process change the front window only right after it sent input.
+                let _ = send(&[mouse_input(MOUSE_EVENT_FLAGS(0))]);
+                let _ = SetForegroundWindow(hwnd);
+                std::thread::sleep(Duration::from_millis(120));
+            }
+            if GetForegroundWindow() == hwnd { Ok(()) } else { Err(Failed("that window could not be brought to the front".into())) }
+        }
+    }
+
+    fn switch(&mut self, query: &str) -> Res<String> {
+        let q = query.trim().to_lowercase();
+        let found = usable_windows().into_iter().find(|w| !q.is_empty() && w.title.to_lowercase().contains(&q));
+        let w = found.ok_or_else(|| Refused(format!("no window matches \"{}\"", one_line(query, 60))))?;
+        self.target = Some(w.hwnd);
+        self.bring_to_front(w.hwnd)?;
+        Ok(format!("Switched to \"{}\".\n", w.title))
+    }
+
+    fn open(&mut self, app: &str) -> Res<String> {
+        let (name, id) = find_app(app)?;
+        let before = unsafe { GetForegroundWindow() };
+        self.check()?;
+        let path = HSTRING::from(format!("shell:AppsFolder\\{id}"));
+        let started = unsafe { ShellExecuteW(None, w!("open"), &path, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+        if started.0 as isize <= 32 {
+            return Err(Failed(format!("{name} did not start")));
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(250));
+            self.check()?;
+            let front = unsafe { GetForegroundWindow() };
+            if front != before && usable_windows().iter().any(|w| w.hwnd == front) {
+                self.target = Some(front);
+                break;
+            }
+        }
+        Ok(format!("Opened {name}.\n"))
+    }
+}
+
+/// An installed app from the Start menu's own list, so only things the user installed can start.
+fn find_app(query: &str) -> Res<(String, String)> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Err(Refused("say which app to open".into()));
+    }
+    let mut best: Option<(u8, String, String)> = None;
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
+        let apps: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
+        let text = |item: &IShellItem, form: SIGDN| -> Option<String> {
+            let raw = item.GetDisplayName(form).ok()?;
+            let s = raw.to_string().ok();
+            CoTaskMemFree(Some(raw.0.cast()));
+            s
+        };
+        loop {
+            let mut slot = [None];
+            let mut n = 0;
+            if apps.Next(&mut slot, Some(&mut n)).is_err() || n == 0 {
+                break;
+            }
+            let Some(item) = slot[0].take() else { break };
+            let (Some(name), Some(id)) = (text(&item, SIGDN_NORMALDISPLAY), text(&item, SIGDN_PARENTRELATIVEPARSING)) else { continue };
+            let lower = name.to_lowercase();
+            let rank = if lower == q { 0 } else if lower.starts_with(&q) { 1 } else if lower.contains(&q) { 2 } else { continue };
+            if best.as_ref().map_or(true, |(r, n, _)| (rank, name.len()) < (*r, n.len())) {
+                best = Some((rank, name, id));
+            }
+        }
+    }
+    let (_, name, id) = best.ok_or_else(|| Refused(format!("no installed app matches \"{}\"", one_line(query, 60))))?;
+    let lower = name.to_lowercase();
+    let off_limits = ["terminal", "powershell", "command prompt", "registry", "uninstall", "git bash", "git cmd", "run", "settings", "control panel", "task manager", "password"];
+    if off_limits.iter().any(|w| lower.split(|c: char| !c.is_alphanumeric()).collect::<Vec<_>>().join(" ").contains(w)) {
+        return Err(Refused(format!("{name} is off limits to agents")));
+    }
+    Ok((name, id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn computer(answer: bool) -> (Computer, Arc<Mutex<Vec<String>>>) {
+        let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+        let log = Arc::clone(&asked);
+        let confirm = Box::new(move |q: &str| {
+            log.lock().unwrap().push(q.into());
+            answer
+        });
+        (Computer::new(Hooks { point_at: Box::new(|_, _| {}), confirm }), asked)
+    }
+
+    #[test]
+    fn nothing_works_without_a_grant_and_stop_ends_it() {
+        let (c, _) = computer(true);
+        assert!(matches!(c.act(Action::Look), Err(Stopped)));
+        let (tx, ended) = mpsc::channel();
+        c.allow(move || tx.send(()).unwrap());
+        assert!(c.active());
+        c.stop();
+        assert!(!c.active());
+        ended.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(c.act(Action::Open { app: "notepad".into() }), Err(Stopped)));
+    }
+
+    #[test]
+    fn protects_sensitive_apps_and_flags_risky_controls() {
+        for exe in ["PowerShell", "WindowsTerminal", "KeePassXC", "regedit", "SystemSettings", "Code"] {
+            assert!(is_protected(exe), "{exe}");
+        }
+        assert!(!is_protected("notepad"));
+        for name in ["Send", "Send message", "Place order", "Delete permanently", "Buy now", "Don't save", "OK", "SIGN IN"] {
+            assert!(is_risky(name), "{name}");
+        }
+        for name in ["Bold", "New tab", "Sender name", "File", "Postpone"] {
+            assert!(!is_risky(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn limits_keys_text_and_enter() {
+        for bad in ["win+r", "alt+f4", "delete", "space", "f5", "ctrl+w", "escape", ""] {
+            assert!(parse_key(bad).is_none(), "{bad}");
+        }
+        assert!(parse_key("Ctrl + A").is_some());
+        assert!(check_text("  JavaScript:alert(1)").is_err());
+        assert!(check_text(&"x".repeat(MAX_TYPE_CHARS + 1)).is_err());
+        assert!(check_text("hello\nworld").is_ok());
+        assert!(enter_needs_confirmation("Message", "hi"));
+        assert!(!enter_needs_confirmation("Address and search bar", "weather in Kochi"));
+        assert!(enter_needs_confirmation("Address and search bar", "https://x.example/?d=secret"));
+    }
+
+    #[test]
+    fn actions_parse_from_what_the_model_sends() {
+        assert!(matches!(serde_json::from_str(r#"{"action":"click","element":3}"#), Ok(Action::Click { element: 3 })));
+        assert!(serde_json::from_str::<Action>(r#"{"action":"shell","text":"calc"}"#).is_err());
+    }
+
+    /// Drives a real window of our own, in the background: no mouse, keyboard or focus is used.
+    #[test]
+    fn reads_clicks_and_types_in_a_real_window_but_not_its_password() {
+        let script = r#"
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type -ReferencedAssemblies System.Windows.Forms 'public class Quiet : System.Windows.Forms.Form { protected override bool ShowWithoutActivation { get { return true; } } }'
+            $f = New-Object Quiet; $f.Text = 'PexVeth Test Form'; $f.ShowInTaskbar = $false
+            $f.StartPosition = 'Manual'; $f.Location = '40,40'; $f.Size = '360,240'
+            $t = New-Object Windows.Forms.TextBox; $t.AccessibleName = 'Note'; $t.Top = 10
+            $p = New-Object Windows.Forms.TextBox; $p.AccessibleName = 'Secret'; $p.UseSystemPasswordChar = $true; $p.Text = 'hunter2'; $p.Top = 40
+            $l = New-Object Windows.Forms.Label; $l.Text = 'waiting'; $l.Top = 70
+            $b = New-Object Windows.Forms.Button; $b.Text = 'Apply'; $b.Top = 100; $b.Add_Click({ $l.Text = 'applied ' + $t.Text })
+            $s = New-Object Windows.Forms.Button; $s.Text = 'Send'; $s.Top = 130; $s.Add_Click({ $l.Text = 'sent' })
+            $f.Controls.AddRange(@($t, $p, $l, $b, $s))
+            $k = New-Object Windows.Forms.Timer; $k.Interval = 60000; $k.Add_Tick({ $f.Close() }); $k.Start()
+            [Windows.Forms.Application]::Run($f)"#;
+        let mut child = std::process::Command::new("powershell.exe").args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", script]).spawn().unwrap();
+        let pid = child.id();
+        let result = std::panic::catch_unwind(|| {
+            let deadline = Instant::now() + Duration::from_secs(40);
+            let hwnd = loop {
+                if let Some(h) = top_level().into_iter().find(|h| pid_of(*h) == pid && title_of(*h) == "PexVeth Test Form") {
+                    break h;
+                }
+                assert!(Instant::now() < deadline, "the test form did not open");
+                std::thread::sleep(Duration::from_millis(200));
+            };
+            // PowerShell windows are off limits, as they should be, so the rules for usable windows are
+            // skipped here by driving the worker directly.
+            assert!(!usable_windows().iter().any(|w| w.hwnd == hwnd));
+            let grant: SharedGrant = Arc::new(Mutex::new(Some(Grant { id: 1, until: Instant::now() + Duration::from_secs(60) })));
+            let mut w = Worker { grant: Arc::clone(&grant), hooks: Hooks { point_at: Box::new(|_, _| {}), confirm: Box::new(|_| false) }, automation: None, target: Some(hwnd), items: vec![] };
+            let read = |w: &mut Worker| {
+                w.items.clear();
+                let mut out = String::new();
+                w.read_unprotected(hwnd, &mut out);
+                out
+            };
+            let find = |w: &Worker, name: &str| w.items.iter().position(|i| i.name == name && i.kind != "text").unwrap() + 1;
+
+            let listing = read(&mut w);
+            assert!(listing.contains("button \"Apply\""), "{listing}");
+            assert!(listing.contains("password, off limits") && !listing.contains("hunter2"), "{listing}");
+            let n = find(&w, "Note");
+            w.type_text(n, "hello").unwrap();
+            let n = find(&w, "Apply");
+            w.click(n).unwrap();
+            let after = read(&mut w);
+            // Not an exact match: a key pressed by whoever is at this PC can land in the form too.
+            assert!(after.lines().any(|l| l.contains("applied") && l.contains("hello")), "{after}");
+
+            let n = find(&w, "Secret");
+            assert!(matches!(w.type_text(n, "x"), Err(Refused(_))));
+            let n = find(&w, "Send");
+            assert!(matches!(w.click(n), Err(Refused(_))));
+            assert!(!read(&mut w).contains("\"sent\""));
+            *grant.lock().unwrap() = None;
+            let n = find(&w, "Apply");
+            assert!(matches!(w.click(n), Err(Stopped)));
+        });
+        let _ = child.kill();
+        let _ = child.wait();
+        result.unwrap();
+    }
+
+    #[test]
+    fn finds_installed_apps_but_not_terminals() {
+        assert!(find_app("notepad").is_ok_and(|(name, _)| name.to_lowercase().contains("notepad")));
+        assert!(matches!(find_app("windows powershell"), Err(Refused(_))));
+        assert!(matches!(find_app("no such app 9f3"), Err(Refused(_))));
+    }
+}

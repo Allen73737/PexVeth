@@ -8,7 +8,8 @@ import { chatKeys, listModels } from "../chat/api";
 import { costLabel } from "../chat/ModelPicker";
 import { useChat } from "../chat/store";
 import { agentKeys, forgetMemory, listMemories, saveAgent } from "./api";
-import { AGENT_ICONS, AgentAvatar } from "./Avatar";
+import { AGENT_ICONS } from "./Avatar";
+import { AgentFace } from "./Face";
 
 const TOOLS: { id: AgentTool; label: string; hint: string }[] = [
   { id: "memory", label: "Memory", hint: "Remembers facts about you between chats" },
@@ -17,6 +18,7 @@ const TOOLS: { id: AgentTool; label: string; hint: string }[] = [
   { id: "list_projects", label: "Your projects", hint: "Reads project names and instructions" },
   { id: "calculate", label: "Calculator", hint: "Exact arithmetic" },
   { id: "current_time", label: "Clock", hint: "Knows today's date and time" },
+  { id: "computer", label: "This computer", hint: "Opens apps, clicks and types. Windows asks you first; Esc stops it" },
   { id: "mcp", label: "MCP servers", hint: "Every server you turned on; asks before each call" },
 ];
 const EVERY = [
@@ -75,7 +77,7 @@ export function AgentEditor({ agent, initial, onClose, onSaved }: { agent: Agent
   return (
     <form className="auth agent-form" onSubmit={submit}>
       <header className="agent-form__head">
-        <AgentAvatar agent={form} size={64} />
+        <AgentFace agent={form} size={88} />
         <div className="agent-form__name">
           <label className="sr-only" htmlFor="agent-name">
             Name

@@ -10,6 +10,7 @@ import { chatKeys } from "../chat/api";
 import { agentKeys, deleteAgent, draftAgent, startAgentChat, useAgents } from "./api";
 import { AgentAvatar } from "./Avatar";
 import { AgentEditor } from "./Editor";
+import { AgentFace } from "./Face";
 import { AGENT_TEMPLATES, BLANK_AGENT } from "./templates";
 
 const when = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
@@ -122,7 +123,7 @@ function AgentLibrary() {
                 <li key={a.id}>
                   <article className="project-card skill-card agent-card" data-color={a.color}>
                     <div className="skill-card__top">
-                      <AgentAvatar agent={a} size={52} />
+                      <AgentFace agent={a} size={76} />
                       <span className="skill-card__actions">
                         <IconButton label={`Edit ${a.name}`} onClick={() => setEditing({ agent: a, initial: a })}>
                           <Pencil size={15} strokeWidth={1.6} />

@@ -85,13 +85,13 @@ export function registerConversationRoutes(
       ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
     };
     const tools = { ownerId, conversations, projects: deps.projects };
-    const toolset = async () => (agent ? deps.agents.toolset(agent) : [...CHAT_TOOLS, ...(await deps.mcp.chatTools(ownerId))]);
+    const toolset = async () => (agent ? deps.agents.toolset(agent, { computer: body.computer }) : [...CHAT_TOOLS, ...(await deps.mcp.chatTools(ownerId))]);
 
     // Continue a reply that paused for tool approvals.
     if (body.toolDecisions) {
       const pending = await conversations.pendingApproval(ownerId, id);
       if (!pending) throw new AppError("conflict", "Nothing in this conversation is waiting for approval");
-      const decisions = new Map(body.toolDecisions.map((d) => [d.id, d.approve]));
+      const decisions = new Map(body.toolDecisions.map((d) => [d.id, d]));
       const missing = pending.open.filter((c) => !decisions.has(c.id));
       if (missing.length) throw new AppError("validation_failed", `Decide on every waiting tool call (missing: ${missing.map((c) => c.id).join(", ")})`);
       const assistantMessageId = createId("message");

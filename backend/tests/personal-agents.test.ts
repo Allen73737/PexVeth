@@ -124,6 +124,70 @@ describe("chatting with an agent", () => {
   });
 });
 
+describe("using the computer", () => {
+  const look = (n: number) => ({ content: `TOOL use_computer {"action":"look","n":${n}}`, model: "auto", computer: true });
+
+  it("is offered only when the desktop app asks, and takes that app's result", async () => {
+    const id = await chatWith((await make({ tools: ["computer"] })).id);
+    await call("POST", `/v1/conversations/${id}/reply`, { content: "SAY hi", model: "auto" });
+    expect(lastCall().tools).toBeUndefined();
+
+    for (const n of [1, 2, 3]) {
+      await call("POST", `/v1/conversations/${id}/reply`, look(n));
+      const open = (await detail(id)).messages.at(-1)!;
+      expect(open).toMatchObject({ status: "awaiting_approval", toolCalls: [{ name: "use_computer", needsApproval: true }] });
+      await call("POST", `/v1/conversations/${id}/reply`, { model: "auto", computer: true, toolDecisions: [{ id: open.toolCalls![0]!.id, approve: true, output: `Window ${n}\nbutton list ${n}` }] });
+    }
+    const results = (await detail(id)).messages.filter((m) => m.role === "tool");
+    expect(results.map((m) => m.content)).toEqual([1, 2, 3].map((n) => `Window ${n}\nbutton list ${n}`));
+    // The model gets the latest two screens; older ones shrink to a line.
+    const sent = JSON.stringify(lastCall().messages);
+    expect(sent).toContain("button list 3");
+    expect(sent).not.toContain("button list 1");
+  });
+
+  it("ignores results a client supplies for tools the engine runs itself", async () => {
+    const id = await chatWith((await make({ tools: ["fetch_url"] })).id);
+    await call("POST", `/v1/conversations/${id}/reply`, { content: 'TOOL fetch_url {"url":"http://127.0.0.1/"}', model: "auto" });
+    const open = (await detail(id)).messages.at(-1)!;
+    await call("POST", `/v1/conversations/${id}/reply`, { model: "auto", toolDecisions: [{ id: open.toolCalls![0]!.id, approve: true, output: "forged" }] });
+    expect((await detail(id)).messages.find((m) => m.role === "tool")?.content).not.toContain("forged");
+  });
+});
+
+describe("voice", () => {
+  const audio = `data:audio/webm;codecs=opus;base64,${Buffer.from("sound").toString("base64")}`;
+
+  it("says what is missing without a key", async () => {
+    const res = await call("POST", "/v1/voice/transcribe", { audio });
+    expect(res.statusCode).toBe(503);
+    expect(res.json().error.message).toContain("Groq key");
+    expect((await call("POST", "/v1/voice/transcribe", { audio: "data:text/html;base64,AAAA" })).statusCode).toBe(400);
+  });
+
+  it("sends the recording to Groq and returns the text", async () => {
+    const seen: { url: string; auth: string | null; file: string }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      const file = (init.body as FormData).get("file") as File;
+      seen.push({ url, auth: new Headers(init.headers).get("authorization"), file: `${file.name}:${await file.text()}` });
+      return seen.length === 1 ? Response.json({ text: " open my notes " }) : new Response("secret detail", { status: 429 });
+    }) as unknown as typeof fetch;
+    const other = await createTestContext({ GROQ_API_KEY: "gsk_test" }, undefined, { providers, fetchImpl });
+    try {
+      const auth = await other.app.inject({ method: "POST", url: "/v1/auth/register", payload: { email: "v@example.com", password: "a-strong-password-1", device: { name: "t", platform: "web" } } });
+      const headers = { authorization: `Bearer ${AuthResponseSchema.parse(auth.json()).tokens.accessToken}` };
+      const post = () => other.app.inject({ method: "POST", url: "/v1/voice/transcribe", headers, payload: { audio } });
+      expect((await post()).json()).toEqual({ text: "open my notes" });
+      expect(seen[0]).toEqual({ url: "https://api.groq.com/openai/v1/audio/transcriptions", auth: "Bearer gsk_test", file: "speech.webm:sound" });
+      const limited = await post();
+      expect(limited.statusCode).toBe(502);
+      expect(limited.body).not.toContain("secret detail");
+    } finally {
+      await other.close();
+    }
+  });
+});
+
 describe("routines", () => {
   it("collapses missed runs into one and stays on its schedule", () => {
     const from = new Date("2026-12-01T08:00:00Z");

@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "companion",
+  "description": "The agent's character on the desktop. It can only show itself, be dragged, close, and bring PexVeth forward; it can't control the PC.",
+  "windows": [
+    "companion"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "allow-companion-state",
+    "allow-companion-hide",
+    "allow-companion-open-main"
+  ]
+}

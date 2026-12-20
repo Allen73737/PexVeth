@@ -5,6 +5,21 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (agents that use your PC, voice, animated characters)
+- **This computer**: give an agent this tool and it can open apps, click and type for you. Windows
+  asks for permission first, it lasts at most 10 minutes, and **Esc stops it anywhere**. It asks
+  again before sending, buying, deleting and similar. It can't use password fields, terminals, code
+  editors, password managers or Windows settings. Start with the new **PC Helper** template.
+- **Living agents**: every agent is now an animated character that blinks, looks around, listens,
+  thinks, talks and works. Let one out on the desktop and it strolls along your taskbar, and walks to
+  whatever it is about to click.
+- **Voice**: press the microphone, speak, and hear the answer. Keep talking, or stay quiet to finish.
+  Your recording goes to Groq with your own key, and answers use a voice already in Windows.
+
+### Fixed
+- Tool results are matched to the right call when a provider reuses the same call id every turn.
+  Before, a second approval in the same chat could be treated as already answered.
+
 ### Added (personal agents)
 - **Agents → My agents**: describe an agent in one sentence and a model drafts it for you to review,
   start from one of six templates, or write your own. Each has a name, look, personality, model,

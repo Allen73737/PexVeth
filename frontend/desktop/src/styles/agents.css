@@ -1,9 +1,4 @@
 /* Personal agents */
-[data-color="lime"] { --agent: #c5f36b; }
-[data-color="gold"] { --agent: #e6c15a; }
-[data-color="sage"] { --agent: #a9d39c; }
-[data-color="coral"] { --agent: #f08a7a; }
-[data-color="sand"] { --agent: #e3d3a1; }
 .agent-avatar {
   display: inline-grid;
   flex: none;
@@ -275,4 +270,36 @@
 .convos__agent {
   display: inline-flex;
   flex: none;
+}
+.agent-card .skill-card__top {
+  align-items: center;
+}
+.control-banner {
+  position: fixed;
+  top: calc(var(--pv-titlebar-h) + var(--pv-space-3));
+  left: 50%;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-3);
+  padding: var(--pv-space-2) var(--pv-space-2) var(--pv-space-2) var(--pv-space-4);
+  border: 1px solid var(--pv-warning);
+  border-radius: 999px;
+  background: var(--pv-surface-2);
+  box-shadow: var(--pv-shadow-overlay);
+  font-size: var(--pv-text-sm);
+  transform: translateX(-50%);
+}
+.composer__voice[data-phase="listening"] {
+  background: var(--pv-accent);
+  color: var(--pv-on-accent);
+  animation: voice-pulse 1.2s ease-in-out infinite alternate;
+}
+.composer__voice[aria-pressed="true"]:not([data-phase="listening"]) {
+  color: var(--pv-accent-fg);
+}
+@keyframes voice-pulse {
+  to {
+    box-shadow: 0 0 0 5px var(--pv-accent-subtle);
+  }
 }

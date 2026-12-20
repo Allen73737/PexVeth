@@ -3,6 +3,7 @@ import type { WorkspaceId } from "@pexveth/shared-types";
 import { Spinner } from "@pexveth/shared-ui";
 import { CommandPalette } from "../components/CommandPalette";
 import { ModelBrowser } from "../features/models/ModelBrowser";
+import { ControlBanner } from "../features/agents/ControlBanner";
 import { NavRail } from "../components/NavRail";
 import { StatusBar } from "../components/StatusBar";
 import { Toaster } from "../components/Toaster";
@@ -60,6 +61,7 @@ export function AppShell() {
       <StatusBar resolvedTheme={resolvedTheme} />
       <CommandPalette />
       <ModelBrowser />
+      <ControlBanner />
       <Toaster />
     </div>
   );
