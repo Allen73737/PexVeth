@@ -90,14 +90,15 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Multi-file assistant: all open files as context (active first, 60k-character budget, left-out files named);
   change sets for replies touching several files: Apply all (in order, stops at the first failure), Discard all, Undo all (newest first) (4 tests)
 - ✅ Commit history: paged log, one commit's changes, one file's history across renames (Rust + UI tests)
-- ⬜ Full TTY terminal (ConPTY + xterm.js)
+- ✅ Real terminals (ConPTY + xterm.js) with tabs; they survive hiding the panel (Rust test on a real console + UI test)
 
 ## Milestone 6: Agent ecosystem ⏳
 - ✅ Studio assistant with Ask and Agent modes using any routed model; context is the open file and selection
 - ✅ Proposed edits as diffs with Apply/Discard; proposed commands with Run/Skip (D-013; 7 unit tests)
 - ✅ Agents view: running commands with stop, applied changes with diff and undo
 - ✅ Chat agent mode: tools with approval pauses, stored as an exact record (D-016; 14 tests)
-- ⬜ Supervised external agent CLIs (KI-015), MCP servers as tool sources, extensions
+- ✅ AI coding tools (Claude Code, Codex, Gemini, Antigravity, OpenCode, Cursor, Aider) in a terminal, listed and
+  stopped from Agents; MCP servers as tool sources (D-017)
 
 ## Milestone 7: Shared ecosystem ⏳
 - ✅ Projects: shared instructions applied to every reply in a project's chats; move chats in and out;

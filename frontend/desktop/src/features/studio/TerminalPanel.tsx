@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ChevronDown, CornerDownLeft, Eraser, Square, TerminalSquare } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronDown, CornerDownLeft, Eraser, Plus, Square, X } from "lucide-react";
 import { Button, IconButton } from "@pexveth/shared-ui";
 import { killProcess, onProcessEvents } from "./native";
 import { joinRoot, useStudio, type TerminalRun } from "./store";
+import { closeTerminal, listTools, openTerminal, screenOf, useTerminals } from "./terminals";
 import { TrustPrompt } from "./TrustPrompt";
 
 /**
- * Command runner: each command runs through cmd.exe in the terminal's folder (changed with `cd`,
- * never outside the project), with output streamed live. Running commands accept typed input
- * line by line. It is not a TTY, so full-screen programs don't work; see KNOWN_ISSUES KI-013.
+ * The first tab runs single commands (the assistant's too) through cmd.exe in the panel's folder,
+ * changed with `cd` and never outside the project. Every other tab is a real terminal: a shell or an
+ * AI coding tool, opened by the user.
  */
 export function TerminalPanel() {
   const root = useStudio((s) => s.root)!;
@@ -19,6 +21,12 @@ export function TerminalPanel() {
   const [history, setHistory] = useState<string[]>([]);
   const [cursor, setCursor] = useState<number | null>(null);
   const log = useRef<HTMLDivElement>(null);
+  const all = useTerminals((s) => s.sessions);
+  const sessions = all.filter((t) => t.root === root.path);
+  const shownId = useTerminals((s) => s.shown);
+  const shown = sessions.find((t) => t.id === shownId)?.id ?? null;
+  const show = (id: number | null) => useTerminals.setState({ shown: id });
+  const tools = useQuery({ queryKey: ["studio", "terminal-tools"], queryFn: listTools, enabled: root.trusted, retry: false });
 
   useEffect(() => {
     let off: (() => void) | undefined;
@@ -36,7 +44,7 @@ export function TerminalPanel() {
   useEffect(() => {
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [runs]);
+  }, [runs, shown]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -51,20 +59,65 @@ export function TerminalPanel() {
   return (
     <section className="terminal" aria-label="Terminal">
       <div className="terminal__head">
-        <TerminalSquare size={14} strokeWidth={1.6} aria-hidden />
-        <span className="terminal__title">Terminal</span>
+        <div className="terminal__tabs" role="tablist" aria-label="Terminals">
+          <button type="button" role="tab" className="terminal__tab" aria-selected={shown === null} onClick={() => show(null)}>
+            Commands
+          </button>
+          {sessions.map((t) => (
+            <span key={t.id} className="terminal__tab-wrap">
+              <button type="button" role="tab" className="terminal__tab" aria-selected={shown === t.id} onClick={() => show(t.id)}>
+                {t.title}
+                {t.exitCode !== null && " (ended)"}
+              </button>
+              <IconButton label={`Close ${t.title}`} onClick={() => void closeTerminal(t.id)}>
+                <X size={12} strokeWidth={1.75} />
+              </IconButton>
+            </span>
+          ))}
+        </div>
+        {root.trusted && (
+          <>
+            <IconButton label="New terminal" onClick={() => void openTerminal(root, null)}>
+              <Plus size={14} strokeWidth={1.8} />
+            </IconButton>
+            {!!tools.data?.length && (
+              <select
+                className="terminal__tools"
+                aria-label="Start an AI coding tool"
+                value=""
+                onChange={(e) => {
+                  const tool = tools.data.find((t) => t.id === e.target.value);
+                  if (tool) void openTerminal(root, tool);
+                }}
+              >
+                <option value="" disabled>
+                  AI tools
+                </option>
+                {tools.data.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </>
+        )}
         <span className="terminal__cwd" title={here} aria-label={`Working folder: ${here}`}>
-          {here}
+          {shown === null && here}
         </span>
-        <IconButton label="Clear finished commands" onClick={() => useStudio.getState().clearRuns()}>
-          <Eraser size={14} strokeWidth={1.6} />
-        </IconButton>
+        {shown === null && (
+          <IconButton label="Clear finished commands" onClick={() => useStudio.getState().clearRuns()}>
+            <Eraser size={14} strokeWidth={1.6} />
+          </IconButton>
+        )}
         <IconButton label="Hide terminal" onClick={() => useStudio.getState().setTerminalOpen(false)}>
           <ChevronDown size={15} strokeWidth={1.6} />
         </IconButton>
       </div>
       {!root.trusted ? (
         <TrustPrompt reason="The terminal runs commands in this folder." />
+      ) : shown !== null ? (
+        <TerminalScreen key={shown} id={shown} />
       ) : (
         <>
           <div className="terminal__log pv-selectable" ref={log}>
@@ -111,6 +164,12 @@ export function TerminalPanel() {
       )}
     </section>
   );
+}
+
+function TerminalScreen({ id }: { id: number }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => screenOf(id)?.attach(box.current!), [id]);
+  return <div className="terminal__box" ref={box} />;
 }
 
 function RunView({ run }: { run: TerminalRun }) {

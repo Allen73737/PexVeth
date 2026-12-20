@@ -217,3 +217,10 @@ is passed on by the engine and not stored. Only voices that run on the PC are us
   commands are not granted to any page.
 - **Movement is decoration.** It stops with the reduced-motion setting, and it is hidden from screen
   readers because everything it offers is also an ordinary button.
+
+### D-022 · 2026-12-21 · Accepted: Real terminals, and other AI tools inside them
+Terminals use Windows' ConPTY through `portable-pty`, drawn by xterm.js. They start only in a folder the
+user trusted in a native dialog, the same rule as single commands. Other AI coding tools are started by
+name from a fixed list in Rust, so a page can't pass a program path, and they run in a terminal because
+that is the interface all of them have. They keep their own approval prompts; PexVeth does not answer
+those for the user. Agents that use the PC still can't reach any terminal (D-019).

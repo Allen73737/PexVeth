@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { Bot, FileCode2, Play, RotateCcw, Square } from "lucide-react";
+import { Bot, FileCode2, Play, RotateCcw, Square, TerminalSquare } from "lucide-react";
 import { Button, EmptyState, IconButton } from "@pexveth/shared-ui";
 import { useLayout } from "../../stores/layout";
 import { useAssistant, type ActivityEntry } from "../studio/assistant-store";
 import { diffLines, withContext } from "../studio/diff";
 import { killProcess } from "../studio/native";
 import { useStudio } from "../studio/store";
+import { closeTerminal, useTerminals } from "../studio/terminals";
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -19,14 +20,15 @@ export function StudioActivity() {
   const runs = useStudio((s) => s.runs);
   const root = useStudio((s) => s.root);
   const running = runs.filter((r) => r.running);
+  const sessions = useTerminals((s) => s.sessions).filter((t) => t.exitCode === null);
   const [open, setOpen] = useState<string | null>(null);
 
   return (
     <div className="hub agents">
       <h1 className="hub__title">Studio activity</h1>
       <p className="hub__lede">
-        Activity from the Studio assistant. Nothing here happened without your approval: each edit was reviewed as a diff
-        and applied with a click, and each command was run with a click in a folder you trust.
+        What the Studio assistant did, and the terminals and AI tools you started. The assistant's edits were each reviewed
+        as a diff and applied with a click, and its commands were run with a click in a folder you trust.
       </p>
 
       <section className="hub__panel" aria-labelledby="agents-running">
@@ -35,10 +37,24 @@ export function StudioActivity() {
             Running now
           </h2>
         </div>
-        {running.length === 0 ? (
-          <p className="muted">No commands are running{root ? ` in ${root.name}` : ""}.</p>
+        {running.length + sessions.length === 0 ? (
+          <p className="muted">No commands or AI tools are running{root ? ` in ${root.name}` : ""}.</p>
         ) : (
           <ul className="agents__list">
+            {sessions.map((t) => (
+              <li key={`t${t.id}`} className="agents__item">
+                <TerminalSquare size={14} strokeWidth={1.6} aria-hidden className="agents__icon" />
+                <div className="agents__body">
+                  <code className="agents__target">{t.title}</code>
+                  <p className="agents__meta">
+                    {t.tool ? "AI tool, with its own permission rules" : "Terminal"} in {t.rootName} · since {time(t.startedAt)}
+                  </p>
+                </div>
+                <IconButton label={`Stop ${t.title}`} onClick={() => void closeTerminal(t.id)}>
+                  <Square size={12} strokeWidth={2} />
+                </IconButton>
+              </li>
+            ))}
             {running.map((r) => (
               <li key={r.id} className="agents__item">
                 <Play size={14} strokeWidth={1.6} aria-hidden className="agents__icon" />

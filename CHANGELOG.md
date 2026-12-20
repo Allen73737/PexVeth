@@ -5,6 +5,12 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (real terminals and AI coding tools)
+- Studio has real terminals: full-screen programs, colours, arrow keys, several tabs. The **Commands** tab
+  keeps the simple runner that the assistant uses.
+- Start **Claude Code, Codex, Gemini, Antigravity, OpenCode, Cursor** or **Aider** in your project from the
+  terminal panel, if they are installed. **Agents → Studio activity** lists what is running and can stop it.
+
 ### Added (commit history)
 - Studio's Source control panel shows the branch's **History**: every commit with its changes, and the
   history of just the open file, followed through renames.

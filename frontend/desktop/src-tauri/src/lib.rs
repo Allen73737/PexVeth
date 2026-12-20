@@ -4,6 +4,7 @@ mod computer;
 mod credentials;
 mod engine;
 mod local_db;
+mod pty;
 mod runner;
 mod win;
 mod workspace;
@@ -47,7 +48,7 @@ pub fn run() {
                 point_at: Box::new(move |x, y| companion::point_at(&mover, x, y)),
                 confirm: Box::new(move |what| commands::confirm_action(&asker, what)),
             }));
-            app.manage(AppState { db: Mutex::new(db), engine, runner: runner::Runner::default() });
+            app.manage(AppState { db: Mutex::new(db), engine, runner: runner::Runner::default(), terminals: pty::Terminals::default() });
             // Start the local engine off the main thread so the window paints immediately.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
@@ -93,6 +94,12 @@ pub fn run() {
             commands::git_switch,
             commands::git_log,
             commands::git_show,
+            commands::pty_tools,
+            commands::pty_open,
+            commands::pty_write,
+            commands::pty_resize,
+            commands::pty_close,
+            commands::pty_close_all,
             commands::open_release_page,
             commands::companion_show,
             commands::companion_hide,
@@ -115,6 +122,7 @@ pub fn run() {
             handle.state::<computer::Computer>().stop();
             let state = handle.state::<AppState>();
             state.runner.kill_all();
+            state.terminals.close_all();
             state.engine.stop();
         }
         _ => {}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pty-close-all"
+description = "Enables the pty_close_all command without any pre-configured scope."
+commands.allow = ["pty_close_all"]
+
+[[permission]]
+identifier = "deny-pty-close-all"
+description = "Denies the pty_close_all command without any pre-configured scope."
+commands.deny = ["pty_close_all"]

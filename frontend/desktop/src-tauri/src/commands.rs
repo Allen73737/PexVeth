@@ -12,6 +12,7 @@ use crate::computer::{Action, Computer, ComputerError, GRANT_MINUTES};
 use crate::credentials::{self, CredentialError, PROVIDER_FIELDS};
 use crate::engine::{Engine, EngineError, EngineStatus};
 use crate::local_db::{DbError, LocalDb};
+use crate::pty::{self, Terminals};
 use crate::runner::{self, GitStatus, Runner, RunnerError};
 use crate::workspace::{self, DirEntry, FileContent, SearchMatch, WorkspaceError, WorkspaceRoot};
 
@@ -19,6 +20,7 @@ pub struct AppState {
     pub db: Mutex<LocalDb>,
     pub engine: Engine,
     pub runner: Runner,
+    pub terminals: Terminals,
 }
 
 /// Settings under this prefix are written only by Rust (workspace grants, trust).
@@ -505,6 +507,51 @@ pub async fn git_show(app: AppHandle, root: String, hash: String) -> Result<Stri
     blocking(app, move |state| {
         let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
         Ok(runner::git_show(&cwd, &hash)?)
+    })
+    .await
+}
+
+// Studio's real terminals (pty.rs).
+
+#[tauri::command]
+pub async fn pty_tools(app: AppHandle) -> Result<Vec<pty::Tool>, CommandError> {
+    blocking(app, |_| Ok(pty::installed_tools())).await
+}
+
+#[tauri::command]
+pub async fn pty_open(app: AppHandle, root: String, tool: Option<String>, cols: u16, rows: u16) -> Result<u32, CommandError> {
+    blocking(app.clone(), move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        Ok(state.terminals.open(app, &cwd, tool.as_deref(), cols, rows)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn pty_write(app: AppHandle, id: u32, data: String) -> Result<(), CommandError> {
+    blocking(app, move |state| Ok(state.terminals.write(id, &data)?)).await
+}
+
+#[tauri::command]
+pub fn pty_resize(state: State<'_, AppState>, id: u32, cols: u16, rows: u16) {
+    state.terminals.resize(id, cols, rows);
+}
+
+#[tauri::command]
+pub async fn pty_close(app: AppHandle, id: u32) -> Result<(), CommandError> {
+    blocking(app, move |state| {
+        state.terminals.close(id);
+        Ok(())
+    })
+    .await
+}
+
+/// The page starts with none, so any left from before a reload are ended.
+#[tauri::command]
+pub async fn pty_close_all(app: AppHandle) -> Result<(), CommandError> {
+    blocking(app, |state| {
+        state.terminals.close_all();
+        Ok(())
     })
     .await
 }

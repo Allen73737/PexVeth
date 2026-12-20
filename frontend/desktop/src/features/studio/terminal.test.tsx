@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Native from "./native";
 import { parseCd, resolveCd } from "./terminal-cd";
@@ -92,7 +93,7 @@ describe("terminal", () => {
 
   it("sends typed lines to a running command and ends its input", async () => {
     await useStudio.getState().run("python ask.py", "user");
-    render(<TerminalPanel />);
+    render(<QueryClientProvider client={new QueryClient()}><TerminalPanel /></QueryClientProvider>);
     const input = screen.getByLabelText("Input for python ask.py");
     fireEvent.change(input, { target: { value: "Ada" } });
     fireEvent.submit(input);
