@@ -125,6 +125,7 @@ const FAILED_TTL_MS = 30_000;
 export class ProviderRegistry {
   private readonly byId = new Map<ProviderId, ProviderEntry>();
   private readonly cache = new Map<ProviderId, { at: number; ttl: number; entry: CatalogEntry }>();
+  private embeddings: { at: number; ttl: number; models: ModelDescriptor[] } | null = null;
   private readonly inflight = new Map<ProviderId, Promise<CatalogEntry>>();
 
   constructor(entries: ProviderEntry[], private readonly now: () => number = Date.now) {
@@ -141,6 +142,16 @@ export class ProviderRegistry {
 
   async catalog(options: { refresh?: boolean } = {}): Promise<CatalogEntry[]> {
     return Promise.all(this.list().map((p) => this.catalogFor(p, options.refresh ?? false)));
+  }
+
+  /** Text-to-vector models of every reachable provider. Cached like the chat catalog. */
+  async embeddingModels(): Promise<ModelDescriptor[]> {
+    if (this.embeddings && this.now() - this.embeddings.at < this.embeddings.ttl) return this.embeddings.models;
+    const results = await Promise.allSettled(this.list().map((p) => p.adapter.listEmbeddingModels(AbortSignal.timeout(10_000))));
+    const models = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+    const ttl = results.every((r) => r.status === "fulfilled") ? CATALOG_TTL_MS : FAILED_TTL_MS;
+    this.embeddings = { at: this.now(), ttl, models };
+    return models;
   }
 
   async findModel(provider: ProviderId, modelId: string): Promise<ModelDescriptor | undefined> {

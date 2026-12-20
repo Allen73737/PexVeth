@@ -4,6 +4,8 @@ import {
   type ChatRequest,
   type ChatResult,
   type ChatStreamEvent,
+  type EmbeddingRequest,
+  type EmbeddingResult,
   type HealthStatus,
   type ModelDescriptor,
   type ProviderAdapter,
@@ -60,7 +62,8 @@ interface WireUsage {
   completion_tokens?: number;
 }
 
-const NON_CHAT = /(embed|whisper|tts|guard|moderation|rerank|transcri|speech|dall-e|image-gen|stable-diffusion|flux)/i;
+const EMBEDDING = /(embed|\bbge-|minilm|\be5-|\bgte-)/i;
+const NON_CHAT = /(embed|\bbge-|minilm|\be5-|\bgte-|whisper|tts|guard|moderation|rerank|transcri|speech|dall-e|image-gen|stable-diffusion|flux)/i;
 
 const toCount = (n: unknown): number | null => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.round(n) : null);
 
@@ -120,12 +123,36 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     this.timeoutMs = options.requestTimeoutMs ?? (options.locality === "local" ? 120_000 : 60_000);
   }
 
-  async listModels(signal?: AbortSignal): Promise<ModelDescriptor[]> {
+  private async wireModels(signal?: AbortSignal): Promise<WireModel[]> {
     const res = await this.send("GET", "/models", undefined, signal);
     const body = (await res.json()) as { data?: WireModel[]; models?: WireModel[] };
-    const items = body.data ?? body.models ?? [];
+    return (body.data ?? body.models ?? []).filter((m) => typeof m.id === "string");
+  }
+
+  async listModels(signal?: AbortSignal): Promise<ModelDescriptor[]> {
     const isChat = this.options.isChatModel ?? ((id: string) => !NON_CHAT.test(id));
-    return items.filter((m) => typeof m.id === "string" && isChat(m.id)).map((m) => this.describe(m));
+    return (await this.wireModels(signal)).filter((m) => isChat(m.id)).map((m) => this.describe(m));
+  }
+
+  async listEmbeddingModels(signal?: AbortSignal): Promise<ModelDescriptor[]> {
+    return (await this.wireModels(signal))
+      .filter((m) => EMBEDDING.test(m.id) && !/rerank/i.test(m.id))
+      .map((m) => ({ ...this.describe(m), capabilities: new Set<ModelCapability>(["embeddings"]) }));
+  }
+
+  async embed(request: EmbeddingRequest): Promise<EmbeddingResult> {
+    const payload = { model: request.providerModelId, input: request.input, encoding_format: "float", ...(request.dimensions ? { dimensions: request.dimensions } : {}) };
+    const res = await this.send("POST", "/embeddings", payload, request.signal, request.requestId);
+    const body = (await res.json().catch(() => null)) as { data?: { index?: number; embedding?: unknown }[]; usage?: WireUsage } | null;
+    const vectors: number[][] = [];
+    for (const [i, d] of (body?.data ?? []).entries()) {
+      if (Array.isArray(d.embedding) && d.embedding.every((n) => typeof n === "number")) vectors[d.index ?? i] = d.embedding as number[];
+    }
+    // A missing vector would silently pair the rest with the wrong text.
+    if (vectors.length !== request.input.length || Object.keys(vectors).length !== request.input.length) {
+      throw this.error("unknown", `${this.displayName} did not return a vector for every input`);
+    }
+    return { vectors, inputTokens: toCount(body?.usage?.prompt_tokens) };
   }
 
   async chat(request: ChatRequest): Promise<ChatResult> {

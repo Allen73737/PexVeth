@@ -57,6 +57,20 @@ export type ChatStreamEvent =
   | { type: "tool_call"; index: number; id?: string; name?: string; argumentsDelta?: string }
   | { type: "done"; finishReason: ChatResult["finishReason"]; usage: TokenUsage; providerResponseId?: string };
 
+export interface EmbeddingRequest {
+  providerModelId: string;
+  input: string[];
+  dimensions?: number;
+  signal?: AbortSignal;
+  requestId: string;
+}
+
+export interface EmbeddingResult {
+  /** One vector per input, in the same order. */
+  vectors: number[][];
+  inputTokens: number | null;
+}
+
 export interface HealthStatus {
   ok: boolean;
   latencyMs: number | null;
@@ -81,4 +95,7 @@ export interface ProviderAdapter {
   chat(request: ChatRequest): Promise<ChatResult>;
   chatStream(request: ChatRequest): AsyncIterable<ChatStreamEvent>;
   healthCheck(signal?: AbortSignal): Promise<HealthStatus>;
+  /** Models that turn text into vectors. They are kept out of `listModels`, which is for chat. */
+  listEmbeddingModels(signal?: AbortSignal): Promise<ModelDescriptor[]>;
+  embed(request: EmbeddingRequest): Promise<EmbeddingResult>;
 }

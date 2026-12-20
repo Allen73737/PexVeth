@@ -23,6 +23,8 @@ export const FAKE_MODELS = [
   // Detected as image-capable from its name.
   { id: "vision-model", pricing: { prompt: "0", completion: "0" } },
   { id: "text-embedding-3-small" },
+  { id: "free-embed", pricing: { prompt: "0", completion: "0" } },
+  { id: "short-embed", pricing: { prompt: "0", completion: "0" } },
 ];
 
 const sse = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
@@ -36,6 +38,14 @@ export async function startFakeProvider(options: { flakyOnce?: string[] } = {}):
   app.get("/v1/models", async (req) => {
     calls.push({ path: "/models", auth: req.headers.authorization });
     return { object: "list", data: FAKE_MODELS };
+  });
+
+  // One number per text: its length. Answers out of order, as the contract allows.
+  app.post("/v1/embeddings", async (req) => {
+    const body = req.body as { model: string; input: string[] };
+    calls.push({ path: "/embeddings", model: body.model });
+    const data = body.input.map((text, index) => ({ object: "embedding", index, embedding: [text.length, 0.5] })).reverse();
+    return { object: "list", data: body.model === "short-embed" ? data.slice(1) : data, usage: { prompt_tokens: 4, total_tokens: 4 } };
   });
 
   app.post("/v1/chat/completions", async (req, reply) => {

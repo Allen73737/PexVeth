@@ -152,3 +152,33 @@ describe("OpenAI-compatible gateway", () => {
     expect(usage.recent[0]?.latencyMs).toBeGreaterThanOrEqual(0);
   });
 });
+
+describe("embeddings", () => {
+  const embed = (key: string, payload: object) => ctx.app.inject({ method: "POST", url: "/openai/v1/embeddings", headers: asKey(key), payload });
+
+  it("returns vectors in input order, as numbers or base64, and records the tokens", async () => {
+    const { key } = await createKey();
+    const res = await embed(key, { model: "openrouter:free-embed", input: ["a", "bbb"] });
+    expect(res.json()).toMatchObject({ object: "list", data: [{ index: 0, embedding: [1, 0.5] }, { index: 1, embedding: [3, 0.5] }], usage: { prompt_tokens: 4 } });
+    const packed = (await embed(key, { model: "openrouter:free-embed", input: "four", encoding_format: "base64" })).json().data[0].embedding as string;
+    const bytes = Buffer.from(packed, "base64");
+    expect([bytes.readFloatLE(0), bytes.readFloatLE(4)]).toEqual([4, 0.5]);
+    const usage = UsageResponseSchema.parse((await ctx.app.inject({ method: "GET", url: "/v1/usage?days=1", headers: asUser() })).json());
+    expect(usage.byModel.find((m) => m.model === "openrouter:free-embed")).toMatchObject({ requests: 2, inputTokens: 8 });
+  });
+
+  it("needs an exact, allowed model, and never pairs a vector with the wrong text", async () => {
+    const { key } = await createKey();
+    for (const model of ["auto", "openrouter:ok-model"]) expect((await embed(key, { model, input: "x" })).statusCode).toBe(404);
+    // No published price, so it counts as paid.
+    expect((await embed(key, { model: "openrouter:text-embedding-3-small", input: "x" })).statusCode).toBe(403);
+    expect((await embed(key, { model: "openrouter:free-embed", input: [] })).statusCode).toBe(400);
+    expect((await embed(key, { model: "openrouter:short-embed", input: ["a", "b"] })).statusCode).toBe(502);
+    const limited = await createKey({ name: "chat only", allowedModels: ["openrouter:ok-model"] });
+    expect((await embed(limited.key, { model: "openrouter:free-embed", input: "x" })).statusCode).toBe(403);
+    const listed = (await ctx.app.inject({ method: "GET", url: "/openai/v1/models", headers: asKey(key) })).json().data.map((m: { id: string }) => m.id);
+    expect(listed).toContain("openrouter:free-embed");
+    // Chat's own list stays chat only.
+    expect((await ctx.app.inject({ method: "GET", url: "/v1/models", headers: asUser() })).body).not.toContain("free-embed");
+  });
+});

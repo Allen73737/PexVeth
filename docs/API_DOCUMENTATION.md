@@ -312,6 +312,7 @@ Works with OpenAI SDKs by setting `baseURL` and `apiKey`.
 |---|---|
 | `GET /openai/v1/models` | `pexveth/auto` plus every model the key may use (`provider:model` ids) |
 | `POST /openai/v1/chat/completions` | Plain or `stream: true` (SSE chunks ending in `data: [DONE]`; usage chunk when `stream_options.include_usage`) |
+| `POST /openai/v1/embeddings` | `{ model, input: string \| string[] (≤ 2,048), dimensions?, encoding_format? }`. Needs an exact embedding model from `/models`: vectors from different models can't be compared, so there is no `auto` and no fallback |
 
 Request fields: **honoured** `model`, `messages` (roles `system`, `developer`,
 `user`, `assistant`, `tool`; string or text-part content; assistant `tool_calls`;

@@ -60,6 +60,14 @@ const GatewayRequestSchema = z
   })
   .passthrough();
 
+const EMBEDDING_INPUTS_MAX = 2_048;
+const EmbeddingRequestSchema = z.object({
+  model: z.string().min(1).max(300),
+  input: z.union([z.string().min(1), z.array(z.string().min(1)).min(1).max(EMBEDDING_INPUTS_MAX)]),
+  dimensions: z.number().int().min(1).max(10_000).optional(),
+  encoding_format: z.enum(["float", "base64"]).optional(),
+});
+
 type OpenAIErrorType =
   | "invalid_request_error"
   | "authentication_error"
@@ -105,6 +113,19 @@ export function registerGatewayRoutes(
     return openAIError(reply, err.status, type, err.message, err.code);
   }
 
+  /** Answers for the caller if the key has used up its monthly budget. */
+  async function overBudget(who: ApiKeyPrincipal, reply: FastifyReply) {
+    const budget = await deps.keys.overBudget(who);
+    if (!budget.over) return null;
+    return openAIError(
+      reply,
+      429,
+      "insufficient_quota",
+      `This API key has used its monthly budget ($${budget.spentUsd.toFixed(2)} of $${budget.budgetUsd?.toFixed(2)}). It resets on the 1st (UTC), or raise the budget in PexVeth.`,
+      "budget_exceeded",
+    );
+  }
+
   app.get(API_PATHS.gatewayModels, async (request, reply) => {
     let who: ApiKeyPrincipal;
     try {
@@ -114,8 +135,7 @@ export function registerGatewayRoutes(
       throw err;
     }
     const catalog = await deps.registry.catalog();
-    const data = catalog
-      .flatMap(({ models }) => models)
+    const data = [...catalog.flatMap(({ models }) => models), ...(await deps.registry.embeddingModels())]
       .filter((m) => (who.allowPaid || m.freeTier) && (!who.allowedModels || who.allowedModels.includes(formatModelRef(m))))
       .map((m) => ({ id: formatModelRef(m), object: "model", created: 0, owned_by: m.provider }));
     const aliases = (await deps.aliases.list(who.ownerId))
@@ -123,6 +143,89 @@ export function registerGatewayRoutes(
       .filter((ref) => !who.allowedModels || who.allowedModels.includes(ref))
       .map((id) => ({ id, object: "model", created: 0, owned_by: "pexveth-alias" }));
     return { object: "list", data: [{ id: "pexveth/auto", object: "model", created: 0, owned_by: "pexveth" }, ...aliases, ...data] };
+  });
+
+  /**
+   * Text to vectors. The model must be named: vectors from different models can't be compared, so
+   * there is no "auto" and no fallback.
+   */
+  app.post(API_PATHS.gatewayEmbeddings, { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
+    const started = performance.now();
+    let who: ApiKeyPrincipal;
+    try {
+      who = await principal(request);
+    } catch (err) {
+      if (err instanceof AppError) return sendAppError(reply, err);
+      throw err;
+    }
+    const stop = await overBudget(who, reply);
+    if (stop) return stop;
+    const parsed = EmbeddingRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return openAIError(reply, 400, "invalid_request_error", `Invalid request: ${issue?.path.join(".") || "body"} ${issue?.message ?? ""}`.trim());
+    }
+    const { model: ref, input, dimensions, encoding_format } = parsed.data;
+    if (who.allowedModels && !who.allowedModels.includes(ref)) {
+      return openAIError(reply, 403, "permission_error", "This API key is not allowed to use that model.", "model_not_allowed");
+    }
+    const model = (await deps.registry.embeddingModels()).find((m) => formatModelRef(m) === ref);
+    const entry = model && deps.registry.get(model.provider);
+    if (!model || !entry) {
+      return openAIError(reply, 404, "not_found_error", `No embedding model named ${ref}. Embeddings need an exact model from /models; "auto" is not available.`, "model_not_found");
+    }
+    if (!model.freeTier && !who.allowPaid) {
+      return openAIError(reply, 403, "permission_error", "That model costs money, and this API key does not allow paid models.", "model_not_allowed");
+    }
+    const abort = new AbortController();
+    reply.raw.on("close", () => abort.abort());
+    const record = (statusCode: number, errorCode: string | null, inputTokens: number | null) =>
+      deps.keys
+        .recordRequest({
+          id: request.id,
+          ownerId: who.ownerId,
+          apiKeyId: who.keyId,
+          endpoint: API_PATHS.gatewayEmbeddings,
+          requestedModel: ref,
+          resolvedModel: ref,
+          provider: model.provider,
+          statusCode,
+          errorCode,
+          streamed: false,
+          inputTokens,
+          outputTokens: inputTokens === null ? null : 0,
+          usageSource: inputTokens === null ? null : "provider_reported",
+          costMicros: statusCode < 400 && inputTokens !== null ? costMicros(model, { inputTokens, outputTokens: 0 }) : null,
+          latencyMs: Math.round(performance.now() - started),
+        })
+        .catch((err: unknown) => request.log.error({ err }, "failed to record gateway request"));
+    try {
+      const result = await entry.adapter.embed({
+        providerModelId: model.providerModelId,
+        input: typeof input === "string" ? [input] : input,
+        ...(dimensions ? { dimensions } : {}),
+        requestId: request.id,
+        signal: abort.signal,
+      });
+      await record(200, null, result.inputTokens);
+      return {
+        object: "list",
+        model: ref,
+        data: result.vectors.map((v, index) => ({
+          object: "embedding",
+          index,
+          // OpenAI SDKs ask for base64 by default.
+          embedding: encoding_format === "base64" ? Buffer.from(new Float32Array(v).buffer).toString("base64") : v,
+        })),
+        ...(result.inputTokens === null ? {} : { usage: { prompt_tokens: result.inputTokens, total_tokens: result.inputTokens } }),
+      };
+    } catch (err) {
+      const pe = err instanceof ProviderError ? err : null;
+      if (!pe) request.log.error({ err }, "gateway embeddings failed");
+      const status = pe?.kind === "rate_limited" ? 429 : pe?.kind === "context_length" || pe?.kind === "invalid_request" ? 400 : 502;
+      await record(status, pe?.kind ?? "internal_error", null);
+      return openAIError(reply, status, status === 429 ? "rate_limit_error" : status === 400 ? "invalid_request_error" : "api_error", pe?.message ?? "Upstream failure", pe?.kind ?? null);
+    }
   });
 
   app.post(API_PATHS.gatewayChatCompletions, async (request, reply) => {
@@ -135,16 +238,8 @@ export function registerGatewayRoutes(
       throw err;
     }
 
-    const budget = await deps.keys.overBudget(who);
-    if (budget.over) {
-      return openAIError(
-        reply,
-        429,
-        "insufficient_quota",
-        `This API key has used its monthly budget ($${budget.spentUsd.toFixed(2)} of $${budget.budgetUsd?.toFixed(2)}). It resets on the 1st (UTC), or raise the budget in PexVeth.`,
-        "budget_exceeded",
-      );
-    }
+    const stop = await overBudget(who, reply);
+    if (stop) return stop;
 
     const parsed = GatewayRequestSchema.safeParse(request.body);
     if (!parsed.success) {

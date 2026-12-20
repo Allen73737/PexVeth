@@ -48,6 +48,7 @@ export const API_PATHS = {
   /** OpenAI-compatible gateway, authenticated with PexVeth API keys. */
   gatewayChatCompletions: "/openai/v1/chat/completions",
   gatewayModels: "/openai/v1/models",
+  gatewayEmbeddings: "/openai/v1/embeddings",
 } as const;
 
 export const DEFAULT_BACKEND_PORT = 7410;

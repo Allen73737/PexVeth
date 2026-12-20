@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (API embeddings)
+- `POST /openai/v1/embeddings` turns text into vectors for search by meaning, with any embedding model
+  your providers offer. Key limits, budgets and usage apply as they do for chat.
+
 ### Added (agents on the move, and ten new powers)
 - **Characters move about.** All your agents live in a playground in Agents: they walk, hop, dance,
   nap and greet each other, and you can pick them up and throw them. Yours also lives above the
