@@ -34,6 +34,7 @@ const SETTINGS: { id: SettingsSectionId; label: string }[] = [
   { id: "providers", label: "Providers and keys" },
   { id: "shortcuts", label: "Keyboard shortcuts" },
   { id: "updates", label: "Updates" },
+  { id: "sync", label: "Sync" },
   { id: "diagnostics", label: "Diagnostics" },
 ];
 const RECENT_WHEN_EMPTY = 5;

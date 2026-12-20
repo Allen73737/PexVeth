@@ -277,6 +277,15 @@ for `use_computer`. Only the latest two screen readings are sent to the model ag
 `POST /v1/voice/transcribe { audio: "data:audio/webm;base64,…" }` returns `{ text }`. 503 without a Groq
 key, 502 if Groq fails.
 
+## Sync (D-029)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/sync` | none | `{ available, settings }`; never the passphrase |
+| `PUT /v1/sync` | `{ folder, passphrase (≥ 10) }` | `{ report }` after a first sync; 400 if the folder doesn't exist |
+| `POST /v1/sync/run` | none | `{ report: { devices, added, updated, deleted, unreadable } }` |
+| `DELETE /v1/sync` | none | 204; files already written stay |
+
 ## Email and calendar (D-026)
 
 | Method & path | Body | Success |

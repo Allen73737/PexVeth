@@ -70,6 +70,7 @@ pub fn run() {
             commands::provider_key_set,
             commands::provider_key_delete,
             commands::workspace_pick,
+            commands::folder_pick,
             commands::workspace_recent,
             commands::workspace_forget,
             commands::workspace_trust,

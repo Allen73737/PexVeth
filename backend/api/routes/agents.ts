@@ -78,7 +78,7 @@ export function registerAgentRoutes(app: FastifyInstance, deps: { auth: AuthServ
 
   app.delete<{ Params: { agentId: string; noteId: string } }>(API_PATHS.agentNote, guard, async (request, reply) => {
     const agent = await agents.require(authContext(request).userId, request.params.agentId);
-    await agents.desk.deleteNote(agent.id, request.params.noteId);
+    await agents.desk.deleteNote(agent.id, request.params.noteId, agent.ownerId);
     return reply.status(204).send();
   });
 

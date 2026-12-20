@@ -25,6 +25,7 @@ fn main() {
         "provider_key_set",
         "provider_key_delete",
         "workspace_pick",
+        "folder_pick",
         "workspace_recent",
         "workspace_forget",
         "workspace_trust",

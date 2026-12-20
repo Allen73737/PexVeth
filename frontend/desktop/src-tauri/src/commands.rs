@@ -256,6 +256,12 @@ pub async fn workspace_pick(app: AppHandle) -> Result<Option<WorkspaceRoot>, Com
     .await
 }
 
+/// A folder chosen in the native dialog, for sync. Nothing is granted: the engine only writes its own files there.
+#[tauri::command]
+pub async fn folder_pick(app: AppHandle) -> Result<Option<String>, CommandError> {
+    blocking(app, |_| Ok(rfd::FileDialog::new().set_title("Choose a folder your PCs share").pick_folder().map(|p| p.display().to_string()))).await
+}
+
 #[tauri::command]
 pub fn workspace_recent(state: State<'_, AppState>) -> Result<Vec<WorkspaceRoot>, CommandError> {
     Ok(workspace::recent(&*lock(&state)?)?)

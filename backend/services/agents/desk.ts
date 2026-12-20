@@ -6,6 +6,7 @@ import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
 import { agentNotes, agentReminders, agents } from "../../database/schema";
 import { ToolInputError, type ChatTool } from "../chat/tools";
+import { recordDeletion } from "../sync/service";
 
 function parse<T>(schema: z.ZodType<T>, args: Record<string, unknown>): T {
   const parsed = schema.safeParse(args);
@@ -122,12 +123,13 @@ export class AgentDesk {
     return rows.map((n) => ({ id: n.id, title: n.title, content: n.content, updatedAt: n.updatedAt.toISOString() }));
   }
 
-  async deleteNote(agentId: string, noteId: string): Promise<void> {
+  async deleteNote(agentId: string, noteId: string, ownerId: string): Promise<void> {
     const gone = await this.db
       .delete(agentNotes)
       .where(and(eq(agentNotes.id, noteId), eq(agentNotes.agentId, agentId)))
       .returning({ id: agentNotes.id });
     if (!gone.length) throw new AppError("not_found", "Note not found");
+    await recordDeletion(this.db, ownerId, "note", noteId);
   }
 
   async reminders(ownerId: string): Promise<AgentReminder[]> {

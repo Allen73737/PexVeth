@@ -21,6 +21,7 @@ import { CHAT_TOOLS, ToolInputError, type ChatTool } from "../chat/tools";
 import type { ConnectionService } from "../connections/service";
 import type { McpService } from "../extensions/mcp/service";
 import type { ChatRouter } from "../../providers/router";
+import { recordDeletion } from "../sync/service";
 import { computerTool } from "./computer-tool";
 import { AgentDesk, notebookTools, reminderTool } from "./desk";
 import { weatherTool, wikipediaTool } from "./look-up";
@@ -132,6 +133,7 @@ export class AgentService {
   async remove(ownerId: string, id: string): Promise<void> {
     await this.require(ownerId, id);
     await this.db.delete(agents).where(eq(agents.id, id));
+    await recordDeletion(this.db, ownerId, "agent", id);
   }
 
   async memories(ownerId: string, id: string): Promise<AgentMemory[]> {
@@ -147,6 +149,7 @@ export class AgentService {
       .where(and(eq(agentMemories.id, memoryId), eq(agentMemories.agentId, id)))
       .returning({ id: agentMemories.id });
     if (gone.length === 0) throw new AppError("not_found", "Memory not found");
+    await recordDeletion(this.db, ownerId, "memory", memoryId);
   }
 
   /** Only the tools chosen for this agent. Approval rules are the tools' own and can't be relaxed here. */
@@ -161,7 +164,7 @@ export class AgentService {
       : [];
     return [
       ...CHAT_TOOLS.filter((t) => agent.tools.includes(t.definition.name)),
-      ...(has("memory") ? this.memoryTools(agent.id) : []),
+      ...(has("memory") ? this.memoryTools(agent.id, agent.ownerId) : []),
       ...(has("notebook") ? notebookTools(this.db, agent.id) : []),
       ...(has("reminders") ? [reminderTool(this.db, agent.id)] : []),
       ...(has("email") ? await this.connections.emailTools(agent.ownerId) : []),
@@ -192,7 +195,7 @@ export class AgentService {
     return claimed;
   }
 
-  private memoryTools(agentId: string): ChatTool[] {
+  private memoryTools(agentId: string, ownerId: string): ChatTool[] {
     const text = (args: Record<string, unknown>) => {
       const value = typeof args.text === "string" ? args.text.replace(/\s+/g, " ").trim() : "";
       if (!value || value.length > AGENT_MEMORY_MAX_CHARS) throw new ToolInputError(`text: 1 to ${AGENT_MEMORY_MAX_CHARS} characters`);
@@ -223,6 +226,7 @@ export class AgentService {
             .where(and(eq(agentMemories.agentId, agentId), eq(agentMemories.content, text(args))))
             .returning({ id: agentMemories.id });
           if (gone.length === 0) throw new ToolInputError("Nothing with that exact text is remembered.");
+          for (const g of gone) await recordDeletion(this.db, ownerId, "memory", g.id);
           return "Forgotten.";
         },
       },

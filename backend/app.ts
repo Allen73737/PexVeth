@@ -17,6 +17,8 @@ import { registerMcpRoutes } from "./api/routes/mcp";
 import { registerAgentRoutes } from "./api/routes/agents";
 import { registerVoiceRoutes } from "./api/routes/voice";
 import { Vault } from "./core/vault";
+import { registerSyncRoutes } from "./api/routes/sync";
+import { SyncService } from "./services/sync/service";
 import { chooseSearch } from "./services/research/search";
 import { SemanticIndex } from "./services/project-management/semantic";
 import { registerConnectionRoutes } from "./api/routes/connections";
@@ -123,6 +125,18 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   if (config.NODE_ENV !== "test") routines.start();
   app.addHook("onClose", () => routines.stop());
   registerMcpRoutes(app, { auth, mcp });
+  // Files on this PC: the desktop engine only, like MCP.
+  const sync = new SyncService(database.db, vault, mcpEnabled(config));
+  registerSyncRoutes(app, { auth, sync });
+  if (sync.available && config.NODE_ENV !== "test") {
+    const every = setInterval(() => {
+      void sync.owners().then(async (owners) => {
+        for (const owner of owners) await sync.run(owner).catch((err: unknown) => app.log.warn({ err }, "sync failed"));
+      });
+    }, 5 * 60_000);
+    every.unref();
+    app.addHook("onClose", async () => clearInterval(every));
+  }
   registerProjectRoutes(app, { auth, projects });
   registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });
   const keys = new ApiKeyService(database.db, config);

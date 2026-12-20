@@ -26,6 +26,7 @@
     "allow-provider-key-set",
     "allow-provider-key-delete",
     "allow-workspace-pick",
+    "allow-folder-pick",
     "allow-workspace-recent",
     "allow-workspace-forget",
     "allow-workspace-trust",

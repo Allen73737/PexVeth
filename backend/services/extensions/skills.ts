@@ -4,6 +4,7 @@ import { createId } from "@pexveth/shared-utils";
 import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
 import { skills } from "../../database/schema";
+import { recordDeletion } from "../sync/service";
 
 type SkillRow = typeof skills.$inferSelect;
 const MAX_SKILLS = 500;
@@ -63,6 +64,7 @@ export class SkillService {
   }
 
   async remove(ownerId: string, id: string): Promise<void> {
+    await recordDeletion(this.db, ownerId, "skill", id);
     const deleted = await this.db
       .delete(skills)
       .where(and(eq(skills.id, id), eq(skills.ownerId, ownerId)))

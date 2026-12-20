@@ -265,3 +265,13 @@ Indexing sends every project file to the embedding model, which may be in the cl
 the user picks a model for that project, and the page names the provider that will receive the files.
 Pieces are indexed once per model and kept. Results from words and from meaning are merged by reciprocal
 rank fusion, so names and code identifiers still match exactly. If the model fails, keyword search answers.
+
+### D-029 · 2026-12-21 · Accepted: Sync through a folder the user already shares, encrypted end to end
+PexVeth has no server of its own to sync through, and it shouldn't hold people's chats. Each PC writes one
+file into a folder that the user's cloud drive copies around, encrypted with AES-256-GCM under a key made
+from the user's passphrase (scrypt), so the drive's owner sees only ciphertext. Secrets are not ordinary
+data and never go in the file: provider keys, sign-ins, MCP servers, email accounts and reminders stay
+where they were set, and a schedule runs only on the PC that set it.
+- **Newest wins, a whole item at a time.** A chat changed on two PCs keeps the later version; memories and
+  notes are added together. Deletions are remembered and spread, so nothing comes back.
+- **Each PC files everything under its own account.** The accounts on two PCs need not be the same.

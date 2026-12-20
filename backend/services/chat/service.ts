@@ -5,6 +5,7 @@ import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
 import { agents, conversations, messages, projectDocuments, projects, type RouteTrailEntry, type StoredToolCall } from "../../database/schema";
 import { personaOf } from "../agents/persona";
+import { recordDeletion } from "../sync/service";
 import { excerptsMessage, selectExcerpts } from "../project-management/retrieval";
 import type { SemanticIndex } from "../project-management/semantic";
 import type { ChatMessage } from "@pexveth/shared-schemas";
@@ -249,6 +250,7 @@ export class ConversationService {
       .where(and(eq(conversations.id, id), eq(conversations.ownerId, ownerId)))
       .returning({ id: conversations.id });
     if (deleted.length === 0) throw new AppError("not_found", "Conversation not found");
+    await recordDeletion(this.db, ownerId, "conversation", id);
   }
 
   /**

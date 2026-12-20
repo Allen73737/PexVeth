@@ -12,6 +12,7 @@ import { createId } from "@pexveth/shared-utils";
 import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
 import { conversations, projectDocuments, projects } from "../../database/schema";
+import { recordDeletion } from "../sync/service";
 
 type ProjectRow = typeof projects.$inferSelect;
 
@@ -101,6 +102,7 @@ export class ProjectService {
       .where(and(eq(projects.id, id), eq(projects.ownerId, ownerId)))
       .returning({ id: projects.id });
     if (deleted.length === 0) throw new AppError("not_found", "Project not found");
+    await recordDeletion(this.db, ownerId, "project", id);
   }
 
   // Knowledge: reference files and notes.
@@ -148,5 +150,7 @@ export class ProjectService {
       .where(and(eq(projectDocuments.id, documentId), eq(projectDocuments.projectId, projectId)))
       .returning({ id: projectDocuments.id });
     if (deleted.length === 0) throw new AppError("not_found", "File not found");
+    // The project's files travel with it, so the project counts as changed.
+    await this.db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, projectId));
   }
 }

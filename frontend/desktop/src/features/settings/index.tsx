@@ -8,6 +8,8 @@ import { useLayout, type SettingsSectionId } from "../../stores/layout";
 import { AccountSettings } from "../account/AccountSettings";
 import { ProvidersSettings } from "./ProvidersSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
+import { SyncSettings } from "./SyncSettings";
+import { RefreshCcw } from "lucide-react";
 import { UpdatesSettings } from "./UpdatesSettings";
 
 /** Settings pages that exist. Chat and API keys are managed in their own workspaces. */
@@ -17,6 +19,7 @@ const SECTIONS: { id: SettingsSectionId; label: string; icon: typeof Sun }[] = [
   { id: "providers", label: "Providers", icon: Cpu },
   { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
   { id: "updates", label: "Updates", icon: CloudDownload },
+  { id: "sync", label: "Sync", icon: RefreshCcw },
   { id: "diagnostics", label: "Diagnostics", icon: Activity },
 ];
 
@@ -50,6 +53,7 @@ export default function SettingsWorkspace() {
         {section === "providers" && <ProvidersSettings />}
         {section === "shortcuts" && <ShortcutsSettings />}
         {section === "updates" && <UpdatesSettings />}
+        {section === "sync" && <SyncSettings />}
         {section === "diagnostics" && <DiagnosticsSettings />}
       </div>
     </div>

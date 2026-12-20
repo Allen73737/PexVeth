@@ -134,6 +134,13 @@
       "when": 1797802134198,
       "tag": "0018_semantic",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797804444248,
+      "tag": "0019_sync",
+      "breakpoints": true
     }
   ]
 }

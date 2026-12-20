@@ -5,6 +5,11 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (sync between PCs)
+- **Settings → Sync** keeps chats, projects, agents and skills the same on all your PCs, through a folder
+  OneDrive, Dropbox or Google Drive already copies between them. Everything is encrypted with your
+  passphrase first. Keys, sign-ins, MCP servers, email accounts and schedules stay on each PC.
+
 ### Added (search by meaning)
 - A project can **search its files by meaning**: pick an embedding model in the project, such as
   Ollama's free nomic-embed-text on this PC, and questions find the right part of a file even in other

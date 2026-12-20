@@ -127,7 +127,8 @@ note. ⏳ means in progress, ⬜ means not started.
   mode with approval for every call; desktop engine only (11 tests)
 - ✅ Online MCP servers (Streamable HTTP) and sealed per-server keys (D-023; 3 engine tests, 1 UI test)
 - ✅ Search by meaning over project files (D-028; engine and UI tests)
-- ⬜ MCP resources/prompts and OAuth (KI-019), sync across devices
+- ✅ Sync between PCs through a shared folder, encrypted (D-029; 3 engine tests across two engines, 1 UI test)
+- ⬜ MCP resources/prompts and OAuth (KI-019)
 ## Milestone 8: Stabilization & Windows beta ⏳
 - ✅ Graceful engine shutdown so the local database is never left damaged (D-014; smoke test)
 - ✅ Large-screen UI pass: 15 px base type, full-width layouts, labelled navigation, cards with depth

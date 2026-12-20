@@ -39,6 +39,8 @@ export const API_PATHS = {
   agentNote: "/v1/agents/:agentId/notes/:noteId",
   agentReminders: "/v1/agents/reminders",
   agentReminder: "/v1/agents/reminders/:reminderId",
+  sync: "/v1/sync",
+  syncRun: "/v1/sync/run",
   connections: "/v1/connections",
   connection: "/v1/connections/:connectionId",
   mcpServers: "/v1/mcp-servers",
@@ -774,6 +776,23 @@ export const McpServerTestResponseSchema = z.object({
   error: z.string().optional(),
 });
 export type McpServerTestResponse = z.infer<typeof McpServerTestResponseSchema>;
+
+// ---------------------------------------------------------------------------
+// Sync between the user's PCs (D-029).
+// ---------------------------------------------------------------------------
+
+export const SyncReportSchema = z.object({ devices: z.number(), added: z.number(), updated: z.number(), deleted: z.number(), unreadable: z.array(z.string()) });
+export type SyncReport = z.infer<typeof SyncReportSchema>;
+export const SyncRunResponseSchema = z.object({ report: SyncReportSchema });
+export const SyncStateSchema = z.object({
+  available: z.boolean(),
+  settings: z.object({ folder: z.string(), lastRunAt: z.string().nullable(), lastError: z.string().nullable(), lastReport: SyncReportSchema.nullable() }).nullable(),
+});
+export const SetUpSyncRequestSchema = z.object({
+  folder: z.string().trim().min(3).max(1_000),
+  /** Every PC must use the same one. It can't be recovered. */
+  passphrase: z.string().min(10, "Use at least 10 characters").max(500),
+});
 
 // ---------------------------------------------------------------------------
 // Email and calendars agents may use (D-026).
