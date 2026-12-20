@@ -91,6 +91,8 @@ pub fn run() {
             commands::git_unstage,
             commands::git_branches,
             commands::git_switch,
+            commands::git_log,
+            commands::git_show,
             commands::open_release_page,
             commands::companion_show,
             commands::companion_hide,

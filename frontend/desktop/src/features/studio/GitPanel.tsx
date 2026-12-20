@@ -4,6 +4,7 @@ import { Check, ChevronDown, GitBranch, GitBranchPlus, Minus, Plus, RefreshCw, S
 import { Button, IconButton, Spinner } from "@pexveth/shared-ui";
 import { notify } from "../../stores/notifications";
 import { errorCode, errorMessage, gitBranches, gitCommit, gitDiff, gitStage, gitStatus, gitSwitch, gitUnstage, type GitStatus } from "./native";
+import { GitHistory } from "./GitHistory";
 import { useStudio } from "./store";
 import { TrustPrompt } from "./TrustPrompt";
 
@@ -210,6 +211,7 @@ export function GitPanel() {
               <DiffView text={diff.text} />
             </section>
           )}
+          <GitHistory root={root.path} branch={status.data.branch} />
         </>
       )}
       <p className="studio-side__foot">

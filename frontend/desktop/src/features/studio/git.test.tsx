@@ -28,6 +28,12 @@ vi.mock("./native", async (orig) => {
       { name: "main", current: true },
       { name: "feature/x", current: false },
     ]),
+    gitLog: vi.fn(async (_root: string, skip: number, path: string | null) => {
+      calls.push(["log", skip, path]);
+      const n = path ? 1 : skip ? 2 : real.GIT_LOG_PAGE;
+      return Array.from({ length: n }, (_, i) => ({ hash: String(skip + i).padStart(40, "a"), author: "Ada", date: "2026-12-01T10:00:00+05:30", subject: `Commit ${skip + i}`, refs: "" }));
+    }),
+    gitShow: vi.fn(async (_root: string, hash: string) => `Body of ${hash.slice(-2)}\n+added line`),
     gitSwitch: vi.fn(async (_root: string, name: string, create: boolean) => {
       calls.push(["switch", name, create]);
       if (name === "dirty") throw { code: "git", message: "Your local changes would be overwritten by checkout" };
@@ -122,5 +128,21 @@ describe("Git panel", () => {
     await waitFor(() =>
       expect(useNotifications.getState().items.some((n) => n.description === "Your local changes would be overwritten by checkout")).toBe(true),
     );
+  });
+});
+
+describe("history", () => {
+  it("loads older commits, shows one commit's changes, and can follow the open file", async () => {
+    useStudio.setState({ activePath: "src/a.ts" });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "History" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Commit 3 / }));
+    expect(await screen.findByText(/Body of a3/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Older commits" }));
+    expect(await screen.findByRole("button", { name: /^Commit 51 / })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Older commits" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Only a.ts" }));
+    await waitFor(() => expect(calls.filter(([c]) => c === "log")).toEqual([["log", 0, null], ["log", 50, null], ["log", 0, "src/a.ts"]]));
+    useStudio.setState({ activePath: null });
   });
 });

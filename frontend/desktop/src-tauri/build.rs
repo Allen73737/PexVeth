@@ -48,6 +48,8 @@ fn main() {
         "git_unstage",
         "git_branches",
         "git_switch",
+        "git_log",
+        "git_show",
         "open_release_page",
         "companion_show",
         "companion_hide",

@@ -89,7 +89,8 @@ note. ⏳ means in progress, ⬜ means not started.
   for later commands and can't leave the project; assistant commands always run at the root without input (Rust + 5 tests)
 - ✅ Multi-file assistant: all open files as context (active first, 60k-character budget, left-out files named);
   change sets for replies touching several files: Apply all (in order, stops at the first failure), Discard all, Undo all (newest first) (4 tests)
-- ⬜ Full TTY terminal (ConPTY + xterm.js), commit history view
+- ✅ Commit history: paged log, one commit's changes, one file's history across renames (Rust + UI tests)
+- ⬜ Full TTY terminal (ConPTY + xterm.js)
 
 ## Milestone 6: Agent ecosystem ⏳
 - ✅ Studio assistant with Ask and Agent modes using any routed model; context is the open file and selection

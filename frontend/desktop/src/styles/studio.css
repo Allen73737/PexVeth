@@ -1126,3 +1126,53 @@ button.studio-bar__item:hover,
   flex-wrap: wrap;
   gap: var(--pv-space-1);
 }
+
+.git__history-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.git__history-file {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+.git__log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.git__log-item {
+  display: block;
+  width: 100%;
+  padding: 6px var(--pv-space-2);
+  border: 0;
+  border-radius: var(--pv-radius-sm);
+  background: none;
+  color: var(--pv-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.git__log-item:hover,
+.git__log-item[aria-expanded="true"] {
+  background: var(--pv-hover);
+}
+.git__log-subject {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.git__log-meta {
+  color: var(--pv-text-3);
+  font-size: var(--pv-text-xs);
+}
+.git__log-refs {
+  color: var(--pv-accent-fg);
+}

@@ -488,6 +488,27 @@ pub async fn git_switch(app: AppHandle, root: String, name: String, create: bool
     .await
 }
 
+#[tauri::command]
+pub async fn git_log(app: AppHandle, root: String, skip: u32, path: Option<String>) -> Result<Vec<runner::GitCommitInfo>, CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        if let Some(path) = &path {
+            workspace::resolve(&cwd, path)?;
+        }
+        Ok(runner::git_log(&cwd, skip, path.as_deref())?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_show(app: AppHandle, root: String, hash: String) -> Result<String, CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        Ok(runner::git_show(&cwd, &hash)?)
+    })
+    .await
+}
+
 // Personal agents on the desktop (computer.rs, companion.rs).
 
 impl From<ComputerError> for CommandError {

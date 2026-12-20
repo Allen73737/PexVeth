@@ -374,6 +374,59 @@ pub fn git_switch(cwd: &Path, name: &str, create: bool) -> Result<(), RunnerErro
     git(cwd, &args).map(|_| ())
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitInfo {
+    pub hash: String,
+    pub author: String,
+    /// ISO 8601.
+    pub date: String,
+    pub subject: String,
+    /// Branches and tags pointing here, as Git writes them.
+    pub refs: String,
+}
+
+const LOG_PAGE: u32 = 50;
+
+/// One page of the current branch's history, newest first; with `path`, only commits touching it.
+pub fn git_log(cwd: &Path, skip: u32, path: Option<&str>) -> Result<Vec<GitCommitInfo>, RunnerError> {
+    if git(cwd, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_err() {
+        return Ok(vec![]); // No commits yet.
+    }
+    let (count, skip) = (format!("--max-count={LOG_PAGE}"), format!("--skip={skip}"));
+    let mut args = vec!["log", "--no-color", "--format=%H%x1f%an%x1f%aI%x1f%D%x1f%s%x1e", &count, &skip];
+    if let Some(path) = path {
+        // Keeps following a file across renames.
+        args.extend(["--follow", "--", path]);
+    }
+    Ok(parse_log(&git(cwd, &args)?))
+}
+
+fn parse_log(out: &str) -> Vec<GitCommitInfo> {
+    out.split('\x1e')
+        .filter_map(|entry| {
+            let mut f = entry.trim_start().splitn(5, '\x1f').map(str::to_string);
+            Some(GitCommitInfo { hash: f.next().filter(|h| !h.is_empty())?, author: f.next()?, date: f.next()?, refs: f.next()?, subject: f.next()? })
+        })
+        .collect()
+}
+
+const MAX_SHOW_BYTES: usize = 400_000;
+
+/// One commit's message and changes. A very large diff is cut, and says so.
+pub fn git_show(cwd: &Path, hash: &str) -> Result<String, RunnerError> {
+    if hash.len() < 7 || hash.len() > 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(RunnerError::Git("that isn't a commit".into()));
+    }
+    let mut out = git(cwd, &["show", "--no-color", "--stat", "--patch", "--format=%B", "--end-of-options", hash])?;
+    if out.len() > MAX_SHOW_BYTES {
+        let end = (0..=MAX_SHOW_BYTES).rev().find(|i| out.is_char_boundary(*i)).unwrap_or(0);
+        out.truncate(end);
+        out.push_str("\n[The rest of this large commit is not shown.]");
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +460,7 @@ mod tests {
         git(cwd, &["init", "-q", "-b", "main"]).unwrap();
         git(cwd, &["config", "user.email", "t@example.com"]).unwrap();
         git(cwd, &["config", "user.name", "T"]).unwrap();
+        assert!(git_log(cwd, 0, None).unwrap().is_empty());
         std::fs::write(cwd.join("a.txt"), "a").unwrap();
         std::fs::write(cwd.join("b.txt"), "b").unwrap();
 
@@ -422,6 +476,20 @@ mod tests {
         git_stage(cwd, &["a.txt".into()]).unwrap();
         git_unstage(cwd, &["a.txt".into()]).unwrap();
         assert!(git_status(cwd).unwrap().changes.iter().any(|c| c.code == " M"));
+
+        std::fs::rename(cwd.join("a.txt"), cwd.join("c.txt")).unwrap();
+        git_commit(cwd, "rename it\n\nwith a body | and bars", true).unwrap();
+        let log = git_log(cwd, 0, None).unwrap();
+        assert_eq!(log.iter().map(|c| c.subject.as_str()).collect::<Vec<_>>(), vec!["rename it", "only a"]);
+        assert_eq!((log[0].author.as_str(), log[0].hash.len()), ("T", 40));
+        assert!(log[0].refs.contains("main"));
+        assert_eq!(git_log(cwd, 1, None).unwrap().len(), 1);
+        assert_eq!(git_log(cwd, 0, Some("b.txt")).unwrap().len(), 1);
+        let shown = git_show(cwd, &log[0].hash).unwrap();
+        assert!(shown.contains("with a body | and bars") && shown.contains("c.txt"));
+        for bad in ["HEAD", "--output=x", "abc", ""] {
+            assert!(git_show(cwd, bad).is_err(), "{bad:?}");
+        }
 
         assert!(path_args(&["add"], &[]).is_err());
         for bad in ["", "-x", "has space", "a..b", "x~1"] {

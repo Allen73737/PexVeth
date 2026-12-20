@@ -49,6 +49,8 @@
     "allow-git-unstage",
     "allow-git-branches",
     "allow-git-switch",
+    "allow-git-log",
+    "allow-git-show",
     "allow-open-release-page",
     "allow-companion-show",
     "allow-companion-hide",

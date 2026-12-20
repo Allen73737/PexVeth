@@ -71,6 +71,18 @@ export interface GitBranchInfo {
 export const gitBranches = (root: string) => invoke<GitBranchInfo[]>("git_branches", { root });
 export const gitSwitch = (root: string, name: string, create: boolean) => invoke<void>("git_switch", { root, name, create });
 
+export interface GitCommitInfo {
+  hash: string;
+  author: string;
+  date: string;
+  subject: string;
+  refs: string;
+}
+/** How many commits one call returns at most. Mirrors LOG_PAGE in runner.rs. */
+export const GIT_LOG_PAGE = 50;
+export const gitLog = (root: string, skip: number, path: string | null) => invoke<GitCommitInfo[]>("git_log", { root, skip, path });
+export const gitShow = (root: string, hash: string) => invoke<string>("git_show", { root, hash });
+
 export interface ProcessOutput {
   id: number;
   stream: "stdout" | "stderr";

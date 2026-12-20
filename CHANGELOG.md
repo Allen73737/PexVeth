@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (commit history)
+- Studio's Source control panel shows the branch's **History**: every commit with its changes, and the
+  history of just the open file, followed through renames.
+
 ### Added (chat folders)
 - File chats in folders from the chat list: **Move to folder**, then type a new name or pick one. Folders
   can be renamed, merged and removed; removing one keeps its chats.
