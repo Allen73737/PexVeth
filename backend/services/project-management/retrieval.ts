@@ -56,7 +56,14 @@ export function chunk(content: string): string[] {
  * The best excerpts for `query`, within `budgetChars`. Notes are short and deliberate, so they are
  * always included first (if they fit); file chunks are ranked.
  */
-export function selectExcerpts(query: string, documents: SourceDocument[], budgetChars = 6_000, maxExcerpts = 5): Excerpt[] {
+export function selectExcerpts(
+  query: string,
+  documents: SourceDocument[],
+  budgetChars = 6_000,
+  maxExcerpts = 5,
+  /** Chunks closest in meaning, best first, by document name and chunk number (D-028). */
+  byMeaning: { name: string; ordinal: number }[] = [],
+): Excerpt[] {
   const picked: Excerpt[] = [];
   let used = 0;
   for (const d of documents.filter((x) => x.kind === "note")) {
@@ -66,10 +73,10 @@ export function selectExcerpts(query: string, documents: SourceDocument[], budge
   }
 
   const terms = [...new Set(tokenize(query))];
-  if (terms.length === 0) return picked;
+  if (terms.length === 0 && byMeaning.length === 0) return picked;
   const chunks = documents
     .filter((d) => d.kind === "file")
-    .flatMap((d) => chunk(d.content).map((text) => ({ name: d.name, text, tokens: tokenize(`${d.name} ${text}`) })));
+    .flatMap((d) => chunk(d.content).map((text, ordinal) => ({ name: d.name, ordinal, text, tokens: tokenize(`${d.name} ${text}`) })));
   if (chunks.length === 0) return picked;
 
   const avgLen = chunks.reduce((n, c) => n + c.tokens.length, 0) / chunks.length || 1;
@@ -88,12 +95,24 @@ export function selectExcerpts(query: string, documents: SourceDocument[], budge
         const idf = Math.log(1 + (chunks.length - n + 0.5) / (n + 0.5));
         score += idf * ((f * (K1 + 1)) / (f + K1 * (1 - B + (B * c.tokens.length) / avgLen)));
       }
-      return { name: c.name, text: c.text, score };
+      return { name: c.name, ordinal: c.ordinal, text: c.text, score };
     })
     .filter((c) => c.score > 0)
     .sort((a, b) => b.score - a.score);
+  // Both rankings vote (reciprocal rank fusion), so a chunk that matches in words or in meaning can win.
+  const fused = new Map<string, { name: string; text: string; score: number }>();
+  const vote = (name: string, ordinal: number, rank: number) => {
+    const c = chunks.find((x) => x.name === name && x.ordinal === ordinal);
+    if (!c) return;
+    const key = `${name}\u0000${ordinal}`;
+    const prev = fused.get(key);
+    fused.set(key, { name, text: c.text, score: (prev?.score ?? 0) + 1 / (60 + rank) });
+  };
+  scored.forEach((c, i) => vote(c.name, c.ordinal, i));
+  byMeaning.forEach((c, i) => vote(c.name, c.ordinal, i));
+  const ranked = byMeaning.length ? [...fused.values()].sort((a, b) => b.score - a.score) : scored;
 
-  for (const c of scored) {
+  for (const c of ranked) {
     if (picked.length >= maxExcerpts || used + c.text.length > budgetChars) continue;
     picked.push(c);
     used += c.text.length;

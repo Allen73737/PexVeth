@@ -259,3 +259,9 @@ about each page would make it unusable. The model only chooses search words. The
 (the search results), reads them through the same guarded fetch as `fetch_url` (public addresses only,
 size and time limits), and numbers them. Claims are linked only to numbers that exist, so an invented
 citation stays plain text. Search uses the user's own key, or Wikipedia, which needs none.
+
+### D-028 · 2026-12-21 · Accepted: Search by meaning is chosen per project
+Indexing sends every project file to the embedding model, which may be in the cloud, so it is off until
+the user picks a model for that project, and the page names the provider that will receive the files.
+Pieces are indexed once per model and kept. Results from words and from meaning are merged by reciprocal
+rank fusion, so names and code identifiers still match exactly. If the model fails, keyword search answers.

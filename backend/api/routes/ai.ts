@@ -51,6 +51,20 @@ export function registerAiRoutes(
     };
   });
 
+  /** Models for search by meaning, labelled like chat models. */
+  app.get(API_PATHS.embeddingModels, guard, async () => {
+    const names = new Map(deps.registry.list().map((p) => [p.id, p]));
+    return {
+      models: (await deps.registry.embeddingModels()).map((m) => ({
+        ref: formatModelRef(m),
+        displayName: m.displayName,
+        locality: names.get(m.provider)?.locality ?? "cloud",
+        freeTier: m.freeTier,
+        providerName: names.get(m.provider)?.displayName ?? m.provider,
+      })),
+    };
+  });
+
   app.post(API_PATHS.chatStream, guard, async (request, reply) => {
     const body = parseBody(ChatStreamRequestSchema, request.body);
     await assertRoutable(deps.router, body);

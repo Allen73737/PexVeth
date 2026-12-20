@@ -67,7 +67,7 @@ export function Knowledge({ projectId }: { projectId: string }) {
           </h2>
           <p className="muted knowledge__lede">
             When you chat in this project, the parts of these files that match your question are added to the model's context,
-            and notes are always included. Matching is by keywords, so use the words that appear in your files.
+            and notes are always included. Matching is by keywords unless you turn on search by meaning above.
           </p>
         </div>
         <input ref={picker} type="file" multiple hidden onChange={(e) => void upload(e.target.files)} />

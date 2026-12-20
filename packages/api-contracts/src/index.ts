@@ -15,6 +15,7 @@ export const API_PATHS = {
   authSession: "/v1/auth/sessions/:sessionId",
   providers: "/v1/providers",
   models: "/v1/models",
+  embeddingModels: "/v1/models/embeddings",
   chatStream: "/v1/chat/stream",
   chatCompare: "/v1/chat/compare",
   conversations: "/v1/conversations",
@@ -215,6 +216,10 @@ export const ModelSummarySchema = z.object({
 export type ModelSummary = z.infer<typeof ModelSummarySchema>;
 
 export const ModelListResponseSchema = z.object({ models: z.array(ModelSummarySchema) });
+/** GET /v1/models/embeddings: models that index project files for search by meaning. */
+export const EmbeddingModelListResponseSchema = z.object({
+  models: z.array(z.object({ ref: z.string(), displayName: z.string(), locality: z.enum(["cloud", "local"]), freeTier: z.boolean(), providerName: z.string() })),
+});
 export type ModelListResponse = z.infer<typeof ModelListResponseSchema>;
 
 export const ChatTurnSchema = z.object({
@@ -393,6 +398,8 @@ export const ProjectSchema = z.object({
   name: z.string(),
   description: z.string(),
   instructions: z.string(),
+  /** Indexes the project's files for search by meaning; null for keywords only. */
+  embeddingModel: z.string().nullable().default(null),
   conversationCount: z.number().int(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -414,6 +421,7 @@ export const UpdateProjectRequestSchema = z
     name: z.string().trim().min(1).max(80).optional(),
     description: z.string().trim().max(500).optional(),
     instructions: z.string().trim().max(PROJECT_INSTRUCTIONS_MAX).optional(),
+    embeddingModel: z.string().min(1).max(300).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 export type UpdateProjectRequest = z.infer<typeof UpdateProjectRequestSchema>;

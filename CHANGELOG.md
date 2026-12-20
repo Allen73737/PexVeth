@@ -5,6 +5,11 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (search by meaning)
+- A project can **search its files by meaning**: pick an embedding model in the project, such as
+  Ollama's free nomic-embed-text on this PC, and questions find the right part of a file even in other
+  words. Keyword matching still counts, and still works alone if the model is unavailable.
+
 ### Added (research with citations)
 - Turn on **Research** in Chat and each message is searched on the web, up to six pages are read, and
   the answer cites them as [1], [2] linked to a list of sources kept with the answer.

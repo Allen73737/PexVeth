@@ -1,6 +1,7 @@
 import {
   API_PATHS,
   ConversationListResponseSchema,
+  EmbeddingModelListResponseSchema,
   ProjectDocumentListResponseSchema,
   ProjectDocumentSchema,
   ProjectListResponseSchema,
@@ -30,6 +31,8 @@ export async function createProject(input: CreateProjectRequest) {
 export async function updateProject(id: string, patch: UpdateProjectRequest) {
   return ProjectResponseSchema.parse(await sessionActions.request(path(id), { method: "PATCH", body: patch })).project;
 }
+
+export const listEmbeddingModels = async () => EmbeddingModelListResponseSchema.parse(await sessionActions.request(API_PATHS.embeddingModels)).models;
 
 export async function deleteProject(id: string) {
   await sessionActions.request<void>(path(id), { method: "DELETE" });

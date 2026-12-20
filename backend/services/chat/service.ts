@@ -6,6 +6,7 @@ import type { Database } from "../../database/client";
 import { agents, conversations, messages, projectDocuments, projects, type RouteTrailEntry, type StoredToolCall } from "../../database/schema";
 import { personaOf } from "../agents/persona";
 import { excerptsMessage, selectExcerpts } from "../project-management/retrieval";
+import type { SemanticIndex } from "../project-management/semantic";
 import type { ChatMessage } from "@pexveth/shared-schemas";
 
 type ConversationRow = typeof conversations.$inferSelect;
@@ -87,7 +88,10 @@ export interface AssistantRecord {
 }
 
 export class ConversationService {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly semantic?: SemanticIndex,
+  ) {}
 
   /** Throws not_found unless the project exists and belongs to `ownerId`. */
   private async assertProject(ownerId: string, projectId: string): Promise<void> {
@@ -341,7 +345,7 @@ export class ConversationService {
     let sources: string[] = [];
     if (convo.projectId) {
       const [project] = await this.db
-        .select({ name: projects.name, instructions: projects.instructions })
+        .select({ id: projects.id, name: projects.name, instructions: projects.instructions, embeddingModel: projects.embeddingModel })
         .from(projects)
         .where(eq(projects.id, convo.projectId))
         .limit(1);
@@ -350,7 +354,12 @@ export class ConversationService {
         .from(projectDocuments)
         .where(eq(projectDocuments.projectId, convo.projectId));
       const query = [...kept].reverse().find((m) => m.role === "user")?.content ?? "";
-      const excerpts = project && docs.length ? selectExcerpts(query, docs) : [];
+      let byMeaning: { name: string; ordinal: number }[] = [];
+      if (project?.embeddingModel && this.semantic && docs.some((d) => d.kind === "file") && query.trim()) {
+        // Keyword search still works if the model can't be reached.
+        byMeaning = await this.semantic.rank(project.id, project.embeddingModel, query).catch(() => []);
+      }
+      const excerpts = project && docs.length ? selectExcerpts(query, docs, undefined, undefined, byMeaning) : [];
       if (excerpts.length && project) {
         history.unshift({ role: "system", content: excerptsMessage(project.name, excerpts) });
         sources = [...new Set(excerpts.map((e) => e.name))];

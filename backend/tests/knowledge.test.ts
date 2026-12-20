@@ -105,3 +105,28 @@ describe("project files and notes", () => {
     expect(ProjectDocumentListResponseSchema.parse((await call("GET", base)).json()).documents).toEqual([]);
   });
 });
+
+describe("search by meaning", () => {
+  it("finds the right file by meaning once the project has a model, and indexes each piece once", async () => {
+    const { project } = ProjectResponseSchema.parse((await ctx.app.inject({ method: "POST", url: "/v1/projects", headers: { authorization: `Bearer ${token}` }, payload: { name: "Garage" } })).json());
+    const add = (name: string, content: string) => ctx.app.inject({ method: "POST", url: `/v1/projects/${project.id}/documents`, headers: { authorization: `Bearer ${token}` }, payload: { kind: "file", name, content } });
+    await add("upkeep.txt", "Vehicle servicing: every 10,000 km, change the oil and check the brakes.");
+    await add("recipes.txt", "Pasta for dinner: boil water, add salt.");
+    const ask = async () => {
+      const id = (await ctx.app.inject({ method: "POST", url: "/v1/conversations", headers: { authorization: `Bearer ${token}` }, payload: { projectId: project.id } })).json().conversation.id as string;
+      const res = await ctx.app.inject({ method: "POST", url: `/v1/conversations/${id}/reply`, headers: { authorization: `Bearer ${token}` }, payload: { content: "When should my car go to the garage?", model: "groq:ok-model" } });
+      return res.body.split("\n\n").filter((b) => b.startsWith("data: ")).map((b) => JSON.parse(b.slice(6)) as { type: string; sources?: string[] }).find((e) => e.type === "context")?.sources ?? [];
+    };
+    expect(await ask()).toEqual([]);
+    const models = (await ctx.app.inject({ method: "GET", url: "/v1/models/embeddings", headers: { authorization: `Bearer ${token}` } })).json().models as { ref: string }[];
+    expect(models.map((m) => m.ref)).toContain("groq:meaning-embed");
+    await ctx.app.inject({ method: "PATCH", url: `/v1/projects/${project.id}`, headers: { authorization: `Bearer ${token}` }, payload: { embeddingModel: "groq:meaning-embed" } });
+    const before = fake.calls.filter((c) => c.path === "/embeddings").length;
+    expect(await ask()).toEqual(["upkeep.txt"]);
+    expect(await ask()).toEqual(["upkeep.txt"]);
+    // Two pieces once, then only the questions.
+    expect(fake.calls.filter((c) => c.path === "/embeddings").length - before).toBe(3);
+    await ctx.app.inject({ method: "PATCH", url: `/v1/projects/${project.id}`, headers: { authorization: `Bearer ${token}` }, payload: { embeddingModel: "groq:gone-embed" } });
+    expect(await ask()).toEqual([]);
+  });
+});

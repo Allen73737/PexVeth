@@ -23,6 +23,7 @@ function toProject(row: ProjectRow, conversationCount: number): Project {
     name: row.name,
     description: row.description,
     instructions: row.instructions,
+    embeddingModel: row.embeddingModel,
     conversationCount,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

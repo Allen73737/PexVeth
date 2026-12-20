@@ -26,6 +26,8 @@ export const FAKE_MODELS = [
   { id: "text-embedding-3-small" },
   { id: "free-embed", pricing: { prompt: "0", completion: "0" } },
   { id: "short-embed", pricing: { prompt: "0", completion: "0" } },
+  // Understands that a car is a vehicle, which keyword search can't.
+  { id: "meaning-embed", pricing: { prompt: "0", completion: "0" } },
 ];
 
 const sse = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
@@ -45,7 +47,8 @@ export async function startFakeProvider(options: { flakyOnce?: string[] } = {}):
   app.post("/v1/embeddings", async (req) => {
     const body = req.body as { model: string; input: string[] };
     calls.push({ path: "/embeddings", model: body.model });
-    const data = body.input.map((text, index) => ({ object: "embedding", index, embedding: [text.length, 0.5] })).reverse();
+    const meaning = (t: string) => [/\b(car|vehicle|automobile)/i.test(t) ? 1 : 0, /\b(dinner|meal|food)/i.test(t) ? 1 : 0, 0.1];
+    const data = body.input.map((text, index) => ({ object: "embedding", index, embedding: body.model === "meaning-embed" ? meaning(text) : [text.length, 0.5] })).reverse();
     return { object: "list", data: body.model === "short-embed" ? data.slice(1) : data, usage: { prompt_tokens: 4, total_tokens: 4 } };
   });
 

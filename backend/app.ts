@@ -18,6 +18,7 @@ import { registerAgentRoutes } from "./api/routes/agents";
 import { registerVoiceRoutes } from "./api/routes/voice";
 import { Vault } from "./core/vault";
 import { chooseSearch } from "./services/research/search";
+import { SemanticIndex } from "./services/project-management/semantic";
 import { registerConnectionRoutes } from "./api/routes/connections";
 import { ConnectionService, type ConnectionOptions } from "./services/connections/service";
 import { AgentService } from "./services/agents/service";
@@ -108,7 +109,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const vault = new Vault(config);
   const mcp = new McpService(database.db, mcpEnabled(config), vault, mcpOptions);
   app.addHook("onClose", async () => mcp.closeAll());
-  const conversations = new ConversationService(database.db);
+  const conversations = new ConversationService(database.db, new SemanticIndex(database.db, registry));
   // Like MCP, only the desktop engine reaches out to the user's own accounts.
   const connections = new ConnectionService(database.db, vault, mcpEnabled(config), { ...(fetchImpl ? { fetchImpl } : {}), ...connectionOptions });
   registerConnectionRoutes(app, { auth, connections });
