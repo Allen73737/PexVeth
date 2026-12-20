@@ -58,6 +58,8 @@ fn main() {
         "pty_close",
         "pty_close_all",
         "open_release_page",
+        "background_get",
+        "background_set",
         "companion_show",
         "companion_hide",
         "companion_state",

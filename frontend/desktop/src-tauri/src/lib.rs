@@ -1,3 +1,4 @@
+mod background;
 mod commands;
 mod companion;
 mod computer;
@@ -21,6 +22,8 @@ use local_db::LocalDb;
 
 pub fn run() {
     let app = tauri::Builder::default()
+        // First, so a second copy stops before it opens a database or starts an engine.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| background::show_main(app)))
         .setup(|app| {
             // %APPDATA%\com.pexveth.desktop\local.db on Windows
             let data_dir = app.path().app_data_dir()?;
@@ -50,6 +53,8 @@ pub fn run() {
                 confirm: Box::new(move |what| commands::confirm_action(&asker, what)),
             }));
             app.manage(AppState { db: Mutex::new(db), engine, runner: runner::Runner::default(), terminals: pty::Terminals::default() });
+            app.manage(background::Quitting::default());
+            background::set_up(app.handle())?;
             // Start the local engine off the main thread so the window paints immediately.
             let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
@@ -103,6 +108,8 @@ pub fn run() {
             commands::pty_close,
             commands::pty_close_all,
             commands::open_release_page,
+            commands::background_get,
+            commands::background_set,
             commands::companion_show,
             commands::companion_hide,
             commands::companion_state,
@@ -118,6 +125,12 @@ pub fn run() {
         .expect("error while building PexVeth");
 
     app.run(|handle, event| match event {
+        RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { api, .. }, .. } if label == "main" && background::hides_on_close(handle) => {
+            api.prevent_close();
+            if let Some(w) = handle.get_webview_window("main") {
+                let _ = w.hide();
+            }
+        }
         // The companion window alone must not keep PexVeth running.
         RunEvent::WindowEvent { label, event: WindowEvent::Destroyed, .. } if label == "main" => handle.exit(0),
         RunEvent::Exit => {

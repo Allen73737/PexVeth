@@ -8,6 +8,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use base64::Engine as _;
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
+use crate::background::{self, Background};
 use crate::companion::{self, Companion, Look};
 use crate::computer::{Action, Computer, ComputerError, GRANT_MINUTES};
 use crate::credentials::{self, CredentialError, PROVIDER_FIELDS};
@@ -159,6 +160,16 @@ fn reject_reserved(key: &str) -> Result<(), CommandError> {
         return Err(invalid("this setting is managed by the app"));
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn background_get(app: AppHandle) -> Background {
+    background::load(&app)
+}
+
+#[tauri::command]
+pub fn background_set(app: AppHandle, wanted: Background) -> Result<Background, CommandError> {
+    background::save(&app, wanted).map_err(|message| CommandError { code: "internal_error", message })
 }
 
 // Credential commands. Values are secrets: never log them or include them in errors.
@@ -687,10 +698,7 @@ pub fn companion_ask(app: AppHandle, text: String) -> Result<(), CommandError> {
 
 #[tauri::command]
 pub fn companion_open_main(app: AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-    }
+    background::show_main(&app);
 }
 
 // Updates.

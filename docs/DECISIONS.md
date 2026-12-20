@@ -275,3 +275,10 @@ where they were set, and a schedule runs only on the PC that set it.
 - **Newest wins, a whole item at a time.** A chat changed on two PCs keeps the later version; memories and
   notes are added together. Deletions are remembered and spread, so nothing comes back.
 - **Each PC files everything under its own account.** The accounts on two PCs need not be the same.
+
+### D-025 · 2026-12-21 · Accepted: Background work is the same app with its window hidden
+Closing the window hides it when the user has turned this on; otherwise it quits, as before. A separate
+Windows service would need administrator rights and a second copy of every rule, and it couldn't show the
+agent's character. Start-up uses the user's own Run entry, written only by Rust. Quit shows the window
+first, so Studio can ask about unsaved files. A single-instance lock keeps a second start from opening the
+same database.

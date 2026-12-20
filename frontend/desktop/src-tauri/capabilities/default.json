@@ -59,6 +59,8 @@
     "allow-pty-close",
     "allow-pty-close-all",
     "allow-open-release-page",
+    "allow-background-get",
+    "allow-background-set",
     "allow-companion-show",
     "allow-companion-hide",
     "allow-companion-panel",

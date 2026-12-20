@@ -5,6 +5,12 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (working in the background)
+- **Settings → Background**: keep schedules, reminders and your desktop agent going when you close the
+  window, with an icon next to the clock to open or quit PexVeth. It can also start quietly with Windows.
+  Both are off until you turn them on.
+- Starting PexVeth twice now shows the one already running.
+
 ### Added (sync between PCs)
 - **Settings → Sync** keeps chats, projects, agents and skills the same on all your PCs, through a folder
   OneDrive, Dropbox or Google Drive already copies between them. Everything is encrypted with your

@@ -49,6 +49,15 @@ export async function windowControls() {
   };
 }
 
+/** Mirrors `Background` in src-tauri/src/background.rs. */
+export interface Background {
+  enabled: boolean;
+  startWithWindows: boolean;
+}
+export const getBackground = () => invoke<Background>("background_get");
+/** Returns what was actually saved. */
+export const setBackground = (wanted: Background) => invoke<Background>("background_set", { wanted });
+
 /** Mirrors `EngineStatus` in src-tauri/src/engine.rs. */
 export interface EngineStatus {
   state: "running" | "external" | "unavailable" | "stopped" | "failed";
