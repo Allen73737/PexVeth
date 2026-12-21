@@ -237,11 +237,11 @@ describe("seeing the screen", () => {
   it("offers pictures only to a model that can read them, and never stores one", async () => {
     const blind = await chatWith((await make({ tools: ["computer"] })).id);
     await call("POST", `/v1/conversations/${blind}/reply`, { content: "SAY hi", model: "auto", computer: true });
-    expect(actions()).toEqual(["look", "open", "switch", "click", "type", "key"]);
+    expect(actions()).toEqual(["look", "open", "switch", "click", "double_click", "right_click", "type", "scroll", "key"]);
 
     const id = await chatWith((await make({ tools: ["computer"], modelRef: "openrouter:vision-tool-model" })).id);
     await call("POST", `/v1/conversations/${id}/reply`, { content: 'TOOL use_computer {"action":"see"}', model: "auto", computer: true });
-    expect(actions()).toContain("see");
+    expect(actions()).toEqual(expect.arrayContaining(["see", "point", "drag", "type_at"]));
     const open = (await detail(id)).messages.at(-1)!;
     expect((await call("POST", `/v1/conversations/${id}/reply`, { model: "auto", computer: true, toolDecisions: [{ id: open.toolCalls![0]!.id, approve: true, output: "Window", image }] })).body).not.toContain('"error"');
     expect(JSON.stringify(lastCall().messages)).toContain(image);

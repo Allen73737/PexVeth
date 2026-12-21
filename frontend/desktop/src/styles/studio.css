@@ -1225,3 +1225,57 @@ button.studio-bar__item:hover,
   width: 100%;
   height: 100%;
 }
+
+.assistant__autopilot {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+  background: none;
+  color: var(--pv-text-3);
+  font: inherit;
+  font-size: var(--pv-text-xs);
+  cursor: pointer;
+}
+.assistant__autopilot[aria-pressed="true"] {
+  border-color: var(--pv-accent);
+  background: var(--pv-accent-subtle);
+  color: var(--pv-text);
+}
+.assistant__quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: var(--pv-space-2);
+}
+.assistant__chip {
+  padding: 3px 8px;
+  border: 1px solid var(--pv-border);
+  border-radius: 999px;
+  background: var(--pv-surface-2);
+  color: var(--pv-text-2);
+  font: inherit;
+  font-size: var(--pv-text-xs);
+  cursor: pointer;
+}
+.assistant__chip:hover:not(:disabled) {
+  border-color: var(--pv-border-strong);
+  color: var(--pv-text);
+}
+.assistant__chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.assistant__msg--internal {
+  border-left: 2px solid var(--pv-border-strong);
+  padding-left: var(--pv-space-2);
+  color: var(--pv-text-3);
+  font-size: var(--pv-text-xs);
+}
+.proposal__tool {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+  font-size: var(--pv-text-xs);
+  color: var(--pv-text-2);
+}

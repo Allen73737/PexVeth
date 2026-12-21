@@ -85,3 +85,6 @@ export const TokenUsageSchema = z.object({
 export type TokenUsage = z.infer<typeof TokenUsageSchema>;
 
 export const ThemePreferenceSchema = z.enum(["dark", "light", "system"]);
+
+export const ReasoningEffortSchema = z.enum(["low", "medium", "high"]);
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;

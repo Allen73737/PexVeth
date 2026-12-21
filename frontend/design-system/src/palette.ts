@@ -11,7 +11,7 @@ export const palette = {
     border: "#262a27",
     text: "#f5f5f0",
     text2: "#a4a9a2",
-    text3: "#6b7069",
+    text3: "#8b9188",
     accent: "#c5f36b",
     accentFg: "#c5f36b",
     danger: "#f06a6a",
@@ -25,11 +25,11 @@ export const palette = {
     border: "#deded6",
     text: "#0b0b0b",
     text2: "#4a4e48",
-    text3: "#7c8079",
+    text3: "#676b65",
     accent: "#c5f36b",
-    accentFg: "#4c7a12",
+    accentFg: "#4a7611",
     danger: "#b3261e",
-    warning: "#8a6a00",
+    warning: "#856600",
   },
 } as const;
 

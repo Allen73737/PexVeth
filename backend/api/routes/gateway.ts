@@ -2,11 +2,12 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { API_PATHS, MODEL_ALIAS_PREFIX, REQUEST_ID_HEADER } from "@pexveth/api-contracts";
 import { ProviderError } from "@pexveth/provider-contracts";
-import type { TokenUsage } from "@pexveth/shared-schemas";
+import { ReasoningEffortSchema, type TokenUsage } from "@pexveth/shared-schemas";
 import { AppError } from "../../core/errors";
 import type { ProviderRegistry } from "../../providers/registry";
-import { formatModelRef, parseModelRef, type ChatRouter } from "../../providers/router";
+import { formatModelRef, parseModelRef, SMART_PROFILE_MAP, type ChatRouter } from "../../providers/router";
 import type { ModelAliasService } from "../../services/api-key-management/aliases";
+import { GatewayResponseCache } from "../../services/api-key-management/cache";
 import { costMicros, type ApiKeyPrincipal, type ApiKeyService } from "../../services/api-key-management/service";
 
 /**
@@ -31,6 +32,19 @@ const WireTool = z.object({
     parameters: z.record(z.string(), z.unknown()).optional(),
   }),
 });
+const ResponseFormatSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text") }),
+  z.object({ type: z.literal("json_object") }),
+  z.object({
+    type: z.literal("json_schema"),
+    json_schema: z.object({
+      name: z.string().min(1).max(128),
+      schema: z.record(z.string(), z.unknown()),
+      strict: z.boolean().optional(),
+    }),
+  }),
+]);
+
 const GatewayRequestSchema = z
   .object({
     model: z.string().min(1).max(300),
@@ -51,6 +65,8 @@ const GatewayRequestSchema = z
     temperature: z.number().min(0).max(2).optional(),
     max_tokens: z.number().int().min(1).max(64_000).optional(),
     max_completion_tokens: z.number().int().min(1).max(64_000).optional(),
+    reasoning_effort: ReasoningEffortSchema.optional(),
+    response_format: ResponseFormatSchema.optional(),
     n: z.number().int().optional(),
     tools: z.array(WireTool).max(128).optional(),
     tool_choice: z
@@ -87,6 +103,7 @@ export function registerGatewayRoutes(
   app: FastifyInstance,
   deps: { keys: ApiKeyService; registry: ProviderRegistry; router: ChatRouter; aliases: ModelAliasService },
 ): void {
+  const cache = new GatewayResponseCache();
   async function principal(request: FastifyRequest): Promise<ApiKeyPrincipal> {
     const header = request.headers.authorization;
     const match = typeof header === "string" ? /^Bearer\s+(\S+)$/i.exec(header) : null;
@@ -263,6 +280,7 @@ export function registerGatewayRoutes(
     }
 
     const auto = AUTO.has(body.model);
+    const smartProfile = !auto && body.model in SMART_PROFILE_MAP ? body.model : null;
     let chain: string[] | undefined;
     if (!auto && body.model.startsWith(MODEL_ALIAS_PREFIX)) {
       const alias = await deps.aliases.find(who.ownerId, body.model.slice(MODEL_ALIAS_PREFIX.length));
@@ -273,9 +291,10 @@ export function registerGatewayRoutes(
         return openAIError(reply, 403, "permission_error", "This API key is not allowed to use that alias.", "model_not_allowed");
       }
       chain = alias.models;
-    } else if (!auto && who.allowedModels && !who.allowedModels.includes(body.model)) {
+    } else if (!auto && !smartProfile && who.allowedModels && !who.allowedModels.includes(body.model)) {
       return openAIError(reply, 403, "permission_error", "This API key is not allowed to use that model.", "model_not_allowed");
     }
+    const isSmart = auto || !!smartProfile;
     const text = (c: (typeof body.messages)[number]["content"]) =>
       typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => p.text).join("") : "";
     const messages = body.messages.map((m) => ({
@@ -291,17 +310,19 @@ export function registerGatewayRoutes(
     }));
     const toolChoice = body.tool_choice === undefined ? undefined : typeof body.tool_choice === "string" ? body.tool_choice : { name: body.tool_choice.function.name };
     const route = {
-      model: auto || chain ? "auto" : body.model,
+      model: chain ? "auto" : auto ? "auto" : body.model,
       messages,
       allowPaid: who.allowPaid,
-      // Explicit model ids are honoured exactly; "auto" and aliases may move between models.
-      allowFallback: auto || !!chain,
+      // Explicit model ids are honoured exactly; "auto", smart profiles and aliases may move between models.
+      allowFallback: isSmart || !!chain,
       ...(chain ? { chain } : {}),
       requestId: request.id,
       ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
       ...((body.max_completion_tokens ?? body.max_tokens) !== undefined
         ? { maxOutputTokens: body.max_completion_tokens ?? body.max_tokens }
         : {}),
+      ...(body.reasoning_effort !== undefined ? { reasoningEffort: body.reasoning_effort } : {}),
+      ...(body.response_format !== undefined ? { responseFormat: body.response_format } : {}),
       ...(tools?.length ? { tools } : {}),
       ...(toolChoice ? { toolChoice } : {}),
     };
@@ -331,9 +352,9 @@ export function registerGatewayRoutes(
     };
 
     try {
-      // Restrict "auto" to the key's allow-list by checking candidates up front.
+      // Restrict smart profiles / "auto" to the key's allow-list by checking candidates up front.
       const candidates = await deps.router.candidates(route);
-      if (auto && who.allowedModels && !candidates.some((c) => who.allowedModels?.includes(formatModelRef(c)))) {
+      if (isSmart && who.allowedModels && !candidates.some((c) => who.allowedModels?.includes(formatModelRef(c)))) {
         await record({ statusCode: 403, errorCode: "model_not_allowed" });
         return openAIError(reply, 403, "permission_error", "No model allowed for this API key is available.", "model_not_allowed");
       }
@@ -345,6 +366,31 @@ export function registerGatewayRoutes(
       throw err;
     }
 
+    const wantCache = !body.stream && (request.headers["x-pexveth-cache"] === "true" || request.headers["x-pexveth-cache"] === "1");
+    const cacheKey = wantCache
+      ? GatewayResponseCache.keyFor({
+          ownerId: who.ownerId,
+          model: body.model,
+          messages,
+          temperature: body.temperature ?? null,
+          maxOutputTokens: route.maxOutputTokens ?? null,
+          responseFormat: body.response_format ?? null,
+          reasoningEffort: body.reasoning_effort ?? null,
+          tools: tools ?? null,
+          toolChoice: toolChoice ?? null,
+        })
+      : null;
+
+    if (cacheKey) {
+      const hit = cache.get(cacheKey);
+      if (hit) {
+        await record({ statusCode: 200, resolvedModel: hit.resolvedModel, usage: { inputTokens: 0, outputTokens: 0, source: "provider_reported" } });
+        reply.header("x-pexveth-model", hit.resolvedModel);
+        reply.header("x-pexveth-cache", "HIT");
+        return { ...hit.body, id: `chatcmpl-${request.id}`, created: Math.floor(Date.now() / 1000) };
+      }
+    }
+
     const id = `chatcmpl-${request.id}`;
     const created = Math.floor(Date.now() / 1000);
     const abort = new AbortController();
@@ -354,13 +400,18 @@ export function registerGatewayRoutes(
 
     if (!body.stream) {
       let text = "";
+      let reasoning = "";
       let resolved: string | null = null;
       let usage: TokenUsage | null = null;
       let finish = "stop";
       const calls = new Map<number, { id: string; name: string; arguments: string }>();
       try {
         for await (const e of deps.router.stream({ ...route, signal: abort.signal })) {
-          if (e.type === "route") resolved = e.model;
+          if (e.type === "route") {
+            resolved = e.model;
+            text = "";
+            reasoning = "";
+          } else if (e.type === "reasoning") reasoning += e.text;
           else if (e.type === "delta") text += e.text;
           else if (e.type === "tool_call") {
             const c = calls.get(e.index) ?? { id: "", name: "", arguments: "" };
@@ -382,7 +433,8 @@ export function registerGatewayRoutes(
       }
       await record({ statusCode: 200, resolvedModel: resolved, usage });
       reply.header("x-pexveth-model", resolved ?? "");
-      return {
+      if (cacheKey) reply.header("x-pexveth-cache", "MISS");
+      const responseBody = {
         id,
         object: "chat.completion",
         created,
@@ -393,6 +445,7 @@ export function registerGatewayRoutes(
             message: {
               role: "assistant",
               content: calls.size && !text ? null : text,
+              ...(reasoning ? { reasoning_content: reasoning } : {}),
               ...(calls.size
                 ? {
                     tool_calls: [...calls.entries()]
@@ -408,6 +461,8 @@ export function registerGatewayRoutes(
           ? { usage: { prompt_tokens: usage.inputTokens, completion_tokens: usage.outputTokens, total_tokens: usage.inputTokens + usage.outputTokens } }
           : {}),
       };
+      if (cacheKey && resolved) cache.set(cacheKey, { resolvedModel: resolved, body: responseBody });
+      return responseBody;
     }
 
     // Streaming, in OpenAI's chunk format.
@@ -428,7 +483,10 @@ export function registerGatewayRoutes(
       for await (const e of deps.router.stream({ ...route, signal: abort.signal })) {
         const model = resolved ?? body.model;
         if (e.type === "route") resolved = e.model;
-        else if (e.type === "delta") {
+        else if (e.type === "reasoning") {
+          write({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: first ? { role: "assistant", reasoning_content: e.text } : { reasoning_content: e.text }, finish_reason: null }] });
+          first = false;
+        } else if (e.type === "delta") {
           write({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta: first ? { role: "assistant", content: e.text } : { content: e.text }, finish_reason: null }] });
           first = false;
         } else if (e.type === "tool_call") {

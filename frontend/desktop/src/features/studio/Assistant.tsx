@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, FileCode2, Play, RotateCcw, Send, Sparkles, Square, Trash2, X } from "lucide-react";
+import { Check, FileCode2, FolderOpen, Play, RotateCcw, Search, Send, Sparkles, Square, Trash2, Wrench, X } from "lucide-react";
 import { API_PATHS, type ChatTurn } from "@pexveth/api-contracts";
 import { Button, IconButton } from "@pexveth/shared-ui";
 import { sessionActions, useSession } from "../../stores/session";
@@ -10,9 +10,12 @@ import { ModelPicker } from "../chat/ModelPicker";
 import { useChat } from "../chat/store";
 import { newId, useAssistant, type AssistantMessage } from "./assistant-store";
 import { diffLines, diffStats, withContext } from "./diff";
-import { errorCode, errorMessage, readFile } from "./native";
+import { errorCode, errorMessage, gitDiff, listDir, readFile, searchFiles } from "./native";
 import { ASSISTANT_MODES, parseReply, systemPrompt, type AssistantMode, type Proposal } from "./proposals";
 import { useStudio } from "./store";
+
+const MAX_AUTOPILOT_TURNS = 6;
+const MAX_READ_CHARS = 18_000;
 
 const MAX_SELECTION_CONTEXT = 8_000;
 const HISTORY_TURNS = 12;
@@ -70,10 +73,38 @@ function currentContext(selection: string): ContextResult {
   return buildContext(root?.name ?? "unknown", tabs, activePath, selection);
 }
 
+async function runWorkspaceRead(rootPath: string, proposal: Extract<Proposal, { kind: "read" | "search" | "list" }>): Promise<string> {
+  try {
+    if (proposal.kind === "read") {
+      const file = await readFile(rootPath, proposal.path);
+      if (file.binary) return `[pexveth-read ${proposal.path}] Binary file (${file.size} bytes).`;
+      const body = file.content.length > MAX_READ_CHARS ? `${file.content.slice(0, MAX_READ_CHARS)}\n… (truncated)` : file.content;
+      return `[pexveth-read ${proposal.path}]\n\`\`\`\n${body}\n\`\`\``;
+    }
+    if (proposal.kind === "search") {
+      const hits = await searchFiles(rootPath, proposal.query);
+      if (!hits.length) return `[pexveth-search "${proposal.query}"] No matches found.`;
+      return `[pexveth-search "${proposal.query}"] (${hits.length} matches, showing up to 30):\n${hits
+        .slice(0, 30)
+        .map((h) => `${h.path}:${h.line}: ${h.text}`)
+        .join("\n")}`;
+    }
+    const entries = await listDir(rootPath, proposal.dir);
+    if (!entries.length) return `[pexveth-list "${proposal.dir || "."}"] Empty directory.`;
+    return `[pexveth-list "${proposal.dir || "."}"]\n${entries
+      .slice(0, 100)
+      .map((e) => `${e.kind === "dir" ? "dir " : "file"} ${e.path}`)
+      .join("\n")}`;
+  } catch (err) {
+    return `[${proposal.kind} error] ${errorMessage(err)}`;
+  }
+}
+
 export function Assistant({ selection }: { selection: string }) {
   const status = useSession((s) => s.status);
   const root = useStudio((s) => s.root)!;
   const mode = useAssistant((s) => s.mode);
+  const autopilot = useAssistant((s) => s.autopilot);
   const messages = useAssistant((s) => s.messages);
   const modelRef = useChat((s) => s.modelRef);
   const allowPaid = useChat((s) => s.allowPaid);
@@ -85,12 +116,14 @@ export function Assistant({ selection }: { selection: string }) {
   const activePath = useStudio((s) => s.activePath);
   const context = useMemo(() => buildContext(root.name, tabs, activePath, ""), [root.name, tabs, activePath]);
 
+  useEffect(() => {
+    void useAssistant.getState().hydrateActivity();
+  }, []);
   useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages]);
   useEffect(() => () => abort.current?.abort(), []);
 
-  const send = async (e?: FormEvent) => {
-    e?.preventDefault();
-    const text = draft.trim();
+  const sendPrompt = async (promptText: string) => {
+    const text = promptText.trim();
     if (!text || streaming) return;
     const store = useAssistant.getState();
     const history: ChatTurn[] = store.messages
@@ -98,34 +131,88 @@ export function Assistant({ selection }: { selection: string }) {
       .slice(-HISTORY_TURNS)
       .map((m) => ({ role: m.role, content: m.content }));
     const userMsg: AssistantMessage = { id: newId("msg"), role: "user", content: text };
-    const reply: AssistantMessage = { id: newId("msg"), role: "assistant", content: "", streaming: true };
     store.push(userMsg);
-    store.push(reply);
     setDraft("");
 
-    const messagesOut: ChatTurn[] = [
-      { role: "system", content: `${systemPrompt(mode, root.name)}\n\n${currentContext(selection).text}` },
-      ...history,
-      { role: "user", content: text },
-    ];
     const controller = new AbortController();
     abort.current = controller;
-    let content = "";
+    const loopHistory: ChatTurn[] = [...history, { role: "user", content: text }];
+    const useAutopilot = mode === "agent" && autopilot;
+    const maxTurns = useAutopilot ? MAX_AUTOPILOT_TURNS : 1;
+
     try {
-      const res = await sessionActions.fetchStream(API_PATHS.chatStream, { model: modelRef, messages: messagesOut, allowPaid, allowFallback: true }, controller.signal);
-      if (!res.body) throw new Error("The service returned an empty response.");
-      for await (const event of readEvents(res.body)) {
-        if (event.type === "route") store.patch(reply.id, { model: event.model });
-        else if (event.type === "delta") {
-          content += event.text;
-          store.patch(reply.id, { content });
-        } else if (event.type === "error") store.patch(reply.id, { error: event.message });
+      for (let turn = 0; turn < maxTurns; turn++) {
+        if (controller.signal.aborted) break;
+        const reply: AssistantMessage = { id: newId("msg"), role: "assistant", content: "", streaming: true };
+        store.push(reply);
+        const messagesOut: ChatTurn[] = [
+          { role: "system", content: `${systemPrompt(mode, root.name, useAutopilot)}\n\n${currentContext(selection).text}` },
+          ...loopHistory,
+        ];
+        let content = "";
+        let failed = false;
+        try {
+          const res = await sessionActions.fetchStream(API_PATHS.chatStream, { model: modelRef, messages: messagesOut, allowPaid, allowFallback: true }, controller.signal);
+          if (!res.body) throw new Error("The service returned an empty response.");
+          for await (const event of readEvents(res.body)) {
+            if (event.type === "route") store.patch(reply.id, { model: event.model });
+            else if (event.type === "delta") {
+              content += event.text;
+              store.patch(reply.id, { content });
+            } else if (event.type === "error") {
+              failed = true;
+              store.patch(reply.id, { error: event.message });
+            }
+          }
+        } catch (err) {
+          failed = true;
+          if (!controller.signal.aborted) store.patch(reply.id, { error: errorMessage(err) });
+        } finally {
+          store.patch(reply.id, { streaming: false });
+        }
+        if (failed || controller.signal.aborted || !useAutopilot) break;
+
+        const readCalls = parseReply(content)
+          .filter((p): p is { kind: "proposal"; proposal: Extract<Proposal, { kind: "read" | "search" | "list" }>; complete: boolean } =>
+            p.kind === "proposal" && p.complete && (p.proposal.kind === "read" || p.proposal.kind === "search" || p.proposal.kind === "list"),
+          )
+          .slice(0, 4);
+        if (readCalls.length === 0) break;
+
+        const results = await Promise.all(readCalls.map((c) => runWorkspaceRead(root.path, c.proposal)));
+        const feedback = `Workspace tool results:\n\n${results.join("\n\n")}`;
+        store.push({ id: newId("msg"), role: "user", content: feedback, internal: true });
+        loopHistory.push({ role: "assistant", content }, { role: "user", content: feedback });
       }
-    } catch (err) {
-      if (!controller.signal.aborted) store.patch(reply.id, { error: errorMessage(err) });
     } finally {
-      store.patch(reply.id, { streaming: false });
       abort.current = null;
+    }
+  };
+
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault();
+    await sendPrompt(draft);
+  };
+
+  const runQuickAction = async (kind: "explain" | "diff" | "tests" | "refactor") => {
+    if (streaming) return;
+    if (kind === "explain") {
+      await sendPrompt(selection.trim() ? "Explain this selected code step by step, including edge cases and invariants." : `Explain ${activePath ?? "the active file"} and how its main pieces fit together.`);
+    } else if (kind === "tests") {
+      await sendPrompt(`Write thorough unit tests for ${selection.trim() ? "the selected code" : (activePath ?? "this module")}, matching the project's existing test style.`);
+    } else if (kind === "refactor") {
+      await sendPrompt(`Refactor ${selection.trim() ? "this selected code" : (activePath ?? "this file")} to be cleaner, safer, and easier to read without changing behavior.`);
+    } else {
+      try {
+        const diff = await gitDiff(root.path, "");
+        if (!diff.trim()) {
+          await sendPrompt("Check the current files for potential bugs, edge cases, and improvements.");
+        } else {
+          await sendPrompt(`Review these uncommitted Git changes for bugs, security issues, and edge cases:\n\n\`\`\`diff\n${diff.slice(0, 14_000)}\n\`\`\``);
+        }
+      } catch {
+        await sendPrompt("Review the current open files for bugs, security issues, and edge cases.");
+      }
     }
   };
 
@@ -158,11 +245,25 @@ export function Assistant({ selection }: { selection: string }) {
             </p>
           </div>
         ) : (
-          messages.map((m) => <MessageView key={m.id} message={m} />)
+          messages.map((m) => <MessageView key={m.id} message={m} onFixRun={(cmd, out) => void sendPrompt(`The command \`${cmd}\` failed. Inspect the output below and propose a fix:\n\n\`\`\`\n${out.slice(-4000)}\n\`\`\``)} />)
         )}
         <div ref={end} />
       </div>
       <form className="assistant__composer" onSubmit={(e) => void send(e)}>
+        <div className="assistant__quick" role="group" aria-label="Quick actions">
+          <button type="button" className="assistant__chip" disabled={streaming} onClick={() => void runQuickAction("explain")}>
+            Explain
+          </button>
+          <button type="button" className="assistant__chip" disabled={streaming} onClick={() => void runQuickAction("diff")}>
+            Review diff
+          </button>
+          <button type="button" className="assistant__chip" disabled={streaming} onClick={() => void runQuickAction("tests")}>
+            Write tests
+          </button>
+          <button type="button" className="assistant__chip" disabled={streaming} onClick={() => void runQuickAction("refactor")}>
+            Refactor
+          </button>
+        </div>
         {(context.included.length > 0 || selection.trim()) && (
           <p className="assistant__context" title={[...context.included, ...context.omitted.map((p) => `${p} (left out)`)].join("\n")}>
             Context: {context.included.length === 0 ? "no files" : context.included.length === 1 ? context.included[0] : `${context.included[0]} + ${context.included.length - 1} open file${context.included.length === 2 ? "" : "s"}`}
@@ -203,6 +304,7 @@ export function Assistant({ selection }: { selection: string }) {
 
 function AssistantHead() {
   const mode = useAssistant((s) => s.mode);
+  const autopilot = useAssistant((s) => s.autopilot);
   const hasMessages = useAssistant((s) => s.messages.length > 0);
   return (
     <div className="assistant__head">
@@ -213,6 +315,17 @@ function AssistantHead() {
           </button>
         ))}
       </div>
+      {mode === "agent" && (
+        <button
+          type="button"
+          className="assistant__autopilot"
+          aria-pressed={autopilot}
+          title={autopilot ? "Autopilot on: assistant can read files and search the workspace before proposing edits" : "Turn on Autopilot workspace reading"}
+          onClick={() => useAssistant.getState().setAutopilot(!autopilot)}
+        >
+          Autopilot
+        </button>
+      )}
       <span className="assistant__spacer" />
       {hasMessages && (
         <IconButton label="Clear conversation" onClick={() => useAssistant.getState().clear()}>
@@ -226,9 +339,17 @@ function AssistantHead() {
   );
 }
 
-function MessageView({ message }: { message: AssistantMessage }) {
+function MessageView({ message, onFixRun }: { message: AssistantMessage; onFixRun?: (cmd: string, out: string) => void }) {
   const parts = useMemo(() => (message.role === "assistant" ? parseReply(message.content) : null), [message.role, message.content]);
   if (message.role === "user") {
+    if (message.internal) {
+      return (
+        <details className="assistant__msg assistant__msg--internal">
+          <summary>Workspace context read automatically</summary>
+          <pre className="pv-selectable">{message.content.slice(0, 3_000)}</pre>
+        </details>
+      );
+    }
     return <div className="assistant__msg assistant__msg--user pv-selectable">{message.content}</div>;
   }
   return (
@@ -239,7 +360,7 @@ function MessageView({ message }: { message: AssistantMessage }) {
         part.kind === "text" ? (
           <Markdown key={i} text={part.text} />
         ) : (
-          <ProposalCard key={i} proposalKey={`${message.id}:${i}`} proposal={part.proposal} complete={part.complete && !message.streaming} />
+          <ProposalCard key={i} proposalKey={`${message.id}:${i}`} proposal={part.proposal} complete={part.complete && !message.streaming} onFixRun={onFixRun} />
         ),
       )}
       {message.streaming && !message.content && <p className="muted">Thinking…</p>}
@@ -313,16 +434,46 @@ export function ChangeSet({ messageId, parts }: { messageId: string; parts: Retu
   );
 }
 
-function ProposalCard({ proposalKey, proposal, complete }: { proposalKey: string; proposal: Proposal; complete: boolean }) {
+function ProposalCard({
+  proposalKey,
+  proposal,
+  complete,
+  onFixRun,
+}: {
+  proposalKey: string;
+  proposal: Proposal;
+  complete: boolean;
+  onFixRun?: (cmd: string, out: string) => void;
+}) {
   const decision = useAssistant((s) => s.decisions[proposalKey]);
   const activity = useAssistant((s) => (decision && "activityId" in decision ? s.activity.find((a) => a.id === decision.activityId) : undefined));
   const root = useStudio((s) => s.root)!;
+  const runs = useStudio((s) => s.runs);
+  const [runId, setRunId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
+  if (proposal.kind === "read" || proposal.kind === "search" || proposal.kind === "list") {
+    const Icon = proposal.kind === "search" ? Search : proposal.kind === "list" ? FolderOpen : FileCode2;
+    const text =
+      proposal.kind === "read"
+        ? `Read ${proposal.path}`
+        : proposal.kind === "search"
+          ? `Search "${proposal.query}"`
+          : `List ${proposal.dir || "."}`;
+    return (
+      <div className="proposal proposal__tool">
+        <Icon size={13} strokeWidth={1.6} aria-hidden />
+        <span>{text}</span>
+      </div>
+    );
+  }
+
   if (proposal.kind === "run") {
+    const matchedRun = runId !== null ? runs.find((r) => r.id === runId) : undefined;
     const run = async () => {
       setBusy(true);
       const id = await useStudio.getState().run(proposal.command, "assistant");
+      setRunId(id);
       useAssistant.getState().recordRun(proposalKey, proposal.command, id !== null);
       setBusy(false);
     };
@@ -335,6 +486,14 @@ function ProposalCard({ proposalKey, proposal, complete }: { proposalKey: string
           {decision?.state === "discarded" && <span className="badge badge--muted">Skipped</span>}
         </div>
         <pre className="proposal__command pv-selectable">{proposal.command}</pre>
+        {matchedRun && !matchedRun.running && matchedRun.exitCode !== null && matchedRun.exitCode !== 0 && onFixRun && (
+          <div className="button-row">
+            <span className="badge badge--warn">Exit {matchedRun.exitCode}</span>
+            <Button size="sm" variant="primary" icon={<Wrench size={12} />} onClick={() => onFixRun(proposal.command, matchedRun.output)}>
+              Fix error with AI
+            </Button>
+          </div>
+        )}
         {complete && !decision && (
           <div className="button-row">
             {root.trusted ? (

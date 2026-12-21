@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-studio-checkpoint-save"
+description = "Enables the studio_checkpoint_save command without any pre-configured scope."
+commands.allow = ["studio_checkpoint_save"]
+
+[[permission]]
+identifier = "deny-studio-checkpoint-save"
+description = "Denies the studio_checkpoint_save command without any pre-configured scope."
+commands.deny = ["studio_checkpoint_save"]

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ReasoningEffort } from "@pexveth/api-contracts";
 import type { ToolCardData } from "./ToolCards";
 import { createJSONStorage, persist } from "zustand/middleware";
 
@@ -9,6 +10,8 @@ export interface StreamingReply {
   /** Server id of the stored user message, from the stream's "saved" event. */
   userMessageId: string | null;
   text: string;
+  /** Chain-of-thought reasoning streamed separately from the final answer. */
+  reasoning: string;
   /** Model currently answering, from the server's route events. */
   model: string | null;
   modelName: string | null;
@@ -45,16 +48,23 @@ interface ChatState {
   /** Search the web first and cite sources. Remembered between launches. */
   researchEnabled: boolean;
   setResearchEnabled: (on: boolean) => void;
+  /** Multi-round deep research mode. */
+  deepResearchEnabled: boolean;
+  setDeepResearchEnabled: (on: boolean) => void;
+  /** Optional reasoning depth hint for thinking models. */
+  reasoningEffort: ReasoningEffort | undefined;
+  setReasoningEffort: (effort: ReasoningEffort | undefined) => void;
   setDraft: (draft: string) => void;
   setActive: (id: string | null) => void;
   setModel: (ref: string) => void;
   setAllowPaid: (allow: boolean) => void;
   setSidebarWidth: (w: number) => void;
   startStream: (
-    s: Omit<StreamingReply, "text" | "model" | "modelName" | "fallback" | "retrying" | "error" | "userMessageId" | "tools">,
+    s: Omit<StreamingReply, "text" | "reasoning" | "model" | "modelName" | "fallback" | "retrying" | "error" | "userMessageId" | "tools">,
   ) => void;
   patchStream: (patch: Partial<StreamingReply>) => void;
   appendText: (text: string) => void;
+  appendReasoning: (text: string) => void;
   endStream: () => void;
 }
 
@@ -67,9 +77,15 @@ export const useChat = create<ChatState>()(
       draft: "",
       setDraft: (draft) => set({ draft }),
       toolsEnabled: false,
-      setToolsEnabled: (toolsEnabled) => set({ toolsEnabled, ...(toolsEnabled ? { researchEnabled: false } : {}) }),
+      setToolsEnabled: (toolsEnabled) => set({ toolsEnabled, ...(toolsEnabled ? { researchEnabled: false, deepResearchEnabled: false } : {}) }),
       researchEnabled: false,
-      setResearchEnabled: (researchEnabled) => set({ researchEnabled, ...(researchEnabled ? { toolsEnabled: false } : {}) }),
+      setResearchEnabled: (researchEnabled) =>
+        set({ researchEnabled, ...(researchEnabled ? { toolsEnabled: false } : { deepResearchEnabled: false }) }),
+      deepResearchEnabled: false,
+      setDeepResearchEnabled: (deepResearchEnabled) =>
+        set({ deepResearchEnabled, ...(deepResearchEnabled ? { researchEnabled: true, toolsEnabled: false } : {}) }),
+      reasoningEffort: undefined,
+      setReasoningEffort: (reasoningEffort) => set({ reasoningEffort }),
       sidebarWidth: 300,
       streaming: null,
       setActive: (activeId) => set({ activeId }),
@@ -77,17 +93,28 @@ export const useChat = create<ChatState>()(
       setAllowPaid: (allowPaid) => set({ allowPaid }),
       setSidebarWidth: (sidebarWidth) => set({ sidebarWidth }),
       startStream: (s) =>
-        set({ streaming: { ...s, userMessageId: null, text: "", model: null, modelName: null, fallback: false, retrying: null, error: null, tools: [] } }),
+        set({ streaming: { ...s, userMessageId: null, text: "", reasoning: "", model: null, modelName: null, fallback: false, retrying: null, error: null, tools: [] } }),
       patchStream: (patch) => set((st) => (st.streaming ? { streaming: { ...st.streaming, ...patch } } : {})),
       appendText: (text) =>
         set((st) => (st.streaming ? { streaming: { ...st.streaming, text: st.streaming.text + text, retrying: null } } : {})),
+      appendReasoning: (text) =>
+        set((st) => (st.streaming ? { streaming: { ...st.streaming, reasoning: st.streaming.reasoning + text, retrying: null } } : {})),
       endStream: () => set({ streaming: null }),
     }),
     {
       name: "pexveth.chat",
       version: 1,
       storage: createJSONStorage(() => localStorage),
-      partialize: ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled, researchEnabled }) => ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled, researchEnabled }),
+      partialize: ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled, researchEnabled, deepResearchEnabled, reasoningEffort }) => ({
+        activeId,
+        modelRef,
+        allowPaid,
+        sidebarWidth,
+        toolsEnabled,
+        researchEnabled,
+        deepResearchEnabled,
+        reasoningEffort,
+      }),
     },
   ),
 );

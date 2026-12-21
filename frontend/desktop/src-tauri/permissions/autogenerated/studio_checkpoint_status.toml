@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-studio-checkpoint-status"
+description = "Enables the studio_checkpoint_status command without any pre-configured scope."
+commands.allow = ["studio_checkpoint_status"]
+
+[[permission]]
+identifier = "deny-studio-checkpoint-status"
+description = "Denies the studio_checkpoint_status command without any pre-configured scope."
+commands.deny = ["studio_checkpoint_status"]

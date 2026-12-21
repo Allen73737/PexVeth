@@ -15,6 +15,7 @@ import { notify } from "../../stores/notifications";
 import { sessionActions, useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
 import { AliasesPanel } from "./Aliases";
+import { PlaygroundPanel } from "./Playground";
 
 const keys = { list: ["api-keys"] as const, usage: (days: number) => ["usage", days] as const };
 const fmt = new Intl.NumberFormat();
@@ -74,6 +75,7 @@ export default function ApiHubWorkspace() {
       <Quickstart />
       <KeysPanel />
       <AliasesPanel />
+      <PlaygroundPanel />
       <UsagePanel />
     </div>
   );
@@ -108,7 +110,8 @@ function Quickstart() {
         Quickstart
       </h2>
       <p className="panel__hint">
-        Point any OpenAI SDK at this base URL. Use <code>pexveth/auto</code> or a model id from <code>/models</code>.
+        Point any OpenAI SDK at this base URL. Use <code>pexveth/auto</code>, <code>pexveth-fast</code>, <code>pexveth-smart</code>, <code>pexveth-code</code>,{" "}
+        <code>pexveth-reasoning</code>, <code>pexveth-vision</code>, or any model id from <code>/models</code>.
       </p>
       <div className="hub__base">
         <code className="pv-selectable">{base}</code>

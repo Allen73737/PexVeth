@@ -1,7 +1,20 @@
-import { ProviderError, type ChatStreamEvent, type ModelDescriptor, type ProviderId } from "@pexveth/provider-contracts";
-import type { ChatMessage, ModelCapability, ToolChoice, ToolDefinition } from "@pexveth/shared-schemas";
+import { ProviderError, type ChatStreamEvent, type ModelDescriptor, type ProviderId, type ResponseFormat } from "@pexveth/provider-contracts";
+import type { ChatMessage, ModelCapability, ReasoningEffort, ToolChoice, ToolDefinition } from "@pexveth/shared-schemas";
 import { backoffDelay } from "@pexveth/shared-utils";
 import type { ProviderRegistry } from "./registry";
+
+export type SmartProfile = "auto" | "fast" | "smart" | "code" | "reasoning" | "vision";
+
+export const SMART_PROFILE_MAP: Record<string, SmartProfile> = {
+  auto: "auto",
+  "pexveth/auto": "auto",
+  "pexveth-auto": "auto",
+  "pexveth-fast": "fast",
+  "pexveth-smart": "smart",
+  "pexveth-code": "code",
+  "pexveth-reasoning": "reasoning",
+  "pexveth-vision": "vision",
+};
 
 /** `"<provider>:<providerModelId>"`. Model ids may contain ":" and "/", provider ids never do. */
 export type ModelRef = string;
@@ -16,11 +29,13 @@ export const formatModelRef = (m: Pick<ModelDescriptor, "provider" | "providerMo
   `${m.provider}:${m.providerModelId}`;
 
 export interface RouteRequest {
-  /** A specific model ref, or "auto" to let the router pick. */
+  /** A specific model ref, "auto", or a smart routing profile (e.g. "pexveth/fast"). */
   model: ModelRef | "auto";
   messages: ChatMessage[];
   temperature?: number;
   maxOutputTokens?: number;
+  reasoningEffort?: ReasoningEffort;
+  responseFormat?: ResponseFormat;
   tools?: ToolDefinition[];
   toolChoice?: ToolChoice;
   /** Only models with this capability (e.g. "vision" when the conversation contains images). */
@@ -68,10 +83,49 @@ const defaultSleep = (ms: number, signal?: AbortSignal) =>
     );
   });
 
-/** Preference for "auto": local first (private, free), then free cloud models. Paid only with consent. */
-function rankForAuto(models: ModelDescriptor[], locality: (p: ProviderId) => "local" | "cloud"): ModelDescriptor[] {
-  const score = (m: ModelDescriptor) => (locality(m.provider) === "local" ? 0 : m.freeTier ? 1 : 2);
-  return [...models].sort((a, b) => score(a) - score(b) || (b.contextWindow ?? 0) - (a.contextWindow ?? 0));
+/** Preference for "auto" and smart routing profiles (`fast`, `smart`, `code`, `reasoning`, `vision`). */
+function rankForProfile(
+  models: ModelDescriptor[],
+  locality: (p: ProviderId) => "local" | "cloud",
+  profile: SmartProfile,
+): ModelDescriptor[] {
+  const tierScore = (m: ModelDescriptor) => (locality(m.provider) === "local" ? 0 : m.freeTier ? 1 : 2);
+  const id = (m: ModelDescriptor) => `${m.provider}:${m.providerModelId}`.toLowerCase();
+
+  const profileScore = (m: ModelDescriptor): number => {
+    const s = id(m);
+    switch (profile) {
+      case "fast": {
+        let bonus = m.provider === "groq" ? -4 : 0;
+        if (/\b(8b|7b|3b|4b|1b|mini|flash|haiku|instant|turbo|nano|lite)\b/i.test(s)) bonus -= 3;
+        if (/\b(405b|235b|120b|70b|72b|opus)\b/i.test(s)) bonus += 3;
+        return bonus;
+      }
+      case "smart": {
+        let bonus = 0;
+        if (/\b(405b|235b|120b|70b|72b|pro|opus|sonnet|gpt-5|gpt-4\.1|o1|o3|r1)\b/i.test(s)) bonus -= 4;
+        if (m.capabilities.has("reasoning")) bonus -= 1;
+        return bonus;
+      }
+      case "code": {
+        let bonus = 0;
+        if (/coder|codestral|devstral|starcoder|codellama/i.test(s)) bonus -= 5;
+        else if (/deepseek|sonnet|opus|qwen|gpt-5|gpt-4/i.test(s)) bonus -= 2;
+        return bonus;
+      }
+      case "reasoning":
+        return m.capabilities.has("reasoning") ? -5 : 0;
+      case "vision":
+        return m.capabilities.has("vision") ? -5 : 0;
+      default:
+        return 0;
+    }
+  };
+
+  return [...models].sort((a, b) => {
+    if (profile === "auto") return tierScore(a) - tierScore(b) || (b.contextWindow ?? 0) - (a.contextWindow ?? 0);
+    return profileScore(a) - profileScore(b) || tierScore(a) - tierScore(b) || (b.contextWindow ?? 0) - (a.contextWindow ?? 0);
+  });
 }
 
 /**
@@ -106,7 +160,9 @@ export class ChatRouter {
     const catalog = await this.registry.catalog();
     const all = catalog.filter((c) => c.health.ok).flatMap((c) => c.models);
     const locality = (p: ProviderId) => this.registry.get(p)?.locality ?? "cloud";
-    const capable = (m: ModelDescriptor) => !req.requireCapability || m.capabilities.has(req.requireCapability);
+    const profile = SMART_PROFILE_MAP[req.model] ?? null;
+    const effectiveCap = req.requireCapability ?? (profile === "vision" ? "vision" : undefined);
+    const capable = (m: ModelDescriptor) => !effectiveCap || m.capabilities.has(effectiveCap);
     const allowed = (m: ModelDescriptor) => (req.allowPaid || m.freeTier) && capable(m);
 
     if (req.chain) {
@@ -125,7 +181,7 @@ export class ChatRouter {
     }
 
     let primary: ModelDescriptor | undefined;
-    if (req.model !== "auto") {
+    if (!profile) {
       const ref = parseModelRef(req.model);
       if (!ref) throw new ProviderError("invalid_request", "Unknown model reference", { provider: "router" });
       primary = await this.registry.findModel(ref.provider, ref.modelId);
@@ -135,7 +191,7 @@ export class ChatRouter {
       if (!capable(primary)) {
         throw new ProviderError(
           "invalid_request",
-          req.requireCapability === "vision" ? "This model can't read images. Pick a model marked Vision, or use Auto." : `This model lacks ${req.requireCapability} support.`,
+          effectiveCap === "vision" ? "This model can't read images. Pick a model marked Vision, or use Auto." : `This model lacks ${effectiveCap} support.`,
           { provider: ref.provider },
         );
       }
@@ -143,12 +199,12 @@ export class ChatRouter {
       if (!req.allowFallback) return [primary];
     }
 
-    const others = rankForAuto(all.filter((m) => m !== primary && allowed(m)), locality);
+    const others = rankForProfile(all.filter((m) => m !== primary && allowed(m)), locality, profile ?? "auto");
     const list = primary ? [primary, ...others] : others;
     if (list.length === 0) {
       throw new ProviderError(
         "not_found",
-        req.requireCapability === "vision"
+        effectiveCap === "vision"
           ? "No available model can read images. Add a provider with vision models, or remove the images."
           : req.allowPaid
             ? "No models are available. Configure a provider or start a local model server."
@@ -191,11 +247,13 @@ export class ChatRouter {
             requestId: req.requestId,
             ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
             ...(req.maxOutputTokens !== undefined ? { maxOutputTokens: req.maxOutputTokens } : {}),
+            ...(req.reasoningEffort !== undefined ? { reasoningEffort: req.reasoningEffort } : {}),
+            ...(req.responseFormat ? { responseFormat: req.responseFormat } : {}),
             ...(req.tools?.length ? { tools: req.tools } : {}),
             ...(req.toolChoice ? { toolChoice: req.toolChoice } : {}),
             ...(req.signal ? { signal: req.signal } : {}),
           })) {
-            if (event.type === "delta" || event.type === "tool_call") emitted = true;
+            if (event.type === "delta" || event.type === "tool_call" || event.type === "reasoning") emitted = true;
             yield event;
           }
           this.recordSuccess(model.provider);

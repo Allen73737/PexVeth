@@ -102,8 +102,9 @@ export function registerConversationRoutes(
       allowPaid: body.allowPaid,
       allowFallback: body.allowFallback,
       ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
+      ...(body.reasoningEffort !== undefined ? { reasoningEffort: body.reasoningEffort } : {}),
     };
-    const tools = { ownerId, conversations, projects: deps.projects };
+    const tools = { ownerId, conversations, projects: deps.projects, search: deps.search };
     const steps = agent ? { maxSteps: MAX_PERSONAL_AGENT_STEPS } : {};
     /** Whether a model this reply may use reads images. */
     const sees = async () =>
@@ -155,7 +156,7 @@ export function registerConversationRoutes(
     const assistantMessageId = createId("message");
     const visionRoute = hasImages ? { ...route, requireCapability: "vision" as const } : route;
 
-    if (body.research && !body.tools) {
+    if ((body.research || body.deepResearch) && !body.tools) {
       const channel = openSse(request, reply);
       channel.send({ type: "saved", userMessageId, assistantMessageId });
       const latest = [...history].reverse().find((m) => m.role === "user");
@@ -168,6 +169,7 @@ export function registerConversationRoutes(
           search: deps.search,
           signal: channel.signal,
           progress: (step) => channel.send({ type: "research", step }),
+          deep: body.deepResearch,
           ...(deps.fetchPage ? { fetchPage: deps.fetchPage } : {}),
         });
       } catch (err) {
@@ -181,6 +183,7 @@ export function registerConversationRoutes(
       try {
         await conversations.saveAssistant(id, assistantMessageId, {
           content: outcome.text,
+          reasoning: outcome.reasoning || null,
           modelRef: outcome.modelRef,
           routedVia: outcome.trail,
           status: outcome.status,
@@ -223,6 +226,7 @@ export function registerConversationRoutes(
       (outcome) =>
         conversations.saveAssistant(id, assistantMessageId, {
           content: outcome.text,
+          reasoning: outcome.reasoning || null,
           modelRef: outcome.modelRef,
           routedVia: outcome.trail,
           status: outcome.status,

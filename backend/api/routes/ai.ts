@@ -75,6 +75,7 @@ export function registerAiRoutes(
       allowFallback: body.allowFallback,
       ...(body.temperature !== undefined ? { temperature: body.temperature } : {}),
       ...(body.maxOutputTokens !== undefined ? { maxOutputTokens: body.maxOutputTokens } : {}),
+      ...(body.reasoningEffort !== undefined ? { reasoningEffort: body.reasoningEffort } : {}),
     });
   });
 }

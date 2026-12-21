@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Code2, Copy, Eye } from "lucide-react";
 
 /**
  * Small Markdown subset for model output, rendered as React elements (never innerHTML), so model
@@ -128,6 +128,14 @@ export function inline(text: string): ReactNode[] {
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const normalized = lang.trim().toLowerCase();
+  const previewable = normalized === "html" || normalized === "htm" || normalized === "svg";
+  const srcDoc =
+    normalized === "svg"
+      ? `<!doctype html><html><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#121412;color:#f5f5f0">${code}</body></html>`
+      : code;
+
   const copy = () => {
     void navigator.clipboard?.writeText(code).then(() => {
       setCopied(true);
@@ -138,14 +146,26 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     <div className="md-code">
       <div className="md-code__bar">
         <span>{lang || "text"}</span>
-        <button type="button" className="md-code__copy" onClick={copy} aria-label="Copy code">
-          {copied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
-          {copied ? "Copied" : "Copy"}
-        </button>
+        <div className="md-code__actions">
+          {previewable && (
+            <button type="button" className="md-code__copy" onClick={() => setPreview((v) => !v)} aria-pressed={preview}>
+              {preview ? <Code2 size={13} strokeWidth={1.75} /> : <Eye size={13} strokeWidth={1.75} />}
+              {preview ? "Code" : "Preview"}
+            </button>
+          )}
+          <button type="button" className="md-code__copy" onClick={copy} aria-label="Copy code">
+            {copied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
       </div>
-      <pre>
-        <code>{code}</code>
-      </pre>
+      {preview ? (
+        <iframe className="md-code__preview" sandbox="allow-scripts" srcDoc={srcDoc} title={`${normalized.toUpperCase()} preview`} />
+      ) : (
+        <pre>
+          <code>{code}</code>
+        </pre>
+      )}
     </div>
   );
 }

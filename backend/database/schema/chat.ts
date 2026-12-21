@@ -57,6 +57,8 @@ export const messages = pgTable(
       .references(() => conversations.id, { onDelete: "cascade" }),
     role: text("role", { enum: ["system", "user", "assistant", "tool"] }).notNull(),
     content: text("content").notNull(),
+    /** Thinking / reasoning trace emitted before or alongside the answer. */
+    reasoning: text("reasoning"),
     /** Model that produced an assistant message (`provider:model`). */
     modelRef: text("model_ref"),
     /** Every model tried for this answer, in order, including fallbacks. */

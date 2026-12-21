@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowUp,
+  Brain,
   Bug,
   Check,
   ClipboardCopy,
@@ -29,6 +30,8 @@ import {
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
+  Sparkles,
   Square,
   Trash2,
   Wrench,
@@ -403,6 +406,8 @@ function ConversationRow({ convo, agent, active, onSelect }: { convo: Conversati
 function ChatView() {
   const activeId = useChat((s) => s.activeId);
   const [comparing, setComparing] = useState(false);
+  const [editingInstructions, setEditingInstructions] = useState(false);
+  const queryClient = useQueryClient();
   const detail = useQuery({
     queryKey: chatKeys.detail(activeId ?? ""),
     queryFn: () => getConversation(activeId ?? ""),
@@ -419,12 +424,26 @@ function ChatView() {
     );
   }
 
+  const hasInstructions = !!detail.data?.conversation.instructions?.trim();
+
   return (
     <section className="chat" aria-label="Conversation">
       <header className="chat__header">
         <h1 className="chat__title">{activeId ? (detail.data?.conversation.title ?? "") : "New chat"}</h1>
         <div className="chat__header-tools">
           {activeId && detail.data && <ProjectPicker conversationId={activeId} projectId={detail.data.conversation.projectId ?? null} />}
+          {activeId && detail.data && !agent && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<SlidersHorizontal size={14} strokeWidth={1.6} />}
+              aria-pressed={editingInstructions || hasInstructions}
+              onClick={() => setEditingInstructions((v) => !v)}
+              title="Custom system instructions for this conversation"
+            >
+              {hasInstructions ? "Instructions *" : "Instructions"}
+            </Button>
+          )}
           {activeId && detail.data && detail.data.messages.length > 0 && <ExportButtons detail={detail.data} />}
           <Button size="sm" variant="ghost" icon={<Columns3 size={15} strokeWidth={1.6} />} onClick={() => setComparing(true)}>
             Compare
@@ -442,6 +461,19 @@ function ChatView() {
           )}
         </div>
       </header>
+      {editingInstructions && activeId && detail.data && !agent && (
+        <InstructionsBar
+          key={activeId}
+          initial={detail.data.conversation.instructions ?? ""}
+          onClose={() => setEditingInstructions(false)}
+          onSave={async (instructions) => {
+            await updateConversation(activeId, { instructions: instructions.trim() ? instructions.trim() : null });
+            await queryClient.invalidateQueries({ queryKey: chatKeys.detail(activeId) });
+            setEditingInstructions(false);
+            notify({ tone: "success", title: instructions.trim() ? "Instructions saved" : "Instructions cleared" });
+          }}
+        />
+      )}
       {activeId && detail.isPending ? (
         <div className="chat__state">
           <Spinner label="Loading conversation" />
@@ -587,7 +619,8 @@ function Thread({ conversationId, messages, agent }: { conversationId: string | 
               </p>
             )}
             {streaming.tools.length > 0 && <ToolCards calls={streaming.tools} busy />}
-            {streaming.text ? <Markdown text={cited(streaming.text, streaming.citations)} /> : !streaming.error && <span className="typing" aria-label="Generating" />}
+            {streaming.reasoning && <ThinkingTrace text={streaming.reasoning} active={!streaming.text && !streaming.error} />}
+            {streaming.text ? <Markdown text={cited(streaming.text, streaming.citations)} /> : !streaming.error && !streaming.reasoning && <span className="typing" aria-label="Generating" />}
             {streaming.error && (
               <p className="msg__error" role="alert">
                 <AlertTriangle size={14} /> {streaming.error.message}
@@ -709,6 +742,7 @@ function MessageItem({
     <li className="msg msg--assistant">
       {model && <p className="msg__meta">{model}</p>}
       {tools && tools.length > 0 && <ToolCards calls={tools} onDecide={onDecide} />}
+      {message.reasoning && <ThinkingTrace text={message.reasoning} />}
       {message.content && (
         <div className="pv-selectable">
           <Markdown text={cited(message.content, message.citations)} />
@@ -912,6 +946,8 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
         <SkillPicker disabled={busy} />
         {!agent && <ToolsToggle />}
         {!agent && <ResearchToggle />}
+        {!agent && <DeepResearchToggle />}
+        {!agent && <EffortSelect />}
         <textarea
           ref={area}
           className="composer__input"
@@ -1032,6 +1068,98 @@ function ResearchToggle() {
     >
       <Globe size={14} strokeWidth={1.75} aria-hidden /> Research
     </button>
+  );
+}
+
+/** Multi-round deep research across up to 14 sources. */
+function DeepResearchToggle() {
+  const on = useChat((s) => s.deepResearchEnabled);
+  const set = useChat((s) => s.setDeepResearchEnabled);
+  return (
+    <button
+      type="button"
+      className="composer__tools"
+      aria-pressed={on}
+      title={on ? "Deep Research on: runs two search rounds across up to 14 pages for comprehensive synthesis" : "Enable multi-round Deep Research"}
+      onClick={() => set(!on)}
+    >
+      <Sparkles size={14} strokeWidth={1.75} aria-hidden /> Deep
+    </button>
+  );
+}
+
+/** Optional reasoning effort selector for thinking models. */
+function EffortSelect() {
+  const effort = useChat((s) => s.reasoningEffort);
+  const setEffort = useChat((s) => s.setReasoningEffort);
+  return (
+    <select
+      className="composer__effort"
+      aria-label="Reasoning effort"
+      title="Reasoning depth for thinking models"
+      value={effort ?? ""}
+      onChange={(e) => setEffort((e.target.value || undefined) as "low" | "medium" | "high" | undefined)}
+    >
+      <option value="">Thinking: Auto</option>
+      <option value="low">Think: Low</option>
+      <option value="medium">Think: Med</option>
+      <option value="high">Think: High</option>
+    </select>
+  );
+}
+
+/** Collapsible chain-of-thought block for reasoning models. */
+function ThinkingTrace({ text, active = false }: { text: string; active?: boolean }) {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return (
+    <details className="msg__thinking" open={active || undefined}>
+      <summary className="msg__thinking-summary">
+        <Brain size={13} strokeWidth={1.75} aria-hidden />
+        <span>{active ? "Thinking…" : `Thought process (${words} words)`}</span>
+      </summary>
+      <pre className="msg__thinking-body pv-selectable">{text}</pre>
+    </details>
+  );
+}
+
+/** Inline editor for per-conversation system instructions. */
+function InstructionsBar({ initial, onSave, onClose }: { initial: string; onSave: (text: string) => Promise<void>; onClose: () => void }) {
+  const [value, setValue] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  return (
+    <form
+      className="chat__instructions"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        try {
+          await onSave(value);
+        } finally {
+          setSaving(false);
+        }
+      }}
+    >
+      <label className="sr-only" htmlFor="chat-instructions-input">
+        Custom instructions for this chat
+      </label>
+      <textarea
+        id="chat-instructions-input"
+        className="input input--area"
+        rows={2}
+        maxLength={20_000}
+        placeholder="Custom system instructions for this chat (tone, role, constraints)…"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <div className="button-row">
+        <Button size="sm" variant="primary" type="submit" disabled={saving}>
+          {saving ? "Saving…" : "Save instructions"}
+        </Button>
+        <Button size="sm" variant="ghost" type="button" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+    </form>
   );
 }
 

@@ -83,6 +83,22 @@ export const GIT_LOG_PAGE = 50;
 export const gitLog = (root: string, skip: number, path: string | null) => invoke<GitCommitInfo[]>("git_log", { root, skip, path });
 export const gitShow = (root: string, hash: string) => invoke<string>("git_show", { root, hash });
 
+export interface StudioCheckpoint {
+  id: string;
+  at: number;
+  workspace: string;
+  kind: "apply" | "run";
+  target: string;
+  status: "applied" | "undone" | "ran" | "failed";
+  before?: string | null;
+  after?: string;
+  detail?: string;
+}
+
+export const listCheckpoints = () => invoke<StudioCheckpoint[]>("studio_checkpoints_list");
+export const saveCheckpoint = (checkpoint: StudioCheckpoint) => invoke<void>("studio_checkpoint_save", { checkpoint });
+export const setCheckpointStatus = (id: string, status: StudioCheckpoint["status"]) => invoke<void>("studio_checkpoint_status", { id, status });
+
 export interface ProcessOutput {
   id: number;
   stream: "stdout" | "stderr";

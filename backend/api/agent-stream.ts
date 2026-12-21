@@ -9,10 +9,23 @@ import { AGENT_SYSTEM_PROMPT, CHAT_TOOLS, findTool, parseToolArguments, runTool,
 import { openSse, runModelTurn, type SseChannel, type TurnContext, type TurnOutcome } from "./chat-stream";
 
 /** Most model turns one reply may take. Stops a confused model from looping on tools. */
-export const MAX_AGENT_STEPS = 6;
-/** A personal agent works through longer tasks. */
-export const MAX_PERSONAL_AGENT_STEPS = 16;
+export const MAX_AGENT_STEPS = 16;
+/** A personal agent works through longer multi-step tasks. */
+export const MAX_PERSONAL_AGENT_STEPS = 32;
 const PREVIEW_CHARS = 1_200;
+
+function canonicalCallKey(calls: { name: string; arguments: string }[]): string {
+  return calls
+    .map((c) => {
+      try {
+        return `${c.name}:${JSON.stringify(JSON.parse(c.arguments || "{}"))}`;
+      } catch {
+        return `${c.name}:${c.arguments.trim()}`;
+      }
+    })
+    .sort()
+    .join("|");
+}
 
 export interface AgentRun {
   router: ChatRouter;
@@ -70,6 +83,7 @@ async function answerCall(
 async function saveTurn(run: AgentRun, id: string, turn: TurnOutcome, extra: { status?: "awaiting_approval"; toolCalls?: StoredToolCall[] } = {}) {
   await run.conversations.saveAssistant(run.conversationId, id, {
     content: turn.text,
+    reasoning: turn.reasoning || null,
     modelRef: turn.modelRef,
     routedVia: turn.trail,
     status: extra.status ?? turn.status,
@@ -116,6 +130,7 @@ export async function runAgentLoop(request: TurnContext, channel: SseChannel, ru
     const definitions = toolset.map((t) => t.definition);
 
     const maxSteps = run.maxSteps ?? MAX_AGENT_STEPS;
+    let lastAutoKey: string | null = null;
     for (let step = 0; step < maxSteps; step++) {
       const turn = await runModelTurn(request, channel, run.router, { ...run.route, messages, tools: definitions });
       const assistantId = step === 0 ? run.firstAssistantId : createId("message");
@@ -134,8 +149,20 @@ export async function runAgentLoop(request: TurnContext, channel: SseChannel, ru
       for (const c of calls) channel.send({ type: "tool_call", id: c.id, name: c.name, arguments: c.arguments, needsApproval: c.needsApproval });
 
       messages.push({ role: "assistant", content: turn.text, toolCalls: calls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args })) });
-      for (const c of calls.filter((x) => !x.needsApproval)) {
+      const autoCalls = calls.filter((x) => !x.needsApproval);
+      const autoKey = autoCalls.length > 0 && waiting.length === 0 ? canonicalCallKey(autoCalls) : null;
+      const repeated = autoKey !== null && autoKey === lastAutoKey;
+      lastAutoKey = autoKey;
+
+      for (const c of autoCalls) {
         if (channel.signal.aborted) return;
+        if (repeated) {
+          const notice = `Notice: you already called ${c.name} with these exact arguments on the previous step. Use the result you already received, try a different approach, or write your final answer.`;
+          await run.conversations.saveToolResult(run.conversationId, { toolCallId: c.id, toolName: c.name, ok: false, content: notice });
+          channel.send({ type: "tool_result", id: c.id, name: c.name, ok: false, content: notice });
+          messages.push({ role: "tool", content: notice, toolCallId: c.id });
+          continue;
+        }
         messages.push(await answerCall(run, channel, c, true));
       }
 

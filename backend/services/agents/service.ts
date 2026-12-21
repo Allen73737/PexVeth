@@ -25,7 +25,7 @@ import { recordDeletion } from "../sync/service";
 import { computerTool } from "./computer-tool";
 import { AgentDesk, notebookTools, reminderTool } from "./desk";
 import { weatherTool, wikipediaTool } from "./look-up";
-import { teamTool } from "./team";
+import { delegateTeamTool, teamTool } from "./team";
 
 export type AgentRow = typeof agents.$inferSelect;
 const HOUR_MS = 3_600_000;
@@ -155,7 +155,7 @@ export class AgentService {
   /** Only the tools chosen for this agent. Approval rules are the tools' own and can't be relaxed here. */
   async toolset(agent: AgentRow, use: { router: ChatRouter; allowPaid: boolean; computer?: boolean; sees?: boolean }): Promise<ChatTool[]> {
     const has = (tool: AgentTool) => agent.tools.includes(tool);
-    const team = has("team")
+    const team = has("team") || has("delegate_team")
       ? await this.db
           .select()
           .from(agents)
@@ -171,7 +171,8 @@ export class AgentService {
       ...(has("calendar") ? await this.connections.calendarTools(agent.ownerId) : []),
       ...(has("wikipedia") ? [wikipediaTool] : []),
       ...(has("weather") ? [weatherTool] : []),
-      ...(team.length ? [teamTool(this.db, team, use.router, use.allowPaid)] : []),
+      ...(team.length && has("team") ? [teamTool(this.db, team, use.router, use.allowPaid)] : []),
+      ...(team.length && (has("delegate_team") || has("team")) ? [delegateTeamTool(this.db, team, use.router, use.allowPaid)] : []),
       ...(has("computer") && use.computer ? [computerTool(use.sees ?? false)] : []),
       ...(has("mcp") ? await this.mcp.chatTools(agent.ownerId) : []),
     ];

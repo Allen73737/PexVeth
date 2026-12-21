@@ -18,6 +18,7 @@ export const USER_FACING: Partial<Record<ProviderError["kind"], string>> = {
 export interface StreamOutcome {
   status: "complete" | "cancelled" | "error";
   text: string;
+  reasoning: string;
   modelRef: string | null;
   trail: { model: string; reason: "selected" | "fallback"; error?: string }[];
   usage: TokenUsage | null;
@@ -87,7 +88,7 @@ export async function runModelTurn(
   route: Omit<RouteRequest, "signal" | "requestId">,
 ): Promise<TurnOutcome> {
   const started = performance.now();
-  const outcome: StreamOutcome = { status: "error", text: "", modelRef: null, trail: [], usage: null, errorCode: null, latencyMs: 0 };
+  const outcome: StreamOutcome = { status: "error", text: "", reasoning: "", modelRef: null, trail: [], usage: null, errorCode: null, latencyMs: 0 };
   const calls = new Map<number, CollectedToolCall>();
   let finishReason: string | null = null;
   try {
@@ -97,6 +98,11 @@ export async function runModelTurn(
         if (previous && !previous.error) previous.error = "failed";
         outcome.trail.push({ model: event.model, reason: event.reason });
         outcome.modelRef = event.model;
+        outcome.text = "";
+        outcome.reasoning = "";
+        channel.send(event);
+      } else if (event.type === "reasoning") {
+        outcome.reasoning += event.text;
         channel.send(event);
       } else if (event.type === "delta") {
         outcome.text += event.text;

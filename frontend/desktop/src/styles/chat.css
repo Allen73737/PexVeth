@@ -1406,3 +1406,66 @@
 .msg__citations li {
   overflow-wrap: anywhere;
 }
+
+/* Reasoning / thinking traces, live previews, custom instructions */
+.msg__thinking {
+  margin: var(--pv-space-2) 0 var(--pv-space-3);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+  background: var(--pv-surface-1);
+}
+.msg__thinking-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+  padding: var(--pv-space-2) var(--pv-space-3);
+  color: var(--pv-text-2);
+  font-size: var(--pv-text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+.msg__thinking-body {
+  margin: 0;
+  padding: 0 var(--pv-space-3) var(--pv-space-3);
+  max-height: 280px;
+  overflow: auto;
+  color: var(--pv-text-3);
+  font-family: var(--pv-font-code);
+  font-size: var(--pv-text-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.md-code__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+}
+.md-code__preview {
+  display: block;
+  width: 100%;
+  height: 320px;
+  border: 0;
+  border-top: 1px solid var(--pv-border);
+  background: #ffffff;
+}
+.composer__effort {
+  height: 28px;
+  padding: 0 var(--pv-space-2);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+  background: var(--pv-surface-1);
+  color: var(--pv-text-2);
+  font: inherit;
+  font-size: var(--pv-text-xs);
+  cursor: pointer;
+}
+.chat__instructions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pv-space-2);
+  padding: var(--pv-space-3) var(--pv-space-5);
+  border-bottom: 1px solid var(--pv-border);
+  background: var(--pv-surface-1);
+}

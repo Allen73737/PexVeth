@@ -120,7 +120,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   registerConversationRoutes(app, { auth, router, conversations, projects, mcp, agents, search, ...(fetchPage ? { fetchPage } : {}) });
   registerAgentRoutes(app, { auth, agents, router });
   registerVoiceRoutes(app, { auth, groqKey: config.GROQ_API_KEY, ...(fetchImpl ? { fetchImpl } : {}) });
-  const routines = new RoutineRunner({ agents, conversations, projects, router, log: app.log });
+  const routines = new RoutineRunner({ agents, conversations, projects, router, search, log: app.log });
   // Tests drive ticks themselves.
   if (config.NODE_ENV !== "test") routines.start();
   app.addHook("onClose", () => routines.stop());

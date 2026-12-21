@@ -1,6 +1,7 @@
 import { create } from "zustand";
+import { isNative } from "../../services/native";
 import { notify } from "../../stores/notifications";
-import { errorCode, errorMessage, readFile, writeFile } from "./native";
+import { errorCode, errorMessage, listCheckpoints, readFile, saveCheckpoint, setCheckpointStatus, writeFile } from "./native";
 import type { AssistantMode } from "./proposals";
 import { useStudio } from "./store";
 
@@ -12,6 +13,8 @@ export interface AssistantMessage {
   model?: string;
   error?: string;
   streaming?: boolean;
+  /** True for automatic workspace tool-feedback turns in Autopilot mode. */
+  internal?: boolean;
 }
 
 /** One reviewed action, for the Agents activity log. Checkpoints let an applied change be undone. */
@@ -34,10 +37,14 @@ export type ProposalDecision = { state: "applied"; activityId: string } | { stat
 
 interface AssistantState {
   mode: AssistantMode;
+  autopilot: boolean;
   messages: AssistantMessage[];
   decisions: Record<string, ProposalDecision>;
   activity: ActivityEntry[];
+  hydrated: boolean;
   setMode: (mode: AssistantMode) => void;
+  setAutopilot: (on: boolean) => void;
+  hydrateActivity: () => Promise<void>;
   push: (m: AssistantMessage) => void;
   patch: (id: string, patch: Partial<AssistantMessage>) => void;
   clear: () => void;
@@ -58,10 +65,28 @@ export const newId = (prefix: string) => `${prefix}_${Date.now().toString(36)}_$
 
 export const useAssistant = create<AssistantState>()((set, get) => ({
   mode: "agent",
+  autopilot: true,
   messages: [],
   decisions: {},
   activity: [],
+  hydrated: false,
   setMode: (mode) => set({ mode }),
+  setAutopilot: (autopilot) => set({ autopilot }),
+  hydrateActivity: async () => {
+    if (get().hydrated || !isNative()) return;
+    set({ hydrated: true });
+    try {
+      const saved = await listCheckpoints();
+      if (saved.length > 0) {
+        set((s) => {
+          const seen = new Set(s.activity.map((a) => a.id));
+          return { activity: [...s.activity, ...saved.filter((c) => !seen.has(c.id))].slice(0, 200) };
+        });
+      }
+    } catch {
+      // Non-fatal in case local DB is unavailable.
+    }
+  },
   push: (m) => set((s) => ({ messages: [...s.messages, m] })),
   patch: (id, patch) => set((s) => ({ messages: s.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) })),
   clear: () => set({ messages: [], decisions: {} }),
@@ -96,6 +121,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
         activity: [entry, ...s.activity].slice(0, 200),
         decisions: { ...s.decisions, [key]: { state: "applied", activityId } },
       }));
+      if (isNative()) void saveCheckpoint(entry).catch(() => {});
       if (openTab) {
         useStudio.setState((s) => ({
           tabs: s.tabs.map((t) => (t.path === path ? { ...t, content, saved: content, modifiedMs: nextModified, conflict: false } : t)),
@@ -153,6 +179,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
         useStudio.getState().touch();
       }
       set((s) => ({ activity: s.activity.map((a) => (a.id === activityId ? { ...a, status: "undone" } : a)) }));
+      if (isNative()) void setCheckpointStatus(activityId, "undone").catch(() => {});
       notify({ tone: "success", title: `Undid the change to ${entry.target}` });
       return true;
     } catch (err) {
@@ -164,10 +191,12 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   recordRun: (key, command, ok, detail) => {
     const activityId = newId("act");
     const workspace = useStudio.getState().root?.name ?? "";
+    const entry: ActivityEntry = { id: activityId, at: Date.now(), workspace, kind: "run", target: command, status: ok ? "ran" : "failed", ...(detail !== undefined ? { detail } : {}) };
     set((s) => ({
-      activity: [{ id: activityId, at: Date.now(), workspace, kind: "run" as const, target: command, status: ok ? ("ran" as const) : ("failed" as const), detail }, ...s.activity].slice(0, 200),
+      activity: [entry, ...s.activity].slice(0, 200),
       decisions: key && ok ? { ...s.decisions, [key]: { state: "ran", activityId } } : s.decisions,
     }));
+    if (isNative()) void saveCheckpoint(entry).catch(() => {});
     return activityId;
   },
 }));

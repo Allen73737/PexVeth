@@ -58,7 +58,9 @@ export function useReply() {
               computer: isNative(),
               ...(opts.images?.length ? { images: opts.images } : {}),
               tools: chat.toolsEnabled || !!opts.toolDecisions,
-              research: chat.researchEnabled && !opts.toolDecisions,
+              research: (chat.researchEnabled || chat.deepResearchEnabled) && !opts.toolDecisions,
+              deepResearch: chat.deepResearchEnabled && !opts.toolDecisions,
+              ...(chat.reasoningEffort ? { reasoningEffort: chat.reasoningEffort } : {}),
             },
             controller.signal,
           )) {
@@ -68,10 +70,14 @@ export function useReply() {
                 s.patchStream({ userMessageId: event.userMessageId });
                 break;
               case "route":
-                s.patchStream({ model: event.model, modelName: event.displayName, fallback: event.reason === "fallback", text: "" });
+                s.patchStream({ model: event.model, modelName: event.displayName, fallback: event.reason === "fallback", text: "", reasoning: "" });
                 break;
               case "retry":
                 s.patchStream({ retrying: `Retrying (attempt ${event.attempt + 1})…` });
+                break;
+              case "reasoning":
+                if (s.streaming?.researching) s.patchStream({ researching: null });
+                s.appendReasoning(event.text);
                 break;
               case "delta":
                 if (s.streaming?.researching) s.patchStream({ researching: null });

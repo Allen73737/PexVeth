@@ -4,6 +4,7 @@ import { MAX_PERSONAL_AGENT_STEPS, runAgentLoop } from "../../api/agent-stream";
 import type { ChatRouter } from "../../providers/router";
 import type { ConversationService } from "../chat/service";
 import type { ProjectService } from "../project-management/service";
+import type { Search } from "../research/search";
 import type { AgentRow, AgentService } from "./service";
 
 const TICK_MS = 60_000;
@@ -14,6 +15,7 @@ export interface RoutineDeps {
   conversations: ConversationService;
   projects: ProjectService;
   router: ChatRouter;
+  search?: Search;
   log: FastifyBaseLogger;
 }
 
@@ -72,7 +74,7 @@ export class RoutineRunner {
       {
         router,
         conversations,
-        tools: { ownerId, conversations, projects },
+        tools: { ownerId, conversations, projects, ...(this.deps.search ? { search: this.deps.search } : {}) },
         toolset: await agents.toolset(agent, { router, allowPaid: false }),
         maxSteps: MAX_PERSONAL_AGENT_STEPS,
         conversationId: chat.id,

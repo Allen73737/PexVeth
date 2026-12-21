@@ -1,11 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, Library, RefreshCw, Search, Sparkles } from "lucide-react";
-import type { ModelSummary } from "@pexveth/api-contracts";
+import { SMART_MODELS, type ModelSummary } from "@pexveth/api-contracts";
 import { Spinner } from "@pexveth/shared-ui";
 import { chatKeys, listModels } from "./api";
 import { useLayout } from "../../stores/layout";
 import { useChat } from "./store";
+
+const SMART_PROFILES: { ref: string; name: string; hint: string }[] = [
+  { ref: "auto", name: "Auto", hint: "Local models first, then free cloud" },
+  { ref: "pexveth-fast", name: "Smart · Fast", hint: "Fastest low-latency free/local model" },
+  { ref: "pexveth-smart", name: "Smart · Frontier", hint: "Largest reasoning & context model" },
+  { ref: "pexveth-code", name: "Smart · Code", hint: "Coding-specialized model" },
+  { ref: "pexveth-reasoning", name: "Smart · Reasoning", hint: "Thinking / step-by-step reasoning model" },
+  { ref: "pexveth-vision", name: "Smart · Vision", hint: "Image-capable model" },
+];
 
 export function costLabel(m: Pick<ModelSummary, "locality" | "freeTier">): "Local" | "Free" | "Paid" {
   return m.locality === "local" ? "Local" : m.freeTier ? "Free" : "Paid";
@@ -34,6 +43,7 @@ export function ModelPicker() {
   }, [open]);
 
   const selected = models.data?.find((m) => m.ref === modelRef);
+  const smartSelected = SMART_PROFILES.find((p) => p.ref === modelRef);
   const groups = useMemo(() => {
     const q = filter.trim().toLowerCase();
     const map = new Map<string, ModelSummary[]>();
@@ -46,12 +56,12 @@ export function ModelPicker() {
     return [...map.entries()];
   }, [filter, models.data]);
 
-  const label = modelRef === "auto" ? "Auto" : (selected?.displayName ?? modelRef.split(":").slice(1).join(":"));
+  const label = smartSelected ? smartSelected.name : (selected?.displayName ?? modelRef.split(":").slice(1).join(":"));
 
   return (
     <div className="model-picker" ref={root}>
       <button type="button" className="model-picker__trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        {modelRef === "auto" && <Sparkles size={13} strokeWidth={1.75} />}
+        {(modelRef === "auto" || (SMART_MODELS as readonly string[]).includes(modelRef)) && <Sparkles size={13} strokeWidth={1.75} />}
         <span className="model-picker__label">{label}</span>
         {selected && <span className={`cost cost--${costLabel(selected).toLowerCase()}`}>{costLabel(selected)}</span>}
         <ChevronDown size={13} strokeWidth={1.75} />
@@ -66,25 +76,30 @@ export function ModelPicker() {
             </button>
           </div>
           <ul className="model-picker__list" role="listbox" aria-label="Models">
-            <li role="presentation">
-            <button
-              type="button"
-              role="option"
-              aria-selected={modelRef === "auto"}
-              className="model-picker__option"
-              onClick={() => {
-                setModel("auto");
-                setOpen(false);
-              }}
-            >
-              <Sparkles size={14} strokeWidth={1.75} />
-              <span className="model-picker__name">
-                Auto
-                <small>Local models first, then free cloud models{allowPaid ? ", then paid" : ""}</small>
-              </span>
-              {modelRef === "auto" && <Check size={14} />}
-            </button>
-            </li>
+            {SMART_PROFILES.filter((p) => !filter.trim() || `${p.name} ${p.hint} ${p.ref}`.toLowerCase().includes(filter.trim().toLowerCase())).map((p) => (
+              <li key={p.ref} role="presentation">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={modelRef === p.ref}
+                  className="model-picker__option"
+                  onClick={() => {
+                    setModel(p.ref);
+                    setOpen(false);
+                  }}
+                >
+                  <Sparkles size={14} strokeWidth={1.75} />
+                  <span className="model-picker__name">
+                    {p.name}
+                    <small>
+                      {p.hint}
+                      {p.ref === "auto" && allowPaid ? ", then paid" : ""}
+                    </small>
+                  </span>
+                  {modelRef === p.ref && <Check size={14} />}
+                </button>
+              </li>
+            ))}
             {models.isPending && (
               <li className="model-picker__note">
                 <Spinner label="Loading models" />

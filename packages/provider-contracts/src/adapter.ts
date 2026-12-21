@@ -1,4 +1,4 @@
-import type { ChatMessage, ModelCapability, TokenUsage, ToolCall, ToolChoice, ToolDefinition } from "@pexveth/shared-schemas";
+import type { ChatMessage, ModelCapability, ReasoningEffort, TokenUsage, ToolCall, ToolChoice, ToolDefinition } from "@pexveth/shared-schemas";
 
 export type ProviderId =
   | "groq"
@@ -26,13 +26,20 @@ export interface ModelDescriptor {
   pricing: { inputPerMTok: number; outputPerMTok: number } | null;
 }
 
+export type ResponseFormat =
+  | { type: "text" }
+  | { type: "json_object" }
+  | { type: "json_schema"; json_schema: { name: string; schema: Record<string, unknown>; strict?: boolean } };
+
 export interface ChatRequest {
   providerModelId: string;
   messages: ChatMessage[];
   temperature?: number;
   maxOutputTokens?: number;
-  /** Request JSON-only output. Adapters must throw invalid_request if unsupported. */
-  responseFormat?: { type: "text" } | { type: "json_object" };
+  /** Optional reasoning depth hint for reasoning-capable providers. */
+  reasoningEffort?: ReasoningEffort;
+  /** Request structured or JSON output. Adapters throw invalid_request if unsupported. */
+  responseFormat?: ResponseFormat;
   /** Functions the model may call. Providers or models without tool support reject the request. */
   tools?: ToolDefinition[];
   toolChoice?: ToolChoice;
@@ -43,6 +50,8 @@ export interface ChatRequest {
 
 export interface ChatResult {
   text: string;
+  /** Chain-of-thought reasoning emitted separately from the final answer, when available. */
+  reasoning?: string;
   finishReason: "stop" | "length" | "content_filter" | "tool_calls" | "unknown";
   usage: TokenUsage;
   /** Provider's own response id, if returned. */
@@ -53,6 +62,8 @@ export interface ChatResult {
 
 export type ChatStreamEvent =
   | { type: "delta"; text: string }
+  /** Thinking / reasoning token emitted before or alongside the answer. */
+  | { type: "reasoning"; text: string }
   /** A piece of a tool call. Pieces with the same `index` belong to one call; `arguments` arrive in fragments. */
   | { type: "tool_call"; index: number; id?: string; name?: string; argumentsDelta?: string }
   | { type: "done"; finishReason: ChatResult["finishReason"]; usage: TokenUsage; providerResponseId?: string };

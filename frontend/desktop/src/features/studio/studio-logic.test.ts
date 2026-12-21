@@ -59,4 +59,22 @@ describe("assistant proposals", () => {
   it("leaves ordinary code blocks as prose", () => {
     expect(parseReply("```ts\nconst a = 1;\n```")).toEqual([{ kind: "text", text: "```ts\nconst a = 1;\n```" }]);
   });
+
+  it("extracts autopilot workspace read, search, and list blocks", () => {
+    const reply = [
+      "Let me check:",
+      "```pexveth-list dir=src",
+      "```",
+      "```pexveth-read path=src/index.ts",
+      "```",
+      "```pexveth-search query=handleSubmit",
+      "```",
+    ].join("\n");
+    const parts = parseReply(reply);
+    expect(parts.filter((p) => p.kind === "proposal").map((p) => (p.kind === "proposal" ? p.proposal : null))).toEqual([
+      { kind: "list", dir: "src" },
+      { kind: "read", path: "src/index.ts" },
+      { kind: "search", query: "handleSubmit" },
+    ]);
+  });
 });

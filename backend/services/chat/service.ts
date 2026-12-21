@@ -59,6 +59,7 @@ function toMessage(row: MessageRow): StoredMessage {
     id: row.id,
     role: row.role,
     content: row.content,
+    reasoning: row.reasoning ?? null,
     modelRef: row.modelRef,
     status: row.status,
     errorCode: row.errorCode,
@@ -76,6 +77,7 @@ function toMessage(row: MessageRow): StoredMessage {
 
 export interface AssistantRecord {
   content: string;
+  reasoning?: string | null;
   modelRef: string | null;
   routedVia: RouteTrailEntry[];
   status: "complete" | "cancelled" | "error" | "awaiting_approval";

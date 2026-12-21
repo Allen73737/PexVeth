@@ -45,18 +45,25 @@ impl From<windows_core::Error> for ComputerError {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(tag = "action", rename_all = "lowercase")]
+#[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
     Look,
     Click { element: usize },
+    DoubleClick { element: usize },
+    RightClick { element: usize },
     Type { element: usize, text: String },
     Key { key: String },
+    Scroll { direction: String, amount: Option<i32> },
     Open { app: String },
     Switch { window: String },
     /// A picture of the window.
     See,
     /// Click a spot in the last picture; 0 to 1000 from its left and top.
     Point { x: f64, y: f64 },
+    /// Drag from one spot to another in the last picture; 0 to 1000.
+    Drag { from_x: f64, from_y: f64, to_x: f64, to_y: f64 },
+    /// Click a spot in the last picture and type text there.
+    TypeAt { x: f64, y: f64, text: String },
 }
 
 /// What an action led to: the window's controls now, and its picture if one was asked for.
@@ -315,8 +322,20 @@ fn key_input(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
 }
 
+const MOUSEEVENTF_RIGHTDOWN: MOUSE_EVENT_FLAGS = MOUSE_EVENT_FLAGS(8);
+const MOUSEEVENTF_RIGHTUP: MOUSE_EVENT_FLAGS = MOUSE_EVENT_FLAGS(16);
+const MOUSEEVENTF_WHEEL: MOUSE_EVENT_FLAGS = MOUSE_EVENT_FLAGS(0x0800);
+const MOUSEEVENTF_HWHEEL: MOUSE_EVENT_FLAGS = MOUSE_EVENT_FLAGS(0x1000);
+
 fn mouse_input(flags: MOUSE_EVENT_FLAGS) -> INPUT {
     INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: flags, ..Default::default() } } }
+}
+
+fn mouse_wheel_input(flags: MOUSE_EVENT_FLAGS, delta: i32) -> INPUT {
+    INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 { mi: MOUSEINPUT { mouseData: delta as u32, dwFlags: flags, ..Default::default() } },
+    }
 }
 
 fn send(inputs: &[INPUT]) -> Res<()> {
@@ -358,11 +377,16 @@ impl Worker {
         let done = match action {
             Action::Look | Action::See => String::new(),
             Action::Point { x, y } => self.point(x, y)?,
+            Action::Drag { from_x, from_y, to_x, to_y } => self.drag(from_x, from_y, to_x, to_y)?,
+            Action::TypeAt { x, y, text } => self.type_at(x, y, &text)?,
             Action::Switch { window } => self.switch(&window)?,
             Action::Open { app } => self.open(&app)?,
             Action::Click { element } => self.click(element)?,
+            Action::DoubleClick { element } => self.double_click(element)?,
+            Action::RightClick { element } => self.right_click(element)?,
             Action::Type { element, text } => self.type_text(element, &text)?,
             Action::Key { key } => self.key(&key)?,
+            Action::Scroll { direction, amount } => self.scroll(&direction, amount.unwrap_or(3))?,
         };
         if !done.is_empty() {
             std::thread::sleep(SETTLE);
@@ -396,8 +420,7 @@ impl Worker {
         Ok(png)
     }
 
-    fn point(&mut self, x: f64, y: f64) -> Res<String> {
-        let target = self.target()?;
+    fn picture_spot(&self, target: HWND, x: f64, y: f64) -> Res<(i32, i32)> {
         if !(0.0..=1000.0).contains(&x) || !(0.0..=1000.0).contains(&y) {
             return Err(Refused("x and y go from 0 to 1000".into()));
         }
@@ -408,11 +431,53 @@ impl Worker {
             return Err(Refused("the window has moved; use see again".into()));
         }
         let at = |from: i32, to: i32, v: f64| from + (f64::from(to - from - 1) * v / 1000.0).round() as i32;
-        let (px, py) = (at(now.left, now.right, x), at(now.top, now.bottom, y));
+        Ok((at(now.left, now.right, x), at(now.top, now.bottom, y)))
+    }
+
+    fn point(&mut self, x: f64, y: f64) -> Res<String> {
+        let target = self.target()?;
+        let (px, py) = self.picture_spot(target, x, y)?;
         (self.hooks.point_at)(px, py);
         self.ask(&format!("click the spot it is standing on, in \"{}\"", title_of(target)))?;
         self.mouse_click(px, py)?;
         Ok("Clicked that spot.\n".into())
+    }
+
+    fn drag(&mut self, from_x: f64, from_y: f64, to_x: f64, to_y: f64) -> Res<String> {
+        let target = self.target()?;
+        let (sx, sy) = self.picture_spot(target, from_x, from_y)?;
+        let (ex, ey) = self.picture_spot(target, to_x, to_y)?;
+        (self.hooks.point_at)(sx, sy);
+        self.ask(&format!("drag across \"{}\"", title_of(target)))?;
+        self.bring_to_front(target)?;
+        if pid_of(unsafe { WindowFromPoint(POINT { x: sx, y: sy }) }) != pid_of(target)
+            || pid_of(unsafe { WindowFromPoint(POINT { x: ex, y: ey }) }) != pid_of(target)
+        {
+            return Err(Refused("another window covers part of that drag".into()));
+        }
+        self.check()?;
+        unsafe { SetCursorPos(sx, sy)? };
+        send(&[mouse_input(MOUSEEVENTF_LEFTDOWN)])?;
+        std::thread::sleep(Duration::from_millis(60));
+        self.check()?;
+        (self.hooks.point_at)(ex, ey);
+        unsafe { SetCursorPos(ex, ey)? };
+        std::thread::sleep(Duration::from_millis(60));
+        send(&[mouse_input(MOUSEEVENTF_LEFTUP)])?;
+        Ok("Dragged between those spots.\n".into())
+    }
+
+    fn type_at(&mut self, x: f64, y: f64, text: &str) -> Res<String> {
+        check_text(text)?;
+        let target = self.target()?;
+        self.no_typing_in_explorer(target)?;
+        let (px, py) = self.picture_spot(target, x, y)?;
+        (self.hooks.point_at)(px, py);
+        self.ask(&format!("click and type at that spot in \"{}\"", title_of(target)))?;
+        self.mouse_click(px, py)?;
+        std::thread::sleep(Duration::from_millis(80));
+        self.send_unicode_text(target, text)?;
+        Ok("Typed at that spot.\n".into())
     }
 
     /// Called again right before every effect, so Esc works in the middle of an action.
@@ -588,6 +653,68 @@ impl Worker {
         Ok(format!("Clicked {label}.\n"))
     }
 
+    fn double_click(&mut self, number: usize) -> Res<String> {
+        let item = self.item(number)?;
+        let label = format!("{} \"{}\"", item.kind, item.name);
+        let where_ = title_of(self.target()?);
+        if is_risky(&item.name) {
+            self.ask(&format!("double-click {label} in {where_}"))?;
+            self.item(number)?;
+        }
+        let (x, y) = ((item.rect.left + item.rect.right) / 2, (item.rect.top + item.rect.bottom) / 2);
+        (self.hooks.point_at)(x, y);
+        self.mouse_click(x, y)?;
+        std::thread::sleep(Duration::from_millis(40));
+        self.mouse_click(x, y)?;
+        Ok(format!("Double-clicked {label}.\n"))
+    }
+
+    fn right_click(&mut self, number: usize) -> Res<String> {
+        let item = self.item(number)?;
+        let label = format!("{} \"{}\"", item.kind, item.name);
+        let where_ = title_of(self.target()?);
+        if is_risky(&item.name) {
+            self.ask(&format!("right-click {label} in {where_}"))?;
+            self.item(number)?;
+        }
+        let (x, y) = ((item.rect.left + item.rect.right) / 2, (item.rect.top + item.rect.bottom) / 2);
+        (self.hooks.point_at)(x, y);
+        let target = self.target()?;
+        self.bring_to_front(target)?;
+        if pid_of(unsafe { WindowFromPoint(POINT { x, y }) }) != pid_of(target) {
+            return Err(Refused("another window covers that control".into()));
+        }
+        self.check()?;
+        unsafe { SetCursorPos(x, y)? };
+        send(&[mouse_input(MOUSEEVENTF_RIGHTDOWN), mouse_input(MOUSEEVENTF_RIGHTUP)])?;
+        Ok(format!("Right-clicked {label}.\n"))
+    }
+
+    fn scroll(&mut self, direction: &str, amount: i32) -> Res<String> {
+        let dir = direction.trim().to_lowercase();
+        let ticks = amount.clamp(1, 10) * 120;
+        let (flags, delta) = match dir.as_str() {
+            "up" => (MOUSEEVENTF_WHEEL, ticks),
+            "down" => (MOUSEEVENTF_WHEEL, -ticks),
+            "left" => (MOUSEEVENTF_HWHEEL, -ticks),
+            "right" => (MOUSEEVENTF_HWHEEL, ticks),
+            _ => return Err(Refused("scroll direction must be up, down, left, or right".into())),
+        };
+        let target = self.target()?;
+        let mut rect = RECT::default();
+        unsafe { GetWindowRect(target, &mut rect)? };
+        let (cx, cy) = ((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+        (self.hooks.point_at)(cx, cy);
+        self.bring_to_front(target)?;
+        if pid_of(unsafe { WindowFromPoint(POINT { x: cx, y: cy }) }) != pid_of(target) {
+            return Err(Refused("another window covers that window".into()));
+        }
+        self.check()?;
+        unsafe { SetCursorPos(cx, cy)? };
+        send(&[mouse_wheel_input(flags, delta)])?;
+        Ok(format!("Scrolled {dir}.\n"))
+    }
+
     fn mouse_click(&self, x: i32, y: i32) -> Res<()> {
         let target = self.target()?;
         self.bring_to_front(target)?;
@@ -623,6 +750,11 @@ impl Worker {
             self.bring_to_front(target)?;
             item.element.SetFocus()?;
         }
+        self.send_unicode_text(target, text)?;
+        Ok(format!("Typed into \"{}\".\n", item.name))
+    }
+
+    fn send_unicode_text(&self, target: HWND, text: &str) -> Res<()> {
         for (i, line) in text.split('\n').enumerate() {
             if i > 0 {
                 // Plain Enter would send the message in many apps.
@@ -638,7 +770,7 @@ impl Worker {
                 std::thread::sleep(Duration::from_millis(12));
             }
         }
-        Ok(format!("Typed into \"{}\".\n", item.name))
+        Ok(())
     }
 
     fn key(&mut self, key: &str) -> Res<String> {
@@ -818,6 +950,11 @@ mod tests {
     #[test]
     fn actions_parse_from_what_the_model_sends() {
         assert!(matches!(serde_json::from_str(r#"{"action":"click","element":3}"#), Ok(Action::Click { element: 3 })));
+        assert!(matches!(serde_json::from_str(r#"{"action":"double_click","element":2}"#), Ok(Action::DoubleClick { element: 2 })));
+        assert!(matches!(serde_json::from_str(r#"{"action":"right_click","element":4}"#), Ok(Action::RightClick { element: 4 })));
+        assert!(matches!(serde_json::from_str(r#"{"action":"scroll","direction":"down","amount":4}"#), Ok(Action::Scroll { .. })));
+        assert!(matches!(serde_json::from_str(r#"{"action":"drag","from_x":100,"from_y":200,"to_x":400,"to_y":200}"#), Ok(Action::Drag { .. })));
+        assert!(matches!(serde_json::from_str(r#"{"action":"type_at","x":250,"y":120,"text":"hello"}"#), Ok(Action::TypeAt { .. })));
         assert!(serde_json::from_str::<Action>(r#"{"action":"shell","text":"calc"}"#).is_err());
     }
 

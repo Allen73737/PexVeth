@@ -4,6 +4,18 @@
  */
 import { z } from "zod";
 
+export const ReasoningEffortSchema = z.enum(["low", "medium", "high"]);
+export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
+
+export const SMART_MODELS = [
+  "pexveth/auto",
+  "pexveth-fast",
+  "pexveth-smart",
+  "pexveth-code",
+  "pexveth-reasoning",
+  "pexveth-vision",
+] as const;
+
 export const API_PATHS = {
   health: "/health",
   authRegister: "/v1/auth/register",
@@ -235,6 +247,7 @@ export const ChatStreamRequestSchema = z.object({
   messages: z.array(ChatTurnSchema).min(1).max(500),
   temperature: z.number().min(0).max(2).optional(),
   maxOutputTokens: z.number().int().min(1).max(64_000).optional(),
+  reasoningEffort: ReasoningEffortSchema.optional(),
   allowPaid: z.boolean().default(false),
   allowFallback: z.boolean().default(true),
 });
@@ -255,6 +268,7 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
     reason: z.enum(["selected", "fallback"]),
   }),
   z.object({ type: z.literal("retry"), model: z.string(), attempt: z.number(), delayMs: z.number(), error: z.string() }),
+  z.object({ type: z.literal("reasoning"), text: z.string() }),
   z.object({ type: z.literal("delta"), text: z.string() }),
   z.object({
     type: z.literal("done"),
@@ -325,6 +339,8 @@ export const StoredMessageSchema = z.object({
   id: z.string(),
   role: z.enum(["system", "user", "assistant", "tool"]),
   content: z.string(),
+  /** Thinking / reasoning trace captured separately from the final answer. */
+  reasoning: z.string().nullable().optional(),
   modelRef: z.string().nullable(),
   status: z.enum(["complete", "cancelled", "error", "awaiting_approval"]),
   toolCalls: z.array(StoredToolCallSchema).nullable().default(null),
@@ -471,6 +487,10 @@ export const ConversationReplyRequestSchema = z.object({
   tools: z.boolean().default(false),
   /** Search the web first and answer with numbered citations. Not with tools or an agent. */
   research: z.boolean().default(false),
+  /** Multi-round deep research (runs a second targeted search pass over initial findings). */
+  deepResearch: z.boolean().default(false),
+  /** Optional reasoning depth hint for thinking models. */
+  reasoningEffort: ReasoningEffortSchema.optional(),
   /** Answers to a paused reply's tool approvals; continues that reply instead of sending a message. */
   toolDecisions: z
     .array(
@@ -847,14 +867,18 @@ export const AgentToolSchema = z.enum([
   "notebook",
   "reminders",
   "team",
+  "delegate_team",
   "email",
   "calendar",
   "wikipedia",
   "weather",
+  "web_search",
   "search_chats",
+  "read_chat",
   "calculate",
   "current_time",
   "list_projects",
+  "search_project",
   "fetch_url",
   "mcp",
   "computer",

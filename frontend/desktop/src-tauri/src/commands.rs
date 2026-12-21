@@ -13,7 +13,7 @@ use crate::companion::{self, Companion, Look};
 use crate::computer::{Action, Computer, ComputerError, GRANT_MINUTES};
 use crate::credentials::{self, CredentialError, PROVIDER_FIELDS};
 use crate::engine::{Engine, EngineError, EngineStatus};
-use crate::local_db::{DbError, LocalDb};
+use crate::local_db::{DbError, LocalDb, StudioCheckpoint};
 use crate::pty::{self, Terminals};
 use crate::runner::{self, GitStatus, Runner, RunnerError};
 use crate::workspace::{self, DirEntry, FileContent, SearchMatch, WorkspaceError, WorkspaceRoot};
@@ -153,6 +153,27 @@ pub fn get_setting(state: State<'_, AppState>, key: String) -> Result<Option<ser
 pub fn set_setting(state: State<'_, AppState>, key: String, value: serde_json::Value) -> Result<(), CommandError> {
     reject_reserved(&key)?;
     Ok(lock(&state)?.set_setting(&key, &value)?)
+}
+
+#[tauri::command]
+pub fn studio_checkpoints_list(state: State<'_, AppState>) -> Result<Vec<StudioCheckpoint>, CommandError> {
+    Ok(lock(&state)?.list_checkpoints(200)?)
+}
+
+#[tauri::command]
+pub fn studio_checkpoint_save(state: State<'_, AppState>, checkpoint: StudioCheckpoint) -> Result<(), CommandError> {
+    if checkpoint.id.is_empty() || checkpoint.id.len() > 128 {
+        return Err(invalid("invalid checkpoint id"));
+    }
+    Ok(lock(&state)?.save_checkpoint(&checkpoint)?)
+}
+
+#[tauri::command]
+pub fn studio_checkpoint_status(state: State<'_, AppState>, id: String, status: String) -> Result<(), CommandError> {
+    if !matches!(status.as_str(), "applied" | "undone" | "ran" | "failed") {
+        return Err(invalid("invalid checkpoint status"));
+    }
+    Ok(lock(&state)?.set_checkpoint_status(&id, &status)?)
 }
 
 fn reject_reserved(key: &str) -> Result<(), CommandError> {

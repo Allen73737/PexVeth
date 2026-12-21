@@ -124,6 +124,16 @@ export class ProjectService {
     }));
   }
 
+  /** Full text of a project's documents and notes, for retrieval tools. */
+  async documentTexts(ownerId: string, projectId: string): Promise<{ name: string; kind: "file" | "note"; content: string }[]> {
+    await this.require(ownerId, projectId);
+    return this.db
+      .select({ name: projectDocuments.name, kind: projectDocuments.kind, content: projectDocuments.content })
+      .from(projectDocuments)
+      .where(eq(projectDocuments.projectId, projectId))
+      .orderBy(asc(projectDocuments.kind), asc(projectDocuments.name));
+  }
+
   async addDocument(ownerId: string, projectId: string, input: CreateProjectDocumentRequest): Promise<ProjectDocument> {
     await this.require(ownerId, projectId);
     const [totals] = (await this.db

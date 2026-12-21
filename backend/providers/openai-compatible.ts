@@ -16,6 +16,7 @@ import {
 import type { ChatMessage, ModelCapability, TokenUsage } from "@pexveth/shared-schemas";
 import { parseRetryAfter } from "@pexveth/shared-utils";
 import { readSseData } from "./sse";
+import { extractThinkBlocks, ThinkStreamParser } from "./think-parser";
 
 /**
  * How we decide `freeTier` for a provider's models. Never guess: "none" is the safe default,
@@ -159,7 +160,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const res = await this.send("POST", "/chat/completions", this.body(request, false), request.signal, request.requestId);
     const body = (await res.json().catch(() => null)) as {
       id?: string;
-      choices?: { message?: { content?: string | null; tool_calls?: WireToolCall[] }; finish_reason?: string }[];
+      choices?: { message?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; tool_calls?: WireToolCall[] }; finish_reason?: string }[];
       usage?: WireUsage;
     } | null;
     const choice = body?.choices?.[0];
@@ -167,8 +168,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const toolCalls = (choice.message?.tool_calls ?? [])
       .filter((c) => c.id && c.function?.name)
       .map((c) => ({ id: c.id!, name: c.function!.name!, arguments: c.function?.arguments ?? "" }));
+    const rawContent = choice.message?.content ?? "";
+    const parsed = extractThinkBlocks(rawContent);
+    const reasoning = (choice.message?.reasoning_content ?? choice.message?.reasoning ?? parsed.reasoning).trim();
     return {
-      text: choice.message?.content ?? "",
+      text: parsed.content,
+      ...(reasoning ? { reasoning } : {}),
       finishReason: finishFrom(choice.finish_reason),
       usage: usageFrom(body.usage),
       ...(body.id ? { providerResponseId: body.id } : {}),
@@ -184,6 +189,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     let usage: TokenUsage = usageFrom(undefined);
     let responseId: string | undefined;
     let sawDone = false;
+    const think = new ThinkStreamParser();
     try {
       for await (const data of readSseData(res.body, request.signal)) {
         if (data.trim() === "[DONE]") {
@@ -193,7 +199,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         let chunk: {
           id?: string;
           error?: { message?: string; code?: string | number };
-          choices?: { delta?: { content?: string | null; tool_calls?: WireToolCall[] }; finish_reason?: string | null }[];
+          choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null; tool_calls?: WireToolCall[] }; finish_reason?: string | null }[];
           usage?: WireUsage | null;
         };
         try {
@@ -209,8 +215,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         }
         responseId ??= chunk.id;
         const choice = chunk.choices?.[0];
+        const reasoningText = choice?.delta?.reasoning_content ?? choice?.delta?.reasoning;
+        if (reasoningText) yield { type: "reasoning", text: reasoningText };
         const text = choice?.delta?.content;
-        if (text) yield { type: "delta", text };
+        if (text) {
+          for (const part of think.push(text)) yield { type: part.kind, text: part.text };
+        }
         for (const [i, call] of (choice?.delta?.tool_calls ?? []).entries()) {
           yield {
             type: "tool_call",
@@ -223,6 +233,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         if (choice?.finish_reason) finishReason = finishFrom(choice.finish_reason);
         if (chunk.usage) usage = usageFrom(chunk.usage);
       }
+      for (const part of think.flush()) yield { type: part.kind, text: part.text };
     } catch (err) {
       throw this.normalise(err, request.signal);
     }
@@ -255,7 +266,9 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     if (m.architecture?.input_modalities?.includes("image") || /vision|vl\b|-vl-|llava|scout|maverick/i.test(m.id)) {
       capabilities.add("vision");
     }
-    if (/(^|[-/])(r1|qwq|reason|thinking|o1|o3|o4)([-:]|$)/i.test(m.id)) capabilities.add("reasoning");
+    if (/(^|[-/])(r1|qwq|reason|thinking|o1|o3|o4|qwen3|gemini-2\.5|claude-3\.7|claude-4|gpt-5)([-:]|$)/i.test(m.id)) {
+      capabilities.add("reasoning");
+    }
     return {
       provider: this.id,
       providerModelId: m.id,
@@ -281,6 +294,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       ...(stream ? { stream_options: { include_usage: true } } : {}),
       ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
       ...(request.maxOutputTokens !== undefined ? { max_tokens: request.maxOutputTokens } : {}),
+      ...(request.reasoningEffort !== undefined ? { reasoning_effort: request.reasoningEffort } : {}),
       ...(request.responseFormat ? { response_format: request.responseFormat } : {}),
       ...wireTools(request),
     };
