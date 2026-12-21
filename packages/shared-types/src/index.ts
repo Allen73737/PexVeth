@@ -32,6 +32,7 @@ export const ID_PREFIXES = {
   mcpServer: "mcp",
   agent: "agt",
   agentMemory: "mem",
+  userMemory: "umm",
   agentNote: "nte",
   agentReminder: "rem",
   connection: "con",

@@ -30,6 +30,10 @@ export const API_PATHS = {
   embeddingModels: "/v1/models/embeddings",
   chatStream: "/v1/chat/stream",
   chatCompare: "/v1/chat/compare",
+  chatCouncil: "/v1/chat/council",
+  routerMetrics: "/v1/router/metrics",
+  memories: "/v1/memories",
+  memory: "/v1/memories/:memoryId",
   conversations: "/v1/conversations",
   conversation: "/v1/conversations/:conversationId",
   conversationFolders: "/v1/conversations/folders",
@@ -489,6 +493,10 @@ export const ConversationReplyRequestSchema = z.object({
   research: z.boolean().default(false),
   /** Multi-round deep research (runs a second targeted search pass over initial findings). */
   deepResearch: z.boolean().default(false),
+  /** Multi-pass self-critique & refinement before finalizing the answer. */
+  verify: z.boolean().default(false),
+  /** Inject the user's cross-model Memory Vault into the context (default on). */
+  useMemory: z.boolean().default(true),
   /** Optional reasoning depth hint for thinking models. */
   reasoningEffort: ReasoningEffortSchema.optional(),
   /** Answers to a paused reply's tool approvals; continues that reply instead of sending a message. */
@@ -971,3 +979,93 @@ export const AgentDraftResponseSchema = z.object({ draft: AgentDraftSchema });
 /** One short voice message as a data: URL (about 8 MB at most). */
 export const TranscribeRequestSchema = z.object({ audio: z.string().max(11_000_000).regex(/^data:audio\/(webm|ogg|mp4|wav)(;codecs=[\w.]+)?;base64,/, "Unsupported audio") });
 export const TranscribeResponseSchema = z.object({ text: z.string() });
+
+// ---------------------------------------------------------------------------
+// Council Mode (Mixture-of-Agents with peer critique & synthesis).
+// ---------------------------------------------------------------------------
+
+export const COUNCIL_MAX_MODELS = 4;
+
+export const CouncilRequestSchema = z.object({
+  prompt: z.string().trim().min(1).max(100_000),
+  models: z
+    .array(z.string().min(1).max(300))
+    .min(2)
+    .max(COUNCIL_MAX_MODELS)
+    .refine((m) => new Set(m).size === m.length, "Pick different models")
+    .refine((m) => !m.includes("auto"), "Pick specific models for the council"),
+  /** Model that synthesizes the winning answer (explicit ref, smart profile, or "auto"). */
+  judgeModel: z.string().min(1).max(300).default("auto"),
+  /** Run an anonymous peer-review / cross-critique round before synthesis. */
+  critique: z.boolean().default(true),
+  instructions: z.string().max(20_000).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+});
+export type CouncilRequest = z.input<typeof CouncilRequestSchema>;
+
+export const CouncilStageSchema = z.enum(["drafting", "critiquing", "synthesizing"]);
+export type CouncilStage = z.infer<typeof CouncilStageSchema>;
+
+export const CouncilStreamEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("stage"), stage: CouncilStageSchema }),
+  z.object({ type: z.literal("draft"), lane: z.number().int().min(0), model: z.string(), event: ChatStreamEventSchema }),
+  z.object({ type: z.literal("critique"), lane: z.number().int().min(0), model: z.string(), event: ChatStreamEventSchema }),
+  z.object({ type: z.literal("synthesis"), model: z.string(), event: ChatStreamEventSchema }),
+  z.object({ type: z.literal("council_done"), judgeModel: z.string(), totalMs: z.number().nonnegative() }),
+]);
+export type CouncilStreamEvent = z.infer<typeof CouncilStreamEventSchema>;
+
+// ---------------------------------------------------------------------------
+// Adaptive Router live telemetry.
+// ---------------------------------------------------------------------------
+
+export const RouterMetricSchema = z.object({
+  model: z.string(),
+  provider: z.string(),
+  successes: z.number().int().nonnegative(),
+  failures: z.number().int().nonnegative(),
+  avgLatencyMs: z.number().nullable(),
+  avgTtftMs: z.number().nullable(),
+  lastLatencyMs: z.number().nullable(),
+  lastErrorAt: z.string().nullable(),
+});
+export type RouterMetric = z.infer<typeof RouterMetricSchema>;
+export const RouterMetricsResponseSchema = z.object({ metrics: z.array(RouterMetricSchema) });
+
+// ---------------------------------------------------------------------------
+// Universal Cross-Model Memory Vault.
+// ---------------------------------------------------------------------------
+
+export const USER_MEMORIES_MAX = 100;
+export const USER_MEMORY_MAX_CHARS = 500;
+export const MemoryCategorySchema = z.enum(["preference", "stack", "goal", "fact", "style"]);
+export type MemoryCategory = z.infer<typeof MemoryCategorySchema>;
+
+export const UserMemorySchema = z.object({
+  id: z.string(),
+  category: MemoryCategorySchema,
+  content: z.string(),
+  enabled: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type UserMemory = z.infer<typeof UserMemorySchema>;
+
+export const UserMemoryListResponseSchema = z.object({ memories: z.array(UserMemorySchema) });
+export const UserMemoryResponseSchema = z.object({ memory: UserMemorySchema });
+
+export const CreateUserMemoryRequestSchema = z.object({
+  category: MemoryCategorySchema.default("fact"),
+  content: z.string().trim().min(1).max(USER_MEMORY_MAX_CHARS),
+  enabled: z.boolean().default(true),
+});
+export type CreateUserMemoryRequest = z.input<typeof CreateUserMemoryRequestSchema>;
+
+export const UpdateUserMemoryRequestSchema = z
+  .object({
+    category: MemoryCategorySchema.optional(),
+    content: z.string().trim().min(1).max(USER_MEMORY_MAX_CHARS).optional(),
+    enabled: z.boolean().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+export type UpdateUserMemoryRequest = z.infer<typeof UpdateUserMemoryRequestSchema>;

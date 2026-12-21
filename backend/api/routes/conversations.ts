@@ -23,6 +23,7 @@ import type { AgentService } from "../../services/agents/service";
 import { openSse, runModelTurn, streamChatToSse } from "../chat-stream";
 import { research } from "../../services/research/research";
 import type { Search } from "../../services/research/search";
+import type { MemoryService } from "../../services/memory/service";
 import { assertRoutable } from "./ai";
 import { authContext, parseBody, requireAuth } from "./auth";
 
@@ -35,6 +36,7 @@ export function registerConversationRoutes(
     conversations: ConversationService;
     router: ChatRouter;
     projects: ProjectService;
+    memories?: MemoryService;
     mcp: McpService;
     agents: AgentService;
     search: Search;
@@ -146,44 +148,92 @@ export function registerConversationRoutes(
       }
     }
 
-    const { userMessageId, history, sources, hasImages } = await conversations.prepareReply(ownerId, id, {
+    const { userMessageId, history: rawHistory, sources, hasImages } = await conversations.prepareReply(ownerId, id, {
       content: body.content,
       modelRef: body.model,
       ...(body.regenerateFrom ? { regenerateFrom: body.regenerateFrom } : {}),
       ...(body.editFrom ? { editFrom: body.editFrom } : {}),
       ...(body.images?.length ? { images: body.images } : {}),
     });
+    const memoryBlock = body.useMemory && deps.memories ? await deps.memories.contextBlock(ownerId) : null;
+    const history = memoryBlock ? [{ role: "system" as const, content: memoryBlock }, ...rawHistory] : rawHistory;
     const assistantMessageId = createId("message");
     const visionRoute = hasImages ? { ...route, requireCapability: "vision" as const } : route;
 
-    if ((body.research || body.deepResearch) && !body.tools) {
+    if ((body.research || body.deepResearch || body.verify) && !body.tools) {
       const channel = openSse(request, reply);
       channel.send({ type: "saved", userMessageId, assistantMessageId });
-      const latest = [...history].reverse().find((m) => m.role === "user");
-      const question = typeof latest?.content === "string" ? latest.content : (latest?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "");
-      let found: Awaited<ReturnType<typeof research>> = { citations: [], context: null };
-      try {
-        found = await research(question, history.filter((m) => m.role === "user" || m.role === "assistant"), {
-          router: deps.router,
-          route: visionRoute,
-          search: deps.search,
-          signal: channel.signal,
-          progress: (step) => channel.send({ type: "research", step }),
-          deep: body.deepResearch,
-          ...(deps.fetchPage ? { fetchPage: deps.fetchPage } : {}),
-        });
-      } catch (err) {
-        if (!channel.signal.aborted) request.log.warn({ err }, "research failed");
+      if (sources.length) channel.send({ type: "context", sources });
+      let citations: { n: number; title: string; url: string }[] = [];
+      let baseMessages = history;
+
+      if (body.research || body.deepResearch) {
+        const latest = [...history].reverse().find((m) => m.role === "user");
+        const question = typeof latest?.content === "string" ? latest.content : (latest?.content.map((p) => (p.type === "text" ? p.text : "")).join(" ") ?? "");
+        let found: Awaited<ReturnType<typeof research>> = { citations: [], context: null };
+        try {
+          found = await research(question, history.filter((m) => m.role === "user" || m.role === "assistant"), {
+            router: deps.router,
+            route: visionRoute,
+            search: deps.search,
+            signal: channel.signal,
+            progress: (step) => channel.send({ type: "research", step }),
+            deep: body.deepResearch,
+            ...(deps.fetchPage ? { fetchPage: deps.fetchPage } : {}),
+          });
+        } catch (err) {
+          if (!channel.signal.aborted) request.log.warn({ err }, "research failed");
+        }
+        citations = found.citations;
+        if (citations.length) channel.send({ type: "citations", citations });
+        else if (!channel.signal.aborted) channel.send({ type: "research", step: "Found nothing to read, so this answer is not from the web" });
+        if (found.context) baseMessages = [found.context, ...history];
       }
-      if (found.citations.length) channel.send({ type: "citations", citations: found.citations });
-      else if (!channel.signal.aborted) channel.send({ type: "research", step: "Found nothing to read, so this answer is not from the web" });
-      const messages = found.context ? [found.context, ...history] : history;
-      const outcome = await runModelTurn(request, channel, deps.router, { ...visionRoute, messages });
+
+      let finalMessages = baseMessages;
+      let verifyTrace = "";
+      if (body.verify && !channel.signal.aborted) {
+        const silent = { signal: channel.signal, send: () => undefined, write: () => undefined, end: () => undefined };
+        channel.send({ type: "research", step: "Verify: drafting initial answer" });
+        const draftTurn = await runModelTurn(request, silent, deps.router, { ...visionRoute, messages: baseMessages });
+        if (draftTurn.status === "complete" && draftTurn.text.trim() && !channel.signal.aborted) {
+          channel.send({ type: "research", step: "Verify: running adversarial critique" });
+          const lastUser = [...baseMessages].reverse().find((m) => m.role === "user");
+          const promptText = typeof lastUser?.content === "string" ? lastUser.content : "";
+          const critiqueTurn = await runModelTurn(request, silent, deps.router, {
+            ...visionRoute,
+            messages: [
+              {
+                role: "system",
+                content:
+                  "You are a strict adversarial reviewer. Inspect the draft answer for factual errors, subtle bugs, missing edge cases, flawed logic, weak assumptions, or unmet requirements. List only concrete issues and improvements. If everything is solid, say 'No major issues found.'",
+              },
+              { role: "user", content: `Question:\n${promptText}\n\nDraft answer:\n${draftTurn.text.slice(0, 16_000)}` },
+            ],
+          });
+          if (critiqueTurn.status === "complete" && critiqueTurn.text.trim() && !channel.signal.aborted) {
+            verifyTrace = `=== Initial Draft ===\n${draftTurn.text.trim()}\n\n=== Verification Critique ===\n${critiqueTurn.text.trim()}`;
+            channel.send({ type: "reasoning", text: verifyTrace });
+            channel.send({ type: "research", step: "Verify: writing refined answer" });
+            finalMessages = [
+              ...baseMessages,
+              { role: "assistant", content: draftTurn.text.trim() },
+              {
+                role: "user",
+                content: `Review your draft against this independent critique and deliver ONE final, corrected, polished answer directly (do not apologize or narrate the revision):\n\n${critiqueTurn.text.trim()}`,
+              },
+            ];
+          }
+        }
+      }
+
+      const outcome = await runModelTurn(request, channel, deps.router, { ...visionRoute, messages: finalMessages });
       if (outcome.status === "complete" && outcome.usage) channel.send({ type: "done", finishReason: outcome.finishReason ?? "stop", usage: outcome.usage, latencyMs: outcome.latencyMs });
+      const combinedReasoning = [verifyTrace, outcome.reasoning].filter(Boolean).join("\n\n").trim();
       try {
         await conversations.saveAssistant(id, assistantMessageId, {
           content: outcome.text,
-          reasoning: outcome.reasoning || null,
+          reasoning: combinedReasoning || null,
           modelRef: outcome.modelRef,
           routedVia: outcome.trail,
           status: outcome.status,
@@ -192,7 +242,7 @@ export function registerConversationRoutes(
           outputTokens: outcome.usage?.outputTokens ?? null,
           usageSource: outcome.usage?.source ?? null,
           latencyMs: outcome.latencyMs,
-          citations: found.citations.length ? found.citations : null,
+          citations: citations.length ? citations : null,
         });
       } finally {
         channel.end();

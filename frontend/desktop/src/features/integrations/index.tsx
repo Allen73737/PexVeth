@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Cable, Cloud, Cpu, KeyRound, RefreshCw, Server, Settings2, Waypoints } from "lucide-react";
-import { API_PATHS, ApiKeyListResponseSchema, ProviderListResponseSchema, type ProviderSummary } from "@pexveth/api-contracts";
+import { API_PATHS, ApiKeyListResponseSchema, ProviderListResponseSchema, RouterMetricsResponseSchema, type ProviderSummary } from "@pexveth/api-contracts";
 import { Button, EmptyState, Spinner, StatusDot } from "@pexveth/shared-ui";
 import { useBackendHealth } from "../../hooks/useStatus";
 import { BACKEND_URL } from "../../services/backend";
@@ -69,6 +69,11 @@ function Dashboard() {
   });
   const health = useBackendHealth();
   const engine = useQuery({ queryKey: ["native", "engine"], queryFn: getEngineStatus, enabled: isNative(), refetchInterval: 10_000 });
+  const routerMetrics = useQuery({
+    queryKey: ["router", "metrics"],
+    queryFn: async () => RouterMetricsResponseSchema.parse(await sessionActions.request(API_PATHS.routerMetrics)).metrics,
+    refetchInterval: 15_000,
+  });
   const [checking, setChecking] = useState(false);
 
   const recheck = async () => {
@@ -221,6 +226,45 @@ function Dashboard() {
             </article>
           </li>
         </ul>
+      </section>
+
+      <section className="hub__panel" aria-labelledby="telemetry-title">
+        <h2 id="telemetry-title" className="panel__title">
+          Live router telemetry
+        </h2>
+        <p className="panel__hint">Real measured latency and reliability used by the adaptive router (`pexveth/auto` and `pexveth-fast`) since this engine started.</p>
+        {!routerMetrics.data?.length ? (
+          <p className="muted">No routed requests recorded yet in this session.</p>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                <th scope="col">Requests</th>
+                <th scope="col">Success rate</th>
+                <th scope="col">Avg TTFT</th>
+                <th scope="col">Avg latency</th>
+              </tr>
+            </thead>
+            <tbody>
+              {routerMetrics.data.map((m) => {
+                const total = m.successes + m.failures;
+                const rate = total ? `${Math.round((m.successes / total) * 100)}%` : "—";
+                return (
+                  <tr key={m.model}>
+                    <td>
+                      <code>{m.model}</code>
+                    </td>
+                    <td>{total}</td>
+                    <td>{rate}</td>
+                    <td>{m.avgTtftMs != null ? `${m.avgTtftMs} ms` : "—"}</td>
+                    <td>{m.avgLatencyMs != null ? `${m.avgLatencyMs} ms` : "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </section>
     </div>
   );

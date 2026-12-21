@@ -60,6 +60,30 @@ interface BreakerState {
   openUntil: number;
 }
 
+interface ModelTelemetry {
+  provider: ProviderId;
+  successes: number;
+  failures: number;
+  avgLatencyMs: number | null;
+  avgTtftMs: number | null;
+  lastLatencyMs: number | null;
+  lastErrorAt: number | null;
+}
+
+export interface RouterMetricSnapshot {
+  model: ModelRef;
+  provider: ProviderId;
+  successes: number;
+  failures: number;
+  avgLatencyMs: number | null;
+  avgTtftMs: number | null;
+  lastLatencyMs: number | null;
+  lastErrorAt: string | null;
+}
+
+const EWMA_ALPHA = 0.3;
+const ewma = (prev: number | null, sample: number) => (prev === null ? sample : prev * (1 - EWMA_ALPHA) + sample * EWMA_ALPHA);
+
 export interface RouterOptions {
   maxRetries?: number;
   maxFallbacks?: number;
@@ -83,47 +107,68 @@ const defaultSleep = (ms: number, signal?: AbortSignal) =>
     );
   });
 
-/** Preference for "auto" and smart routing profiles (`fast`, `smart`, `code`, `reasoning`, `vision`). */
+/** Preference for "auto" and smart routing profiles (`fast`, `smart`, `code`, `reasoning`, `vision`), informed by live telemetry. */
 function rankForProfile(
   models: ModelDescriptor[],
   locality: (p: ProviderId) => "local" | "cloud",
   profile: SmartProfile,
+  telemetry?: ReadonlyMap<ModelRef, ModelTelemetry>,
 ): ModelDescriptor[] {
   const tierScore = (m: ModelDescriptor) => (locality(m.provider) === "local" ? 0 : m.freeTier ? 1 : 2);
   const id = (m: ModelDescriptor) => `${m.provider}:${m.providerModelId}`.toLowerCase();
+  const stat = (m: ModelDescriptor) => telemetry?.get(formatModelRef(m));
+  /** Small penalty for models with a poor recent failure rate (only after 2+ observations). */
+  const reliabilityPenalty = (m: ModelDescriptor) => {
+    const st = stat(m);
+    if (!st) return 0;
+    const total = st.successes + st.failures;
+    if (total < 2) return 0;
+    return Math.round((st.failures / total) * 6);
+  };
 
   const profileScore = (m: ModelDescriptor): number => {
     const s = id(m);
+    const st = stat(m);
+    const pen = reliabilityPenalty(m);
     switch (profile) {
       case "fast": {
         let bonus = m.provider === "groq" ? -4 : 0;
         if (/\b(8b|7b|3b|4b|1b|mini|flash|haiku|instant|turbo|nano|lite)\b/i.test(s)) bonus -= 3;
         if (/\b(405b|235b|120b|70b|72b|opus)\b/i.test(s)) bonus += 3;
-        return bonus;
+        // Real measured latency adjusts rank once observed: faster than 1s gets a boost, slower than 5s gets penalized.
+        if (st?.avgTtftMs != null) bonus += st.avgTtftMs < 800 ? -2 : st.avgTtftMs > 4000 ? 2 : 0;
+        else if (st?.avgLatencyMs != null) bonus += st.avgLatencyMs < 1500 ? -2 : st.avgLatencyMs > 6000 ? 2 : 0;
+        return bonus + pen;
       }
       case "smart": {
         let bonus = 0;
         if (/\b(405b|235b|120b|70b|72b|pro|opus|sonnet|gpt-5|gpt-4\.1|o1|o3|r1)\b/i.test(s)) bonus -= 4;
         if (m.capabilities.has("reasoning")) bonus -= 1;
-        return bonus;
+        return bonus + pen;
       }
       case "code": {
         let bonus = 0;
         if (/coder|codestral|devstral|starcoder|codellama/i.test(s)) bonus -= 5;
         else if (/deepseek|sonnet|opus|qwen|gpt-5|gpt-4/i.test(s)) bonus -= 2;
-        return bonus;
+        return bonus + pen;
       }
       case "reasoning":
-        return m.capabilities.has("reasoning") ? -5 : 0;
+        return (m.capabilities.has("reasoning") ? -5 : 0) + pen;
       case "vision":
-        return m.capabilities.has("vision") ? -5 : 0;
+        return (m.capabilities.has("vision") ? -5 : 0) + pen;
       default:
-        return 0;
+        return pen;
     }
   };
 
   return [...models].sort((a, b) => {
-    if (profile === "auto") return tierScore(a) - tierScore(b) || (b.contextWindow ?? 0) - (a.contextWindow ?? 0);
+    if (profile === "auto") {
+      return (
+        tierScore(a) - tierScore(b) ||
+        reliabilityPenalty(a) - reliabilityPenalty(b) ||
+        (b.contextWindow ?? 0) - (a.contextWindow ?? 0)
+      );
+    }
     return profileScore(a) - profileScore(b) || tierScore(a) - tierScore(b) || (b.contextWindow ?? 0) - (a.contextWindow ?? 0);
   });
 }
@@ -135,6 +180,7 @@ function rankForProfile(
  */
 export class ChatRouter {
   private readonly breakers = new Map<ProviderId, BreakerState>();
+  private readonly telemetry = new Map<ModelRef, ModelTelemetry>();
   private readonly maxRetries: number;
   private readonly maxFallbacks: number;
   private readonly threshold: number;
@@ -199,7 +245,7 @@ export class ChatRouter {
       if (!req.allowFallback) return [primary];
     }
 
-    const others = rankForProfile(all.filter((m) => m !== primary && allowed(m)), locality, profile ?? "auto");
+    const others = rankForProfile(all.filter((m) => m !== primary && allowed(m)), locality, profile ?? "auto", this.telemetry);
     const list = primary ? [primary, ...others] : others;
     if (list.length === 0) {
       throw new ProviderError(
@@ -240,6 +286,8 @@ export class ChatRouter {
 
       for (let attempt = 0; ; attempt++) {
         let emitted = false;
+        let ttftMs: number | null = null;
+        const started = performance.now();
         try {
           for await (const event of entry.adapter.chatStream({
             providerModelId: model.providerModelId,
@@ -253,16 +301,20 @@ export class ChatRouter {
             ...(req.toolChoice ? { toolChoice: req.toolChoice } : {}),
             ...(req.signal ? { signal: req.signal } : {}),
           })) {
-            if (event.type === "delta" || event.type === "tool_call" || event.type === "reasoning") emitted = true;
+            if (event.type === "delta" || event.type === "tool_call" || event.type === "reasoning") {
+              if (!emitted) ttftMs = Math.round(performance.now() - started);
+              emitted = true;
+            }
             yield event;
           }
-          this.recordSuccess(model.provider);
+          const totalMs = Math.round(performance.now() - started);
+          this.recordSuccess(model.provider, ref, totalMs, ttftMs);
           return;
         } catch (err) {
           const error =
             err instanceof ProviderError ? err : new ProviderError("unknown", "Unexpected provider failure", { provider: model.provider, cause: err });
           if (error.kind === "cancelled" || req.signal?.aborted) throw error;
-          this.recordFailure(model.provider, error);
+          this.recordFailure(model.provider, ref, error);
           lastError = error;
           // Output already reached the user: neither retry nor fall back.
           if (emitted) throw error;
@@ -287,16 +339,49 @@ export class ChatRouter {
     return this.isOpen(provider) ? "open" : "closed";
   }
 
+  /** Live per-model latency and reliability telemetry observed since engine start. */
+  metrics(): RouterMetricSnapshot[] {
+    return [...this.telemetry.entries()]
+      .map(([model, st]) => ({
+        model,
+        provider: st.provider,
+        successes: st.successes,
+        failures: st.failures,
+        avgLatencyMs: st.avgLatencyMs === null ? null : Math.round(st.avgLatencyMs),
+        avgTtftMs: st.avgTtftMs === null ? null : Math.round(st.avgTtftMs),
+        lastLatencyMs: st.lastLatencyMs,
+        lastErrorAt: st.lastErrorAt === null ? null : new Date(st.lastErrorAt).toISOString(),
+      }))
+      .sort((a, b) => b.successes + b.failures - (a.successes + a.failures));
+  }
+
+  private ensureStat(ref: ModelRef, provider: ProviderId): ModelTelemetry {
+    let st = this.telemetry.get(ref);
+    if (!st) {
+      st = { provider, successes: 0, failures: 0, avgLatencyMs: null, avgTtftMs: null, lastLatencyMs: null, lastErrorAt: null };
+      this.telemetry.set(ref, st);
+    }
+    return st;
+  }
+
   private isOpen(provider: ProviderId): boolean {
     const b = this.breakers.get(provider);
     return !!b && b.openUntil > this.now();
   }
 
-  private recordSuccess(provider: ProviderId): void {
+  private recordSuccess(provider: ProviderId, ref: ModelRef, totalMs: number, ttftMs: number | null): void {
     this.breakers.delete(provider);
+    const st = this.ensureStat(ref, provider);
+    st.successes += 1;
+    st.lastLatencyMs = totalMs;
+    st.avgLatencyMs = ewma(st.avgLatencyMs, totalMs);
+    if (ttftMs !== null) st.avgTtftMs = ewma(st.avgTtftMs, ttftMs);
   }
 
-  private recordFailure(provider: ProviderId, error: ProviderError): void {
+  private recordFailure(provider: ProviderId, ref: ModelRef, error: ProviderError): void {
+    const st = this.ensureStat(ref, provider);
+    st.failures += 1;
+    st.lastErrorAt = this.now();
     // Only provider-side health problems trip the breaker; bad requests do not.
     if (!error.retryable && error.kind !== "quota_exhausted") return;
     const b = this.breakers.get(provider) ?? { failures: 0, openUntil: 0 };

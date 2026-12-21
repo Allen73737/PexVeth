@@ -51,6 +51,15 @@ interface ChatState {
   /** Multi-round deep research mode. */
   deepResearchEnabled: boolean;
   setDeepResearchEnabled: (on: boolean) => void;
+  /** Multi-pass adversarial self-critique & refinement. */
+  verifyEnabled: boolean;
+  setVerifyEnabled: (on: boolean) => void;
+  /** Automatically inject the universal Memory Vault into replies. */
+  useMemory: boolean;
+  setUseMemory: (on: boolean) => void;
+  /** Active artifact open in the side-by-side Live Canvas (transient). */
+  canvas: { lang: string; code: string } | null;
+  setCanvas: (canvas: { lang: string; code: string } | null) => void;
   /** Optional reasoning depth hint for thinking models. */
   reasoningEffort: ReasoningEffort | undefined;
   setReasoningEffort: (effort: ReasoningEffort | undefined) => void;
@@ -84,6 +93,12 @@ export const useChat = create<ChatState>()(
       deepResearchEnabled: false,
       setDeepResearchEnabled: (deepResearchEnabled) =>
         set({ deepResearchEnabled, ...(deepResearchEnabled ? { researchEnabled: true, toolsEnabled: false } : {}) }),
+      verifyEnabled: false,
+      setVerifyEnabled: (verifyEnabled) => set({ verifyEnabled, ...(verifyEnabled ? { toolsEnabled: false } : {}) }),
+      useMemory: true,
+      setUseMemory: (useMemory) => set({ useMemory }),
+      canvas: null,
+      setCanvas: (canvas) => set({ canvas }),
       reasoningEffort: undefined,
       setReasoningEffort: (reasoningEffort) => set({ reasoningEffort }),
       sidebarWidth: 300,
@@ -105,7 +120,7 @@ export const useChat = create<ChatState>()(
       name: "pexveth.chat",
       version: 1,
       storage: createJSONStorage(() => localStorage),
-      partialize: ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled, researchEnabled, deepResearchEnabled, reasoningEffort }) => ({
+      partialize: ({ activeId, modelRef, allowPaid, sidebarWidth, toolsEnabled, researchEnabled, deepResearchEnabled, verifyEnabled, useMemory, reasoningEffort }) => ({
         activeId,
         modelRef,
         allowPaid,
@@ -113,6 +128,8 @@ export const useChat = create<ChatState>()(
         toolsEnabled,
         researchEnabled,
         deepResearchEnabled,
+        verifyEnabled,
+        useMemory,
         reasoningEffort,
       }),
     },

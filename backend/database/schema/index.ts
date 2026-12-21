@@ -7,3 +7,4 @@ export * from "./agents";
 export * from "./mcp";
 export * from "./connections";
 export * from "./sync";
+export * from "./memories";

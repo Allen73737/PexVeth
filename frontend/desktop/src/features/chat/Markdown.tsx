@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Check, Code2, Copy, Eye } from "lucide-react";
+import { Check, Code2, Copy, Eye, PanelRightOpen } from "lucide-react";
+import { useChat } from "./store";
 
 /**
  * Small Markdown subset for model output, rendered as React elements (never innerHTML), so model
@@ -153,6 +154,10 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
               {preview ? "Code" : "Preview"}
             </button>
           )}
+          <button type="button" className="md-code__copy" onClick={() => useChat.getState().setCanvas({ lang: normalized || "text", code })} aria-label="Open in Canvas">
+            <PanelRightOpen size={13} strokeWidth={1.75} />
+            Canvas
+          </button>
           <button type="button" className="md-code__copy" onClick={copy} aria-label="Copy code">
             {copied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.75} />}
             {copied ? "Copied" : "Copy"}

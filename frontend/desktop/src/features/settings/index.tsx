@@ -1,4 +1,4 @@
-import { Activity, CloudDownload, Cpu, Keyboard, Monitor, Moon, MoonStar, Palette, Sun, UserRound } from "lucide-react";
+import { Activity, Brain, CloudDownload, Cpu, Keyboard, Monitor, Moon, MoonStar, Palette, Sun, UserRound } from "lucide-react";
 import type { ThemePreference } from "@pexveth/shared-types";
 import { Spinner, StatusDot } from "@pexveth/shared-ui";
 import { BACKEND_URL } from "../../services/backend";
@@ -7,6 +7,7 @@ import { useAppInfo, useBackendHealth } from "../../hooks/useStatus";
 import { useLayout, type SettingsSectionId } from "../../stores/layout";
 import { AccountSettings } from "../account/AccountSettings";
 import { BackgroundSettings } from "./BackgroundSettings";
+import { MemorySettings } from "./MemorySettings";
 import { ProvidersSettings } from "./ProvidersSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 import { SyncSettings } from "./SyncSettings";
@@ -16,6 +17,7 @@ import { UpdatesSettings } from "./UpdatesSettings";
 /** Settings pages that exist. Chat and API keys are managed in their own workspaces. */
 const SECTIONS: { id: SettingsSectionId; label: string; icon: typeof Sun }[] = [
   { id: "account", label: "Account", icon: UserRound },
+  { id: "memory", label: "Memory", icon: Brain },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "background", label: "Background", icon: MoonStar },
   { id: "providers", label: "Providers", icon: Cpu },
@@ -51,6 +53,7 @@ export default function SettingsWorkspace() {
       </nav>
       <div className="settings__content">
         {section === "account" && <AccountSettings />}
+        {section === "memory" && <MemorySettings />}
         {section === "appearance" && <AppearanceSettings />}
         {section === "background" && <BackgroundSettings />}
         {section === "providers" && <ProvidersSettings />}

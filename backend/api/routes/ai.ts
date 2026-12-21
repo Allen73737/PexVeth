@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { API_PATHS, ChatStreamRequestSchema, type ModelListResponse, type ProviderListResponse } from "@pexveth/api-contracts";
+import { API_PATHS, ChatStreamRequestSchema, type ModelListResponse, type ProviderListResponse, type RouterMetric } from "@pexveth/api-contracts";
 import { ProviderError } from "@pexveth/provider-contracts";
 import type { AuthService } from "../../auth/service";
 import { AppError } from "../../core/errors";
@@ -64,6 +64,10 @@ export function registerAiRoutes(
       })),
     };
   });
+
+  app.get(API_PATHS.routerMetrics, guard, async (): Promise<{ metrics: RouterMetric[] }> => ({
+    metrics: deps.router.metrics(),
+  }));
 
   app.post(API_PATHS.chatStream, guard, async (request, reply) => {
     const body = parseBody(ChatStreamRequestSchema, request.body);

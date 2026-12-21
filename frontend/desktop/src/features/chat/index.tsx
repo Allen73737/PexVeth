@@ -30,10 +30,12 @@ import {
   Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Square,
   Trash2,
+  Users,
   Wrench,
   X,
 } from "lucide-react";
@@ -56,6 +58,8 @@ import { ModelPicker } from "./ModelPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import { SkillPicker } from "./SkillPicker";
 import { CompareView } from "./Compare";
+import { CouncilView } from "./Council";
+import { CanvasPane } from "./CanvasPane";
 import { CHAT_IMAGES_MAX, isSupportedImage, readImage } from "./images";
 import { isDeclined, ToolCards, type ToolCardData } from "./ToolCards";
 import { conversationToMarkdown, exportFileName } from "./export";
@@ -405,7 +409,10 @@ function ConversationRow({ convo, agent, active, onSelect }: { convo: Conversati
 
 function ChatView() {
   const activeId = useChat((s) => s.activeId);
+  const canvas = useChat((s) => s.canvas);
+  const setCanvas = useChat((s) => s.setCanvas);
   const [comparing, setComparing] = useState(false);
+  const [counciling, setCounciling] = useState(false);
   const [editingInstructions, setEditingInstructions] = useState(false);
   const queryClient = useQueryClient();
   const detail = useQuery({
@@ -423,10 +430,17 @@ function ChatView() {
       </section>
     );
   }
+  if (counciling) {
+    return (
+      <section className="chat" aria-label="AI Council">
+        <CouncilView onClose={() => setCounciling(false)} />
+      </section>
+    );
+  }
 
   const hasInstructions = !!detail.data?.conversation.instructions?.trim();
 
-  return (
+  const mainChat = (
     <section className="chat" aria-label="Conversation">
       <header className="chat__header">
         <h1 className="chat__title">{activeId ? (detail.data?.conversation.title ?? "") : "New chat"}</h1>
@@ -445,6 +459,9 @@ function ChatView() {
             </Button>
           )}
           {activeId && detail.data && detail.data.messages.length > 0 && <ExportButtons detail={detail.data} />}
+          <Button size="sm" variant="ghost" icon={<Users size={15} strokeWidth={1.6} />} onClick={() => setCounciling(true)} title="Multi-model Council with peer review and synthesis">
+            Council
+          </Button>
           <Button size="sm" variant="ghost" icon={<Columns3 size={15} strokeWidth={1.6} />} onClick={() => setComparing(true)}>
             Compare
           </Button>
@@ -495,6 +512,14 @@ function ChatView() {
         awaitingApproval={!!detail.data?.messages.some((m) => m.role === "assistant" && m.status === "awaiting_approval")}
       />
     </section>
+  );
+
+  if (!canvas) return mainChat;
+  return (
+    <div className="chat-split">
+      {mainChat}
+      <CanvasPane key={`${canvas.lang}:${canvas.code.length}`} artifact={canvas} onClose={() => setCanvas(null)} />
+    </div>
   );
 }
 
@@ -947,6 +972,7 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
         {!agent && <ToolsToggle />}
         {!agent && <ResearchToggle />}
         {!agent && <DeepResearchToggle />}
+        {!agent && <VerifyToggle />}
         {!agent && <EffortSelect />}
         <textarea
           ref={area}
@@ -1084,6 +1110,23 @@ function DeepResearchToggle() {
       onClick={() => set(!on)}
     >
       <Sparkles size={14} strokeWidth={1.75} aria-hidden /> Deep
+    </button>
+  );
+}
+
+/** Multi-pass adversarial critique & refinement before finalizing the reply. */
+function VerifyToggle() {
+  const on = useChat((s) => s.verifyEnabled);
+  const set = useChat((s) => s.setVerifyEnabled);
+  return (
+    <button
+      type="button"
+      className="composer__tools"
+      aria-pressed={on}
+      title={on ? "Verify on: drafts an answer, runs an adversarial critique pass, then streams the refined answer" : "Enable Verify & Refine self-critique"}
+      onClick={() => set(!on)}
+    >
+      <ShieldCheck size={14} strokeWidth={1.75} aria-hidden /> Verify
     </button>
   );
 }

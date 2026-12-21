@@ -60,6 +60,8 @@ export function useReply() {
               tools: chat.toolsEnabled || !!opts.toolDecisions,
               research: (chat.researchEnabled || chat.deepResearchEnabled) && !opts.toolDecisions,
               deepResearch: chat.deepResearchEnabled && !opts.toolDecisions,
+              verify: chat.verifyEnabled && !opts.toolDecisions,
+              useMemory: chat.useMemory,
               ...(chat.reasoningEffort ? { reasoningEffort: chat.reasoningEffort } : {}),
             },
             controller.signal,

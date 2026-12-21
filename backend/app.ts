@@ -10,6 +10,9 @@ import { registerAiRoutes } from "./api/routes/ai";
 import { registerConversationRoutes } from "./api/routes/conversations";
 import { registerProjectRoutes } from "./api/routes/projects";
 import { registerCompareRoutes } from "./api/routes/compare";
+import { registerCouncilRoutes } from "./api/routes/council";
+import { registerMemoryRoutes } from "./api/routes/memories";
+import { MemoryService } from "./services/memory/service";
 import { registerModelAliasRoutes } from "./api/routes/model-aliases";
 import { ModelAliasService } from "./services/api-key-management/aliases";
 import { registerSkillRoutes } from "./api/routes/skills";
@@ -107,6 +110,9 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const router = new ChatRouter(registry, routerOptions);
   registerAiRoutes(app, { auth, registry, router });
   registerCompareRoutes(app, { auth, router });
+  registerCouncilRoutes(app, { auth, router });
+  const memories = new MemoryService(database.db);
+  registerMemoryRoutes(app, { auth, memories });
   const projects = new ProjectService(database.db);
   const vault = new Vault(config);
   const mcp = new McpService(database.db, mcpEnabled(config), vault, mcpOptions);
@@ -117,7 +123,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   registerConnectionRoutes(app, { auth, connections });
   const agents = new AgentService(database.db, mcp, connections);
   const search = chooseSearch({ brave: config.BRAVE_SEARCH_API_KEY, tavily: config.TAVILY_API_KEY }, fetchImpl);
-  registerConversationRoutes(app, { auth, router, conversations, projects, mcp, agents, search, ...(fetchPage ? { fetchPage } : {}) });
+  registerConversationRoutes(app, { auth, router, conversations, projects, memories, mcp, agents, search, ...(fetchPage ? { fetchPage } : {}) });
   registerAgentRoutes(app, { auth, agents, router });
   registerVoiceRoutes(app, { auth, groqKey: config.GROQ_API_KEY, ...(fetchImpl ? { fetchImpl } : {}) });
   const routines = new RoutineRunner({ agents, conversations, projects, router, search, log: app.log });
