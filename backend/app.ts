@@ -21,6 +21,9 @@ import { registerAgentRoutes } from "./api/routes/agents";
 import { registerVoiceRoutes } from "./api/routes/voice";
 import { Vault } from "./core/vault";
 import { registerSyncRoutes } from "./api/routes/sync";
+import { registerDeviceSyncRoutes } from "./api/routes/device-sync";
+import { registerCompanionWebRoutes } from "./api/routes/companion-web";
+import { DeviceSyncService } from "./services/sync/device-sync";
 import { SyncService } from "./services/sync/service";
 import { chooseSearch } from "./services/research/search";
 import { SemanticIndex } from "./services/project-management/semantic";
@@ -134,6 +137,10 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   // Files on this PC: the desktop engine only, like MCP.
   const sync = new SyncService(database.db, vault, mcpEnabled(config));
   registerSyncRoutes(app, { auth, sync });
+  // Live cross-device handoff + mobile/web Companion app (works on both desktop and server).
+  const deviceSync = new DeviceSyncService(database.db);
+  registerDeviceSyncRoutes(app, { auth, deviceSync });
+  registerCompanionWebRoutes(app);
   if (sync.available && config.NODE_ENV !== "test") {
     const every = setInterval(() => {
       void sync.owners().then(async (owners) => {

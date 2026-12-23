@@ -100,6 +100,14 @@ export class AuthService {
     return { user: toProfile(row), tokens };
   }
 
+  /** Issues a normal session for a user who proved identity via a single-use device pairing code. */
+  async issueSessionForUser(userId: string, device: DeviceInfo, meta: RequestMeta): Promise<AuthResponse> {
+    const row = await this.requireUser(userId);
+    const tokens = await this.openSession(row.id, device);
+    await this.audit(row.id, "auth.device_paired", meta, { sessionId: tokens.sessionId, platform: device.platform });
+    return { user: toProfile(row), tokens };
+  }
+
   /** Rotates the refresh token. A replayed (already rotated) token revokes the session. */
   async refresh(refreshToken: string, meta: RequestMeta): Promise<AuthResponse> {
     const digest = digestToken(refreshToken);

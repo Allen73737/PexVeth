@@ -36,6 +36,8 @@ export const ID_PREFIXES = {
   agentNote: "nte",
   agentReminder: "rem",
   connection: "con",
+  syncCmd: "scm",
+  pairCode: "prc",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 

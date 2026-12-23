@@ -8,7 +8,7 @@ import { createId } from "@pexveth/shared-utils";
 import { AppError } from "../../core/errors";
 import type { Vault } from "../../core/vault";
 import type { Database } from "../../database/client";
-import { agentMemories, agentNotes, agents, conversations, deletions, messages, projectDocuments, projects, skills, syncSettings } from "../../database/schema";
+import { agentMemories, agentNotes, agents, conversations, deletions, messages, projectDocuments, projects, skills, syncSettings, userMemories } from "../../database/schema";
 
 /**
  * Sync between the user's PCs (D-029) through a folder that a cloud drive already copies around
@@ -29,6 +29,7 @@ type Memory = typeof agentMemories.$inferSelect;
 type Note = typeof agentNotes.$inferSelect;
 type Skill = typeof skills.$inferSelect;
 type Deletion = typeof deletions.$inferSelect;
+type UserMemoryRow = typeof userMemories.$inferSelect;
 
 /** What one PC writes. Dates travel as ISO text and owners are left out: each PC files them under its own user. */
 export interface Snapshot {
@@ -39,6 +40,7 @@ export interface Snapshot {
   projects: { row: Omit<ProjectRow, "ownerId">; documents: Omit<Doc, "ownerId">[] }[];
   agents: { row: Omit<AgentRow, "ownerId">; memories: Memory[]; notes: Note[] }[];
   skills: Omit<Skill, "ownerId">[];
+  userMemories?: Omit<UserMemoryRow, "ownerId">[];
   deletions: Omit<Deletion, "ownerId">[];
 }
 
@@ -187,6 +189,7 @@ export class SyncService {
       projects: projs.map((p) => ({ row: strip(p), documents: docs.filter((d) => d.projectId === p.id).map(strip) })),
       agents: ags.map((a) => ({ row: strip(a), memories: mems.filter((m) => m.agentId === a.id), notes: notes.filter((n) => n.agentId === a.id) })),
       skills: (await this.db.select().from(skills).where(eq(skills.ownerId, ownerId))).map(strip),
+      userMemories: (await this.db.select().from(userMemories).where(eq(userMemories.ownerId, ownerId))).map(strip),
       deletions: (await this.db.select().from(deletions).where(eq(deletions.ownerId, ownerId))).map(strip),
     };
   }
@@ -262,6 +265,19 @@ export class SyncService {
       }
     }
     for (const row of theirs.skills) await adopt("skill", skills, row);
+    for (const raw of theirs.userMemories ?? []) {
+      const mem = revive(raw);
+      if (deletedSince("userMemory", raw.id, raw.updatedAt)) continue;
+      const [mine] = await db.select().from(userMemories).where(eq(userMemories.id, raw.id));
+      if (mine && (mine.ownerId !== ownerId || time(mine.updatedAt) >= time(mem.updatedAt))) continue;
+      if (mine) {
+        await db.update(userMemories).set({ ...mem, ownerId }).where(eq(userMemories.id, raw.id));
+        report.updated++;
+      } else {
+        await db.insert(userMemories).values({ ...mem, ownerId });
+        report.added++;
+      }
+    }
     for (const { row, messages: msgs } of theirs.conversations) {
       // A chat can name a project or agent this PC deleted; it then stays, without it.
       const keep = async (id: string | null, anyTable: typeof projects | typeof agents) => {

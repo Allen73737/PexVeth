@@ -155,6 +155,13 @@
       "when": 1797880088170,
       "tag": "0021_user_memories",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797888778930,
+      "tag": "0022_device_sync",
+      "breakpoints": true
     }
   ]
 }

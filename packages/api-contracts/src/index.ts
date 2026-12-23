@@ -57,6 +57,12 @@ export const API_PATHS = {
   agentReminder: "/v1/agents/reminders/:reminderId",
   sync: "/v1/sync",
   syncRun: "/v1/sync/run",
+  deviceSyncState: "/v1/device-sync/state",
+  deviceSyncHeartbeat: "/v1/device-sync/heartbeat",
+  deviceSyncPairCode: "/v1/device-sync/pair-code",
+  deviceSyncPair: "/v1/device-sync/pair",
+  deviceSyncCommands: "/v1/device-sync/commands",
+  deviceSyncCommand: "/v1/device-sync/commands/:commandId",
   connections: "/v1/connections",
   connection: "/v1/connections/:connectionId",
   mcpServers: "/v1/mcp-servers",
@@ -1069,3 +1075,115 @@ export const UpdateUserMemoryRequestSchema = z
   })
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 export type UpdateUserMemoryRequest = z.infer<typeof UpdateUserMemoryRequestSchema>;
+
+// ---------------------------------------------------------------------------
+// Live Device Sync & Phone/Web Companion Handoff.
+// ---------------------------------------------------------------------------
+
+export const StudioSyncTabSchema = z.object({
+  path: z.string().max(500),
+  content: z.string().max(40_000),
+  modified: z.boolean().default(false),
+});
+export type StudioSyncTab = z.infer<typeof StudioSyncTabSchema>;
+
+export const StudioSyncRunSchema = z.object({
+  command: z.string().max(1_000),
+  output: z.string().max(16_000),
+  exitCode: z.number().int().nullable(),
+  running: z.boolean(),
+  dir: z.string().max(500).default(""),
+});
+
+export const StudioSyncMessageSchema = z.object({
+  id: z.string().max(100),
+  role: z.enum(["user", "assistant"]),
+  content: z.string().max(20_000),
+  model: z.string().max(200).optional(),
+});
+
+export const StudioSyncSnapshotSchema = z.object({
+  projectName: z.string().max(200).nullable(),
+  activePath: z.string().max(500).nullable(),
+  tabs: z.array(StudioSyncTabSchema).max(12).default([]),
+  assistantMessages: z.array(StudioSyncMessageSchema).max(24).default([]),
+  lastRun: StudioSyncRunSchema.nullable().default(null),
+});
+export type StudioSyncSnapshot = z.infer<typeof StudioSyncSnapshotSchema>;
+
+export const SyncedDeviceSchema = z.object({
+  id: z.string(),
+  deviceName: z.string(),
+  platform: z.enum(["windows", "android", "web"]),
+  activeWorkspace: z.string(),
+  activeConversationId: z.string().nullable(),
+  studioSnapshot: StudioSyncSnapshotSchema.nullable(),
+  updatedAt: z.string(),
+  lastSeenAt: z.string(),
+});
+export type SyncedDevice = z.infer<typeof SyncedDeviceSchema>;
+
+export const DeviceHeartbeatRequestSchema = z.object({
+  deviceId: z.string().trim().min(4).max(100),
+  deviceName: z.string().trim().min(1).max(120),
+  platform: z.enum(["windows", "android", "web"]),
+  activeWorkspace: z.string().trim().min(1).max(40),
+  activeConversationId: z.string().max(100).nullable().optional(),
+  studioSnapshot: StudioSyncSnapshotSchema.nullable().optional(),
+});
+export type DeviceHeartbeatRequest = z.infer<typeof DeviceHeartbeatRequestSchema>;
+
+export const SyncCommandKindSchema = z.enum(["studio_prompt", "studio_edit", "open_chat"]);
+export type SyncCommandKind = z.infer<typeof SyncCommandKindSchema>;
+
+export const SyncCommandPayloadSchema = z.object({
+  prompt: z.string().max(20_000).optional(),
+  path: z.string().max(500).optional(),
+  content: z.string().max(100_000).optional(),
+  conversationId: z.string().max(100).optional(),
+});
+export type SyncCommandPayload = z.infer<typeof SyncCommandPayloadSchema>;
+
+export const SyncCommandSchema = z.object({
+  id: z.string(),
+  targetDeviceId: z.string().nullable(),
+  kind: SyncCommandKindSchema,
+  payload: SyncCommandPayloadSchema,
+  status: z.enum(["pending", "applied", "dismissed"]),
+  fromDevice: z.string(),
+  createdAt: z.string(),
+  handledAt: z.string().nullable(),
+});
+export type SyncCommand = z.infer<typeof SyncCommandSchema>;
+
+export const CreateSyncCommandRequestSchema = z.object({
+  targetDeviceId: z.string().max(100).nullable().optional(),
+  kind: SyncCommandKindSchema,
+  payload: SyncCommandPayloadSchema,
+  fromDevice: z.string().trim().min(1).max(120).default("Web / Phone"),
+});
+export type CreateSyncCommandRequest = z.input<typeof CreateSyncCommandRequestSchema>;
+
+export const UpdateSyncCommandRequestSchema = z.object({
+  status: z.enum(["applied", "dismissed"]),
+});
+export type UpdateSyncCommandRequest = z.infer<typeof UpdateSyncCommandRequestSchema>;
+
+export const PairCodeResponseSchema = z.object({
+  code: z.string(),
+  expiresAt: z.string(),
+  companionPath: z.string(),
+});
+export type PairCodeResponse = z.infer<typeof PairCodeResponseSchema>;
+
+export const PairDeviceRequestSchema = z.object({
+  code: z.string().trim().min(4).max(32),
+  device: DeviceInfoSchema,
+});
+export type PairDeviceRequest = z.infer<typeof PairDeviceRequestSchema>;
+
+export const DeviceSyncStateResponseSchema = z.object({
+  devices: z.array(SyncedDeviceSchema),
+  commands: z.array(SyncCommandSchema),
+});
+export type DeviceSyncStateResponse = z.infer<typeof DeviceSyncStateResponseSchema>;

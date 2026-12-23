@@ -10,6 +10,7 @@ import { StatusBar } from "../components/StatusBar";
 import { Toaster } from "../components/Toaster";
 import { TitleBar } from "../components/TitleBar";
 import { useGlobalShortcuts } from "../hooks/useGlobalShortcuts";
+import { useDeviceSync } from "../hooks/useDeviceSync";
 import { useApplyTheme } from "../hooks/useTheme";
 import { useLayout } from "../stores/layout";
 import { ErrorBoundary } from "../app/ErrorBoundary";
@@ -30,6 +31,7 @@ const WORKSPACE_VIEWS: Record<WorkspaceId, LazyExoticComponent<ComponentType>> =
 export function AppShell() {
   const resolvedTheme = useApplyTheme();
   useGlobalShortcuts();
+  useDeviceSync();
   const active = useLayout((s) => s.activeWorkspace);
   const View = WORKSPACE_VIEWS[active] ?? WORKSPACE_VIEWS.chat;
 

@@ -78,7 +78,7 @@ describe("sync between PCs", () => {
     expect(raw.toString("latin1")).not.toContain("Kept");
     expect(await open(raw, "wrong passphrase")).toBeNull();
     const snapshot = (await open(raw, passphrase))!;
-    expect(Object.keys(snapshot).sort()).toEqual(["agents", "at", "conversations", "deletions", "device", "format", "projects", "skills"]);
+    expect(Object.keys(snapshot).sort()).toEqual(["agents", "at", "conversations", "deletions", "device", "format", "projects", "skills", "userMemories"]);
     expect(JSON.stringify(snapshot)).not.toMatch(/ownerId|password|secret/i);
 
     const other = on(laptop, await register(laptop, "someone@example.com"));
