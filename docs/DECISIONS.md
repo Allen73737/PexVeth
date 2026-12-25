@@ -320,3 +320,13 @@ accounts, models and approvals.
   token is stored as a digest for lookup and sealed for display, and can be renewed.
 - **Limits.** 50 steps, 15 minutes a run, 30 starts a minute per workflow, 1 MB per web answer, 200 runs
   kept per workflow, email checked every 5 minutes. Desktop only: steps act as the PC's owner.
+
+### D-033 · 2026-12-26 · Accepted: Studio's review and fix loop is driven by clicks, not autopilot
+Source control gains **Review and fix**: an AI review of the uncommitted changes (bugs, security, edge
+cases; style is ignored), the project's own test command, a fix proposal, and a commit message. Each step
+waits for a click: the review reads only, the test command is the user's own text (detected from
+package.json, Cargo.toml, go.mod, pyproject and others, then saved per folder) and runs in the terminal
+panel where it can be watched, and fixes are full-file proposals applied through the assistant's change
+history, so they can be undone. A fix may only touch files the model was shown; anything else is dropped.
+The loop stops offering fixes after five, so a model that can't fix something doesn't go round forever.
+It uses the chat's chosen model and paid setting, as the assistant does.

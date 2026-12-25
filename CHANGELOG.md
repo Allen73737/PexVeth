@@ -5,6 +5,11 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (Studio review and fix)
+- **Source control → Review and fix**: review your uncommitted changes with AI before committing, run the
+  project's tests (the command is found for you and can be changed), get a fix you apply with one click
+  and can undo, run the tests again, and have the commit message written for you.
+
 ### Added (workflows)
 - **Workflows**: build automations on a canvas, in the spirit of n8n. Start them by hand, on a schedule,
   from a secret webhook address, or when new email arrives. Steps can ask AI or one of your agents, call

@@ -1279,3 +1279,111 @@ button.studio-bar__item:hover,
   font-size: var(--pv-text-xs);
   color: var(--pv-text-2);
 }
+
+/* Review and fix (D-033) */
+.review {
+  margin: 0 0 var(--pv-space-3);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+  background: var(--pv-surface-1);
+}
+.review__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+  width: 100%;
+  padding: var(--pv-space-2) var(--pv-space-3);
+  border: 0;
+  background: none;
+  color: var(--pv-text);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.review__toggle .review__ok,
+.review__toggle .review__bad {
+  margin-left: auto;
+  font-size: var(--pv-text-xs);
+  font-weight: 400;
+}
+.review__body {
+  display: grid;
+  gap: var(--pv-space-3);
+  padding: 0 var(--pv-space-3) var(--pv-space-3);
+}
+.review__body .field {
+  margin: 0;
+}
+.review__result p,
+.review__fix p {
+  margin: 0 0 var(--pv-space-2);
+}
+.review__findings,
+.review__fix ul {
+  display: grid;
+  gap: var(--pv-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.review__findings li {
+  display: flex;
+  gap: var(--pv-space-2);
+  align-items: flex-start;
+}
+.review__findings p {
+  margin: 2px 0 0;
+  font-size: var(--pv-text-sm);
+}
+.review__sev {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--pv-radius-sm);
+  font-size: var(--pv-text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--pv-surface-3);
+  color: var(--pv-text-2);
+}
+.review__sev--high {
+  background: var(--pv-danger-subtle);
+  color: var(--pv-danger);
+}
+.review__sev--medium {
+  color: var(--pv-warning);
+}
+.review__file {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pv-accent);
+  font-family: var(--pv-font-code);
+  font-size: var(--pv-text-xs);
+  cursor: pointer;
+}
+.review__fix .review__file {
+  display: inline;
+}
+.review__ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--pv-accent);
+}
+.review__bad {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  color: var(--pv-danger);
+}
+.review__fix {
+  display: grid;
+  gap: var(--pv-space-2);
+  padding: var(--pv-space-3);
+  border: 1px solid var(--pv-border-strong);
+  border-radius: var(--pv-radius-md);
+}
