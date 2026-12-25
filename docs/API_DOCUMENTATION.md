@@ -286,6 +286,16 @@ key, 502 if Groq fails.
 | `POST /v1/sync/run` | none | `{ report: { devices, added, updated, deleted, unreadable } }` |
 | `DELETE /v1/sync` | none | 204; files already written stay |
 
+## Local models (D-031)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/local-models` | none | `{ available, running, version, hardware, installed, suggested, pulls }` |
+| `POST /v1/local-models/pull` | `{ name }` | 202; progress in `pulls`; 503 if Ollama isn't running; 403 outside the desktop app |
+| `POST /v1/local-models/pull/cancel` | `{ name }` | `{ ok }` |
+| `POST /v1/local-models/remove` | `{ name }` | `{ ok }`; 404 if not installed |
+| `POST /v1/local-models/benchmark` | `{ name }` | `{ tokensPerSecond, promptTokensPerSecond, loadSeconds, totalSeconds, onGpu }` from Ollama's timings |
+
 ## Storage (D-030)
 
 | Method & path | Body | Success |

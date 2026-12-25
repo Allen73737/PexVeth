@@ -6,7 +6,7 @@ import type { ThemePreference, WorkspaceId } from "@pexveth/shared-types";
  * UI layout preferences. Non-critical: persisted to localStorage and safe to lose.
  * Durable local settings belong in the runtime's SQLite store (see services/native.ts).
  */
-export type SettingsSectionId = "account" | "memory" | "appearance" | "background" | "providers" | "shortcuts" | "updates" | "sync" | "storage" | "diagnostics";
+export type SettingsSectionId = "account" | "memory" | "appearance" | "background" | "providers" | "local-models" | "shortcuts" | "updates" | "sync" | "storage" | "diagnostics";
 
 interface LayoutState {
   activeWorkspace: WorkspaceId;

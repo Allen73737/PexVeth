@@ -32,6 +32,7 @@ const SETTINGS: { id: SettingsSectionId; label: string }[] = [
   { id: "account", label: "Account" },
   { id: "appearance", label: "Appearance" },
   { id: "providers", label: "Providers and keys" },
+  { id: "local-models", label: "Local models (Ollama)" },
   { id: "shortcuts", label: "Keyboard shortcuts" },
   { id: "updates", label: "Updates" },
   { id: "sync", label: "Sync" },

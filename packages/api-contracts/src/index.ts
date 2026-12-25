@@ -60,6 +60,11 @@ export const API_PATHS = {
   storage: "/v1/storage",
   storageCompact: "/v1/storage/compact",
   storageAuditClear: "/v1/storage/audit/clear",
+  localModels: "/v1/local-models",
+  localModelPull: "/v1/local-models/pull",
+  localModelPullCancel: "/v1/local-models/pull/cancel",
+  localModelRemove: "/v1/local-models/remove",
+  localModelBenchmark: "/v1/local-models/benchmark",
   deviceSyncState: "/v1/device-sync/state",
   deviceSyncHeartbeat: "/v1/device-sync/heartbeat",
   deviceSyncPairCode: "/v1/device-sync/pair-code",
@@ -867,6 +872,73 @@ export type CompactStorageResponse = z.infer<typeof CompactStorageResponseSchema
 export const ACTIVITY_MIN_KEEP_DAYS = 30;
 export const ClearActivityRequestSchema = z.object({ olderThanDays: z.number().int().min(ACTIVITY_MIN_KEEP_DAYS).max(3_650) });
 export const ClearActivityResponseSchema = z.object({ removed: z.number().int().nonnegative() });
+
+// ---------------------------------------------------------------------------
+// Local models through Ollama on this PC (D-031).
+// ---------------------------------------------------------------------------
+
+/** gpu: fits the graphics card; cpu: runs on the processor, slower; too_big: not enough memory. */
+export const ModelFitSchema = z.enum(["gpu", "cpu", "too_big"]);
+export const LocalModelSchema = z.object({
+  name: z.string(),
+  sizeBytes: z.number(),
+  modifiedAt: z.string(),
+  family: z.string().nullable(),
+  parameters: z.string().nullable(),
+  quantization: z.string().nullable(),
+  /** In memory right now. */
+  loaded: z.boolean(),
+  onGpu: z.boolean(),
+  fit: ModelFitSchema,
+});
+export type LocalModel = z.infer<typeof LocalModelSchema>;
+export const SuggestedModelSchema = z.object({
+  name: z.string(),
+  label: z.string(),
+  about: z.string(),
+  /** Approximate default download size from the Ollama library. */
+  downloadBytes: z.number(),
+  kinds: z.array(z.enum(["chat", "code", "reasoning", "vision", "tools", "embedding"])),
+  installed: z.boolean(),
+  fit: ModelFitSchema,
+});
+export type SuggestedModel = z.infer<typeof SuggestedModelSchema>;
+export const PullProgressSchema = z.object({
+  name: z.string(),
+  status: z.enum(["starting", "preparing", "downloading", "done", "error"]),
+  completedBytes: z.number(),
+  totalBytes: z.number().nullable(),
+  error: z.string().nullable(),
+});
+export type PullProgress = z.infer<typeof PullProgressSchema>;
+export const LocalModelsStateSchema = z.object({
+  available: z.boolean(),
+  /** Ollama answered on this PC. */
+  running: z.boolean(),
+  version: z.string().nullable(),
+  hardware: z.object({
+    totalRamBytes: z.number(),
+    freeRamBytes: z.number(),
+    cpuThreads: z.number(),
+    gpuName: z.string().nullable(),
+    vramBytes: z.number().nullable(),
+  }),
+  installed: z.array(LocalModelSchema),
+  suggested: z.array(SuggestedModelSchema),
+  pulls: z.array(PullProgressSchema),
+});
+export type LocalModelsState = z.infer<typeof LocalModelsStateSchema>;
+export const LocalModelNameRequestSchema = z.object({ name: z.string().trim().min(1).max(200) });
+export const ModelBenchmarkSchema = z.object({
+  name: z.string(),
+  /** Answer speed measured by Ollama on this PC. */
+  tokensPerSecond: z.number(),
+  promptTokensPerSecond: z.number().nullable(),
+  loadSeconds: z.number().nullable(),
+  totalSeconds: z.number().nullable(),
+  onGpu: z.boolean(),
+});
+export type ModelBenchmark = z.infer<typeof ModelBenchmarkSchema>;
 
 // ---------------------------------------------------------------------------
 // Email and calendars agents may use (D-026).

@@ -22,11 +22,13 @@ import { registerVoiceRoutes } from "./api/routes/voice";
 import { Vault } from "./core/vault";
 import { registerSyncRoutes } from "./api/routes/sync";
 import { registerStorageRoutes } from "./api/routes/storage";
+import { registerLocalModelRoutes } from "./api/routes/local-models";
 import { registerDeviceSyncRoutes } from "./api/routes/device-sync";
 import { registerCompanionWebRoutes } from "./api/routes/companion-web";
 import { DeviceSyncService } from "./services/sync/device-sync";
 import { SyncService } from "./services/sync/service";
 import { StorageService } from "./services/storage/service";
+import { LocalModelService, type Hardware } from "./services/local-models/service";
 import { chooseSearch } from "./services/research/search";
 import { SemanticIndex } from "./services/project-management/semantic";
 import { registerConnectionRoutes } from "./api/routes/connections";
@@ -60,10 +62,12 @@ export interface AppDeps {
   connectionOptions?: ConnectionOptions;
   /** Tests read pages without the network. */
   fetchPage?: (url: string) => Promise<string>;
+  /** Tests: hardware facts for the local model manager instead of reading this PC. */
+  localModelHardware?: () => Promise<Hardware>;
 }
 
 /** Build the Fastify app without listening, so tests can use `app.inject()`. */
-export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl, connectionOptions, fetchPage }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl, connectionOptions, fetchPage, localModelHardware }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     bodyLimit: config.BODY_LIMIT_BYTES,
     requestIdHeader: false,
@@ -114,6 +118,11 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const registry = new ProviderRegistry(providers ?? providersFromConfig(config));
   const router = new ChatRouter(registry, routerOptions);
   registerAiRoutes(app, { auth, registry, router });
+  // Ollama on this PC. A finished download or removal refreshes the model list so chat sees it at once.
+  const localModels = new LocalModelService(config.OLLAMA_BASE_URL, mcpEnabled(config) && config.LOCAL_PROVIDERS, fetchImpl, localModelHardware, () => {
+    void registry.catalog({ refresh: true });
+  });
+  registerLocalModelRoutes(app, { auth, localModels });
   registerCompareRoutes(app, { auth, router });
   registerCouncilRoutes(app, { auth, router });
   const memories = new MemoryService(database.db);

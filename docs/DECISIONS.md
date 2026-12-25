@@ -292,3 +292,13 @@ reports the data files before and after, without the working log (`pg_wal`): Pos
 80 MB of that and reuses it, and PGlite can't change that limit while running, so counting it would make a
 compaction look as if it grew the folder. Clearing activity removes only the user's own entries, never the
 last 30 days, and records that it happened.
+
+### D-031 · 2026-12-25 · Accepted: Local models are managed through Ollama's own API
+Settings → Local models lists, downloads, removes and speed-tests models through Ollama on this PC
+(`/api/tags`, `/api/pull`, `/api/delete`, `/api/generate`) instead of bundling a model runtime, which
+would add gigabytes to the installer. Whether a model fits is estimated from its download size × 1.2 plus
+0.5 GB, against dedicated graphics memory (read from the display adapter registry keys, because WMI caps it
+at 4 GB) and total memory minus 2.5 GB for Windows. Suggested models show approximate sizes from the Ollama
+library; the real size comes from Ollama after the download. Speeds are Ollama's own timings, never
+estimates. PexVeth doesn't install Ollama itself; it shows the official download and the winget command.
+Downloads and removals change the PC, so they work only in the desktop app.

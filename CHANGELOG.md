@@ -5,6 +5,12 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (local models)
+- **Settings → Local models** shows this PC's memory and graphics card, and which models fit it.
+- Download suggested models (or any from the Ollama library) with live progress, stop a download, remove
+  a model, **Test speed** to measure answers a second on this PC, and **Use in chat** to switch to it.
+- If Ollama isn't installed, it shows the official download and the one-line install command.
+
 ### Added (storage)
 - **Settings → Storage** shows how much space PexVeth's database takes on this PC and what uses it:
   chats, images, agents, projects, search by meaning, memories, the API request log and the activity log.
