@@ -38,6 +38,8 @@ export const ID_PREFIXES = {
   connection: "con",
   syncCmd: "scm",
   pairCode: "prc",
+  workflow: "wfl",
+  workflowRun: "wfr",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 
@@ -56,6 +58,7 @@ export type WorkspaceId =
   | "api"
   | "projects"
   | "agents"
+  | "workflows"
   | "extensions"
   | "integrations"
   | "settings";

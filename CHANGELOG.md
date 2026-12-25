@@ -5,6 +5,14 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (workflows)
+- **Workflows**: build automations on a canvas, in the spirit of n8n. Start them by hand, on a schedule,
+  from a secret webhook address, or when new email arrives. Steps can ask AI or one of your agents, call
+  any web address, branch on a condition, shape data, wait, read your inbox, send email and post to chat.
+- Templates: morning inbox digest, website watcher, email triage, webhook to AI.
+- Every run is kept step by step with its results. Runs that need you (Ask me first, or an email to
+  someone not pre-approved) wait in Runs until you approve.
+
 ### Added (local models)
 - **Settings → Local models** shows this PC's memory and graphics card, and which models fit it.
 - Download suggested models (or any from the Ollama library) with live progress, stop a download, remove

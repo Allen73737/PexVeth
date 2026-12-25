@@ -286,6 +286,21 @@ key, 502 if Groq fails.
 | `POST /v1/sync/run` | none | `{ report: { devices, added, updated, deleted, unreadable } }` |
 | `DELETE /v1/sync` | none | 204; files already written stay |
 
+## Workflows (D-032)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/workflows` | none | `{ workflows, available }` |
+| `POST /v1/workflows` | `{ name, enabled, graph: { nodes, edges } }` | 201 `{ workflow }`; 400 for a graph with no or two triggers, a loop, or duplicate keys |
+| `GET / PUT / DELETE /v1/workflows/:id` | as above | `{ workflow }` / 204. HTTP header values are never returned; send `{ name, keep: true }` to keep one |
+| `POST /v1/workflows/:id/run` | `{ input }` | 202 `{ run }`; 429 after 30 starts in a minute |
+| `POST /v1/workflows/:id/hook[?renew=1]` | none | `{ url }` of the secret webhook address |
+| `GET /v1/workflows/:id/runs` | none | `{ runs }`, newest first, up to 50 |
+| `GET /v1/workflow-runs/:runId` | none | `{ run }` with every step's status and result |
+| `POST /v1/workflow-runs/:runId/decide` | `{ approve }` | `{ run }`; 409 if it isn't waiting |
+| `POST /v1/workflow-runs/:runId/cancel` | none | `{ run }` |
+| `POST or GET /hooks/:token` | any JSON (256 KB) | 202 `{ runId }`; 404 unknown, 409 turned off. No sign-in: the token is the key |
+
 ## Local models (D-031)
 
 | Method & path | Body | Success |

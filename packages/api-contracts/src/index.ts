@@ -65,6 +65,16 @@ export const API_PATHS = {
   localModelPullCancel: "/v1/local-models/pull/cancel",
   localModelRemove: "/v1/local-models/remove",
   localModelBenchmark: "/v1/local-models/benchmark",
+  workflows: "/v1/workflows",
+  workflow: "/v1/workflows/:workflowId",
+  workflowRunNow: "/v1/workflows/:workflowId/run",
+  workflowHook: "/v1/workflows/:workflowId/hook",
+  workflowRuns: "/v1/workflows/:workflowId/runs",
+  workflowRun: "/v1/workflow-runs/:runId",
+  workflowRunDecide: "/v1/workflow-runs/:runId/decide",
+  workflowRunCancel: "/v1/workflow-runs/:runId/cancel",
+  /** Starts a workflow from outside PexVeth. The token is the only key, so it is long and secret. */
+  hook: "/hooks/:token",
   deviceSyncState: "/v1/device-sync/state",
   deviceSyncHeartbeat: "/v1/device-sync/heartbeat",
   deviceSyncPairCode: "/v1/device-sync/pair-code",
@@ -939,6 +949,159 @@ export const ModelBenchmarkSchema = z.object({
   onGpu: z.boolean(),
 });
 export type ModelBenchmark = z.infer<typeof ModelBenchmarkSchema>;
+
+// ---------------------------------------------------------------------------
+// Workflows: triggers and steps joined on a canvas (D-032).
+// ---------------------------------------------------------------------------
+
+export const WORKFLOW_MAX_NODES = 50;
+/** Text with {{key.path}} placeholders filled from earlier steps, e.g. {{trigger.body.name}} or {{summary.text}}. */
+const tpl = (max = 20_000) => z.string().max(max);
+const NodeKeySchema = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "Use lowercase letters, digits and _");
+const base = { id: z.string().min(1).max(40), key: NodeKeySchema, name: z.string().trim().min(1).max(80), x: z.number(), y: z.number() };
+
+export const HttpHeaderSchema = z.object({
+  name: z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9-]+$/, "Letters, digits and - only"),
+  /** Sent only when setting or changing it. Saved values are sealed and never sent back. */
+  value: z.string().max(4_000).optional(),
+  /** The value is saved; leave it as it is. */
+  keep: z.boolean().optional(),
+});
+
+export const WorkflowNodeSchema = z.discriminatedUnion("type", [
+  z.object({ ...base, type: z.literal("trigger.manual"), config: z.object({}).default({}) }),
+  z.object({
+    ...base,
+    type: z.literal("trigger.schedule"),
+    config: z.discriminatedUnion("mode", [
+      z.object({ mode: z.literal("interval"), minutes: z.number().int().min(5).max(43_200) }),
+      /** Every day at this local time on this PC. */
+      z.object({ mode: z.literal("daily"), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:MM") }),
+    ]),
+  }),
+  z.object({ ...base, type: z.literal("trigger.webhook"), config: z.object({}).default({}) }),
+  z.object({
+    ...base,
+    type: z.literal("trigger.email"),
+    config: z.object({ account: z.string().max(200).optional(), from: z.string().max(200).optional(), subject: z.string().max(200).optional() }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("ai"),
+    config: z.object({ prompt: tpl().min(1), system: tpl(10_000).optional(), model: z.string().min(1).max(200).default("auto"), json: z.boolean().default(false) }),
+  }),
+  z.object({ ...base, type: z.literal("agent"), config: z.object({ agentId: z.string().min(1), prompt: tpl().min(1) }) }),
+  z.object({
+    ...base,
+    type: z.literal("http"),
+    config: z.object({
+      method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+      url: tpl(2_000).min(1),
+      headers: z.array(HttpHeaderSchema).max(20).default([]),
+      body: tpl(100_000).optional(),
+    }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("condition"),
+    config: z.object({
+      left: tpl(),
+      op: z.enum(["equals", "not_equals", "contains", "not_contains", "is_empty", "not_empty", "greater", "less", "matches"]),
+      right: tpl().default(""),
+    }),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("set"),
+    config: z.object({ fields: z.array(z.object({ key: z.string().trim().min(1).max(60), value: tpl() })).max(30), parseJson: z.boolean().default(false) }),
+  }),
+  z.object({ ...base, type: z.literal("approval"), config: z.object({ message: tpl(5_000).min(1) }) }),
+  z.object({ ...base, type: z.literal("wait"), config: z.object({ minutes: z.number().int().min(1).max(1_440) }) }),
+  z.object({
+    ...base,
+    type: z.literal("email.send"),
+    config: z.object({
+      account: z.string().max(200).optional(),
+      to: tpl(1_000).min(1),
+      subject: tpl(300).min(1),
+      body: tpl(50_000).min(1),
+      /** Sent without asking only when every recipient is on this list. Otherwise the run waits for approval. */
+      sendWithoutAsking: z.array(z.email()).max(20).default([]),
+    }),
+  }),
+  z.object({ ...base, type: z.literal("chat.post"), config: z.object({ title: tpl(120).min(1), content: tpl(50_000).min(1) }) }),
+  z.object({
+    ...base,
+    type: z.literal("email.list"),
+    config: z.object({
+      account: z.string().max(200).optional(),
+      unread: z.boolean().default(false),
+      from: z.string().max(200).optional(),
+      days: z.number().int().min(1).max(365).default(1),
+      limit: z.number().int().min(1).max(30).default(10),
+    }),
+  }),
+]);
+export type WorkflowNode = z.infer<typeof WorkflowNodeSchema>;
+export type WorkflowNodeType = WorkflowNode["type"];
+export const WorkflowEdgeSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  /** From a condition: which answer leads here. */
+  branch: z.enum(["true", "false"]).optional(),
+});
+export type WorkflowEdge = z.infer<typeof WorkflowEdgeSchema>;
+export const WorkflowGraphSchema = z.object({
+  nodes: z.array(WorkflowNodeSchema).min(1).max(WORKFLOW_MAX_NODES),
+  edges: z.array(WorkflowEdgeSchema).max(200),
+});
+export type WorkflowGraph = z.infer<typeof WorkflowGraphSchema>;
+
+export const WorkflowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  enabled: z.boolean(),
+  graph: WorkflowGraphSchema,
+  triggerType: z.enum(["manual", "schedule", "webhook", "email"]),
+  nextRunAt: z.string().nullable(),
+  lastRun: z.object({ id: z.string(), status: z.string(), startedAt: z.string() }).nullable(),
+  updatedAt: z.string(),
+});
+export type Workflow = z.infer<typeof WorkflowSchema>;
+export const SaveWorkflowRequestSchema = z.object({ name: z.string().trim().min(1).max(80), enabled: z.boolean().default(false), graph: WorkflowGraphSchema });
+export type SaveWorkflowRequest = z.infer<typeof SaveWorkflowRequestSchema>;
+export const WorkflowListResponseSchema = z.object({ workflows: z.array(WorkflowSchema), available: z.boolean() });
+export const WorkflowHookSchema = z.object({ url: z.string() });
+
+export const WorkflowStepSchema = z.object({
+  nodeId: z.string(),
+  status: z.enum(["succeeded", "failed", "skipped", "waiting"]),
+  output: z.unknown().optional(),
+  error: z.string().optional(),
+  /** What the user is asked to approve, shown in full. */
+  ask: z.string().optional(),
+  startedAt: z.string(),
+  finishedAt: z.string().optional(),
+});
+export type WorkflowStep = z.infer<typeof WorkflowStepSchema>;
+export const WorkflowRunSchema = z.object({
+  id: z.string(),
+  workflowId: z.string(),
+  status: z.enum(["running", "waiting", "succeeded", "failed", "cancelled"]),
+  trigger: z.enum(["manual", "schedule", "webhook", "email"]),
+  graph: WorkflowGraphSchema,
+  steps: z.array(WorkflowStepSchema),
+  resumeAt: z.string().nullable(),
+  error: z.string().nullable(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type WorkflowRun = z.infer<typeof WorkflowRunSchema>;
+export const WorkflowRunListResponseSchema = z.object({ runs: z.array(WorkflowRunSchema) });
+export const WorkflowResponseSchema = z.object({ workflow: WorkflowSchema });
+export const WorkflowRunResponseSchema = z.object({ run: WorkflowRunSchema });
+export const RunWorkflowRequestSchema = z.object({ input: z.record(z.string(), z.unknown()).default({}) });
+export const DecideWorkflowRunRequestSchema = z.object({ approve: z.boolean() });
 
 // ---------------------------------------------------------------------------
 // Email and calendars agents may use (D-026).

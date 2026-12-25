@@ -302,3 +302,21 @@ at 4 GB) and total memory minus 2.5 GB for Windows. Suggested models show approx
 library; the real size comes from Ollama after the download. Speeds are Ollama's own timings, never
 estimates. PexVeth doesn't install Ollama itself; it shows the official download and the winget command.
 Downloads and removals change the PC, so they work only in the desktop app.
+
+### D-032 · 2026-12-25 · Accepted: Workflows run inside the engine, step by step, and ask before acting for you
+Workflows are PexVeth's own automation builder in the spirit of n8n: a trigger (by hand, schedule, webhook,
+new email) and steps (AI, agent, web request, condition, set fields, wait, approval, read inbox, send email,
+post to chat) joined on a canvas. They run in the desktop engine, not a separate service, so they share its
+accounts, models and approvals.
+- **Each run keeps its place.** Steps run in dependency order; a run stores every step's result, so a wait
+  or an approval pauses it and it carries on later, even after a restart. A run uses the graph as it was
+  when it started.
+- **Nothing leaves without the usual consent.** Send email shows the whole letter and waits for a yes,
+  unless every recipient is on that step's own list. Ask me first pauses until answered. AI and agent
+  steps use free and local models only, because nobody is watching; agents answer without tools.
+- **Placeholders are text, never code.** `{{key.path}}` fills in earlier results; there is no code step,
+  because Node's `vm` is not a security boundary.
+- **Secrets stay sealed.** HTTP header values are sealed to the workflow and never sent back; the webhook
+  token is stored as a digest for lookup and sealed for display, and can be renewed.
+- **Limits.** 50 steps, 15 minutes a run, 30 starts a minute per workflow, 1 MB per web answer, 200 runs
+  kept per workflow, email checked every 5 minutes. Desktop only: steps act as the PC's owner.

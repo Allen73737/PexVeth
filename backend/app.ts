@@ -23,12 +23,14 @@ import { Vault } from "./core/vault";
 import { registerSyncRoutes } from "./api/routes/sync";
 import { registerStorageRoutes } from "./api/routes/storage";
 import { registerLocalModelRoutes } from "./api/routes/local-models";
+import { registerWorkflowRoutes } from "./api/routes/workflows";
 import { registerDeviceSyncRoutes } from "./api/routes/device-sync";
 import { registerCompanionWebRoutes } from "./api/routes/companion-web";
 import { DeviceSyncService } from "./services/sync/device-sync";
 import { SyncService } from "./services/sync/service";
 import { StorageService } from "./services/storage/service";
 import { LocalModelService, type Hardware } from "./services/local-models/service";
+import { WorkflowService } from "./services/workflows/service";
 import { chooseSearch } from "./services/research/search";
 import { SemanticIndex } from "./services/project-management/semantic";
 import { registerConnectionRoutes } from "./api/routes/connections";
@@ -163,6 +165,11 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
     every.unref();
     app.addHook("onClose", async () => clearInterval(every));
   }
+  // Automations (D-032). Desktop only: steps call web addresses and send email as the PC's owner.
+  const workflows = new WorkflowService({ db: database.db, vault, router, conversations, connections, ...(fetchImpl ? { fetchImpl } : {}), log: app.log }, mcpEnabled(config));
+  registerWorkflowRoutes(app, { auth, workflows });
+  if (config.NODE_ENV !== "test") workflows.startBackground();
+  app.addHook("onClose", () => workflows.stop());
   registerProjectRoutes(app, { auth, projects });
   registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });
   const keys = new ApiKeyService(database.db, config);

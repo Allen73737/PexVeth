@@ -80,6 +80,15 @@ export class ConnectionService {
     if (!gone.length) throw new AppError("not_found", "Connection not found");
   }
 
+  /** An email account to read or send from, by address, or the first one. For workflows (D-032). */
+  async mailbox(ownerId: string, account?: string): Promise<{ client: MailClient; account: string }> {
+    const rows = this.available ? await this.rows(ownerId, "email") : [];
+    if (!rows.length) throw new ToolInputError("No email account is connected. Connect one in Integrations.");
+    const row = account?.trim() ? rows.find((r) => r.detail.toLowerCase() === account.trim().toLowerCase()) : rows[0];
+    if (!row) throw new ToolInputError(`There is no connected account ${account}.`);
+    return { client: this.mail(this.open(row, MailSecret)), account: row.detail };
+  }
+
   private open<T>(row: Row, schema: z.ZodType<T>): T {
     const plain = this.vault.open(row.secret, row.id);
     if (plain === null) throw new ToolInputError(`The saved sign-in for ${row.name} can't be read on this PC. Ask the user to connect it again in Integrations.`);

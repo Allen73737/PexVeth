@@ -6,6 +6,7 @@ import "./styles/hub.css";
 import "./styles/agents.css";
 import "./styles/face.css";
 import "./styles/studio.css";
+import "./styles/workflows.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
