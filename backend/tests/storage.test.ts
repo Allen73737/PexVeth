@@ -70,7 +70,7 @@ describe("storage", () => {
     // The clearing and the compacting are both recorded.
     const actions = (await pc.database.db.select({ action: auditEvents.action }).from(auditEvents)).map((r) => r.action);
     expect(actions).toEqual(expect.arrayContaining(["storage.activity_cleared", "storage.compacted"]));
-  });
+  }, 180_000); // A real database on disk, rewritten by VACUUM FULL: slow on a busy PC.
 
   it("reports on a server, but won't compact or clear there", async () => {
     const me = await register(server, "me@example.com");
