@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import { REQUEST_ID_HEADER, REQUEST_ID_PATTERN } from "@pexveth/api-contracts";
@@ -25,6 +26,7 @@ import { registerStorageRoutes } from "./api/routes/storage";
 import { registerLocalModelRoutes } from "./api/routes/local-models";
 import { registerWorkflowRoutes } from "./api/routes/workflows";
 import { registerKnowledgeRoutes } from "./api/routes/knowledge";
+import { registerTunnelRoutes } from "./api/routes/tunnel";
 import { registerDeviceSyncRoutes } from "./api/routes/device-sync";
 import { registerCompanionWebRoutes } from "./api/routes/companion-web";
 import { DeviceSyncService } from "./services/sync/device-sync";
@@ -33,6 +35,8 @@ import { StorageService } from "./services/storage/service";
 import { LocalModelService, type Hardware } from "./services/local-models/service";
 import { WorkflowService } from "./services/workflows/service";
 import { KnowledgeService } from "./services/knowledge/service";
+import { TunnelService } from "./services/tunnel/service";
+import type { Forward } from "./services/tunnel/gateway";
 import { chooseSearch } from "./services/research/search";
 import { SemanticIndex } from "./services/project-management/semantic";
 import { registerConnectionRoutes } from "./api/routes/connections";
@@ -68,10 +72,13 @@ export interface AppDeps {
   fetchPage?: (url: string) => Promise<string>;
   /** Tests: hardware facts for the local model manager instead of reading this PC. */
   localModelHardware?: () => Promise<Hardware>;
+  /** Tests: where cloudflared is (a stand-in), instead of searching this PC. */
+  tunnelLocate?: () => Promise<string | null>;
+  tunnelLaunch?: (binary: string, args: string[]) => ChildProcess;
 }
 
 /** Build the Fastify app without listening, so tests can use `app.inject()`. */
-export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl, connectionOptions, fetchPage, localModelHardware }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl, connectionOptions, fetchPage, localModelHardware, tunnelLocate, tunnelLaunch }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     bodyLimit: config.BODY_LIMIT_BYTES,
     requestIdHeader: false,
@@ -174,6 +181,15 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   app.addHook("onClose", () => workflows.stop());
   // One search over everything (D-034). Folders are desktop only; in-app sources work everywhere.
   registerKnowledgeRoutes(app, { auth, knowledge: new KnowledgeService(database.db, registry, router, connections, mcpEnabled(config)) });
+  // Phone access through a Cloudflare quick tunnel (D-035). Its gateway passes a short list of routes to
+  // this same app in-process, so the engine's own port is never what the tunnel reaches.
+  const forward: Forward = async (req) => {
+    const res = await app.inject({ method: req.method as "GET", url: req.path, headers: req.headers, ...(req.body !== undefined ? { payload: req.body } : {}) });
+    return { status: res.statusCode, type: String(res.headers["content-type"] ?? "application/json"), body: res.body };
+  };
+  const tunnel = new TunnelService(mcpEnabled(config), forward, tunnelLocate, tunnelLaunch);
+  registerTunnelRoutes(app, { auth, tunnel });
+  app.addHook("onClose", async () => void (await tunnel.stop()));
   registerProjectRoutes(app, { auth, projects });
   registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });
   const keys = new ApiKeyService(database.db, config);

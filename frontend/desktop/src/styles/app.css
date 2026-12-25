@@ -709,3 +709,36 @@
 .local-models__gap {
   margin-top: var(--pv-space-6);
 }
+
+/* Settings → Sync → Phone access from anywhere (D-035) */
+.tunnel {
+  margin-bottom: var(--pv-space-6);
+}
+.tunnel .panel__title {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+}
+.tunnel__on {
+  display: flex;
+  gap: var(--pv-space-6);
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.tunnel__qr {
+  width: 200px;
+  height: 200px;
+  border-radius: var(--pv-radius-md);
+  background: #f5f5f0;
+  image-rendering: pixelated;
+}
+.tunnel__steps {
+  display: grid;
+  gap: var(--pv-space-3);
+  flex: 1;
+  min-width: 240px;
+}
+.tunnel__steps ol {
+  margin: 0;
+  padding-left: var(--pv-space-5);
+}

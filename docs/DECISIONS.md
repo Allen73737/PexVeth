@@ -342,3 +342,19 @@ online model receives every file's text, so the user must agree first and the en
 Email is searched live over IMAP rather than stored. Results from each place are merged by rank. **Answer**
 sends only the top results to the chat's chosen model and asks for [n] citations; it says so when the
 results don't hold the answer. Matched words come back marked «» and are shown as text, never HTML.
+
+### D-035 · 2026-12-26 · Accepted: Phone access through a Cloudflare quick tunnel, behind a gateway and our own encryption
+Settings → Sync → **Phone access from anywhere** starts cloudflared (installed by the user; PexVeth doesn't
+download programs) as a free quick tunnel: no account, a new trycloudflare.com address every start, off
+until turned on and stopped when PexVeth closes. The engine still listens only on 127.0.0.1.
+- **The tunnel reaches a gateway, not the engine.** A second listener on 127.0.0.1 serves the companion
+  page, `POST /x`, and (only if the user ticks it) workflow webhooks; everything else is 404. Through `/x`
+  only the companion's routes pass: pairing, token refresh, device sync, chats. No password sign-in, no
+  account creation, no settings, keys, files, terminals, workflows or the tunnel's own controls.
+- **End to end.** Each start makes a 32-byte key that lives in the engine's memory and in the QR code's
+  `#fragment`, which browsers never send. The page seals every request (method, path, token, body) with
+  AES-256-GCM; the gateway refuses anything it can't open, anything older than two minutes, and any
+  repeated nonce, so without the QR code nothing, not even pairing, gets through. Cloudflare sees only
+  sealed blobs posted to `/x`. It does serve the page's code, so this guards against reading, not against
+  a relay that rewrites the page; the KI says so.
+- **Pairing still applies.** A phone also needs a one-time pairing code, which the QR code can carry.

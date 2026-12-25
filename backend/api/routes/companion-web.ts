@@ -79,15 +79,44 @@ const COMPANION_HTML = `<!doctype html>
     return n;
   };
 
+  // Phone access through a tunnel (D-035): each request is sealed with the key from the QR code, which
+  // came in the #fragment and so never reached a server. Without a key (on this PC) requests go as they are.
+  const E2E_STORE = "pexveth.companion.e2e:" + location.host;
+  const frag = new URLSearchParams(location.hash.slice(1));
+  const fragKey = frag.get("k");
+  if (fragKey) {
+    localStorage.setItem(E2E_STORE, fragKey);
+    // The key leaves the address bar; a pairing code beside it stays.
+    frag.delete("k");
+    history.replaceState(null, "", location.pathname + location.search + (frag.toString() ? "#" + frag.toString() : ""));
+  }
+  const e2eKey = localStorage.getItem(E2E_STORE);
+  const AAD = new TextEncoder().encode("pexveth-tunnel-v1");
+  const toB64 = (buf) => { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return btoa(s).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, ""); };
+  const fromB64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  let cryptoKey = null;
+  const keyObj = async () => (cryptoKey ??= await crypto.subtle.importKey("raw", fromB64(e2eKey), "AES-GCM", false, ["encrypt", "decrypt"]));
+  const sealObj = async (v) => { const iv = crypto.getRandomValues(new Uint8Array(12)); const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: AAD }, await keyObj(), new TextEncoder().encode(JSON.stringify(v))); return { iv: toB64(iv), ct: toB64(ct) }; };
+  const openObj = async (o) => JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(o.iv), additionalData: AAD }, await keyObj(), fromB64(o.ct))));
+  async function call(path, opts = {}) {
+    if (!e2eKey) return fetch(path, opts);
+    const headers = opts.headers || {};
+    const env = { method: opts.method || "GET", path, auth: headers.authorization, body: opts.body, ts: Date.now(), nonce: toB64(crypto.getRandomValues(new Uint8Array(16))) };
+    const res = await fetch("/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(await sealObj(env)) });
+    if (!res.ok) return new Response(JSON.stringify({ error: { message: await res.text() } }), { status: res.status, headers: { "content-type": "application/json" } });
+    const r = await openObj(await res.json());
+    return new Response(r.status === 204 ? null : r.body, { status: r.status, headers: { "content-type": r.type } });
+  }
+
   const saveTokens = (t) => { state.tokens = t; if (t) localStorage.setItem(STORE, JSON.stringify(t)); else localStorage.removeItem(STORE); };
 
   async function api(path, opts = {}) {
     const headers = { "content-type": "application/json", ...(opts.headers || {}) };
     if (state.tokens?.accessToken) headers.authorization = "Bearer " + state.tokens.accessToken;
-    let res = await fetch(path, { ...opts, headers });
+    let res = await call(path, { ...opts, headers });
     if (res.status === 401 && state.tokens?.refreshToken && path !== "/v1/auth/refresh") {
-      const rr = await fetch("/v1/auth/refresh", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: state.tokens.refreshToken }) });
-      if (rr.ok) { const d = await rr.json(); saveTokens(d.tokens); headers.authorization = "Bearer " + d.tokens.accessToken; res = await fetch(path, { ...opts, headers }); }
+      const rr = await call("/v1/auth/refresh", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: state.tokens.refreshToken }) });
+      if (rr.ok) { const d = await rr.json(); saveTokens(d.tokens); headers.authorization = "Bearer " + d.tokens.accessToken; res = await call(path, { ...opts, headers }); }
       else { saveTokens(null); render(); throw new Error("Session expired"); }
     }
     if (!res.ok) {
@@ -121,7 +150,7 @@ const COMPANION_HTML = `<!doctype html>
 
     const pairBtn = el("button", { class: "primary", onclick: async () => {
       try {
-        const res = await fetch("/v1/device-sync/pair", {
+        const res = await call("/v1/device-sync/pair", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ code: codeInput.value.trim(), device: { name: nameInput.value.trim() || "Companion", platform: /Android/i.test(navigator.userAgent) ? "android" : "web" } }),
@@ -137,7 +166,7 @@ const COMPANION_HTML = `<!doctype html>
 
     const loginBtn = el("button", { onclick: async () => {
       try {
-        const res = await fetch("/v1/auth/login", {
+        const res = await call("/v1/auth/login", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ email: emailInput.value.trim(), password: passInput.value, device: { name: nameInput.value.trim() || "Companion", platform: /Android/i.test(navigator.userAgent) ? "android" : "web" } }),
@@ -158,12 +187,14 @@ const COMPANION_HTML = `<!doctype html>
         el("label", { class: "small", style: "display:block;margin-top:8px" }, "This device name"), nameInput,
         el("div", { class: "row" }, pairBtn),
       ),
-      el("div", { class: "card" },
-        el("h2", { style: "margin:0 0 6px;font-size:16px" }, "Or sign in with your account"),
-        emailInput, passInput,
-        el("div", { class: "row" }, loginBtn),
-        msg,
-      ),
+      e2eKey
+        ? el("div", { class: "card" }, el("p", { class: "muted" }, "Connected through an encrypted tunnel. Sign-in with a password works only on your PC; use a pairing code."), msg)
+        : el("div", { class: "card" },
+            el("h2", { style: "margin:0 0 6px;font-size:16px" }, "Or sign in with your account"),
+            emailInput, passInput,
+            el("div", { class: "row" }, loginBtn),
+            msg,
+          ),
     );
   }
 
@@ -213,7 +244,7 @@ const COMPANION_HTML = `<!doctype html>
         if (!text) return;
         sendBtn.disabled = true;
         try {
-          const res = await fetch("/v1/conversations/" + encodeURIComponent(state.activeChatId) + "/reply", {
+          const res = await call("/v1/conversations/" + encodeURIComponent(state.activeChatId) + "/reply", {
             method: "POST",
             headers: { "content-type": "application/json", authorization: "Bearer " + state.tokens.accessToken },
             body: JSON.stringify({ model: "auto", content: text }),

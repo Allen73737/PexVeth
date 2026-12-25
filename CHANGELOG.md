@@ -5,6 +5,14 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (phone access from anywhere)
+- **Settings → Sync → Phone access from anywhere**: turn on a free Cloudflare tunnel and scan a QR code to
+  use PexVeth's companion on your phone away from home, without Tailscale or opening your router.
+- Everything is encrypted between your phone and PC with a key in the QR code; Cloudflare can't read it.
+  Only chats, synced devices and coding hand-off are reachable from the phone.
+- Optionally let other services start your workflows' webhooks through the same address.
+- Needs Cloudflare's cloudflared program; the panel shows how to install it.
+
 ### Added (knowledge)
 - **Knowledge**: one search over your chats, projects, agent notes, memories, folders on your PC and,
   if you like, your inbox. Matching words are highlighted; click a chat to open it.

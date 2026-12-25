@@ -286,6 +286,18 @@ key, 502 if Groq fails.
 | `POST /v1/sync/run` | none | `{ report: { devices, added, updated, deleted, unreadable } }` |
 | `DELETE /v1/sync` | none | 204; files already written stay |
 
+## Phone access tunnel (D-035)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/tunnel` | none | `{ available, installed, state, url, phoneUrl, webhooks, error }`; `phoneUrl` holds the key after `#`; not cached |
+| `POST /v1/tunnel` | `{ webhooks? }` | the status once cloudflared gives an address; 503 if it isn't installed; 403 outside the desktop app |
+| `DELETE /v1/tunnel` | none | the status, off |
+
+Through the tunnel only the gateway answers: `GET /companion`, `POST /x` with `{ iv, ct }` (AES-256-GCM of
+`{ method, path, auth?, body?, ts, nonce }`, answered with the sealed `{ status, type, body }`), and, if allowed,
+`/hooks/:token`.
+
 ## Knowledge (D-034)
 
 | Method & path | Body | Success |

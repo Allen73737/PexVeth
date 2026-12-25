@@ -73,6 +73,7 @@ export const API_PATHS = {
   workflowRun: "/v1/workflow-runs/:runId",
   workflowRunDecide: "/v1/workflow-runs/:runId/decide",
   workflowRunCancel: "/v1/workflow-runs/:runId/cancel",
+  tunnel: "/v1/tunnel",
   knowledgeSearch: "/v1/knowledge/search",
   knowledgeAnswer: "/v1/knowledge/answer",
   knowledgeFolders: "/v1/knowledge/folders",
@@ -1170,6 +1171,24 @@ export const AddKnowledgeFolderRequestSchema = z.object({
 });
 export const UpdateKnowledgeFolderRequestSchema = AddKnowledgeFolderRequestSchema.omit({ path: true });
 export const KnowledgeFolderResponseSchema = z.object({ folder: KnowledgeFolderSchema });
+
+// ---------------------------------------------------------------------------
+// Phone access from anywhere through a Cloudflare quick tunnel (D-035).
+// ---------------------------------------------------------------------------
+
+export const TunnelStatusSchema = z.object({
+  available: z.boolean(),
+  /** cloudflared was found on this PC. */
+  installed: z.boolean(),
+  state: z.enum(["off", "starting", "on", "error"]),
+  url: z.string().nullable(),
+  /** The address to open on the phone, with the end-to-end key after #. Secret: shown as a QR code. */
+  phoneUrl: z.string().nullable(),
+  webhooks: z.boolean(),
+  error: z.string().nullable(),
+});
+export type TunnelStatus = z.infer<typeof TunnelStatusSchema>;
+export const StartTunnelRequestSchema = z.object({ webhooks: z.boolean().default(false) });
 
 // ---------------------------------------------------------------------------
 // Email and calendars agents may use (D-026).

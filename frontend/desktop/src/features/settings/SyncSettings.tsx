@@ -8,6 +8,7 @@ import { isNative } from "../../services/native";
 import { notify } from "../../stores/notifications";
 import { sessionActions } from "../../stores/session";
 import { DeviceSyncPanel } from "./DeviceSyncPanel";
+import { TunnelPanel } from "./TunnelPanel";
 
 const KEY = ["sync"];
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -59,6 +60,7 @@ export function SyncSettings() {
     <section>
       <h2 className="settings__title">Sync</h2>
       <DeviceSyncPanel />
+      <TunnelPanel />
       <h3 className="panel__title" style={{ marginBottom: 8 }}>Encrypted PC-to-PC folder sync</h3>
       {state.isPending ? (
         <Spinner label="Reading sync settings" />
