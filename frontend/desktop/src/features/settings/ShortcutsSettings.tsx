@@ -5,7 +5,8 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
     title: "Everywhere",
     items: [
       ["Ctrl+K", "Search or run a command"],
-      ["Ctrl+1 … Ctrl+8", "Go to Chat, Studio, API, Projects, Agents, Extensions, Integrations, Settings"],
+      ["Ctrl+1 … Ctrl+9", "Go to Chat, Studio, API, Projects, Agents, Workflows, Knowledge, Extensions, Integrations"],
+      ["Ctrl+0", "Go to Settings"],
       ["Ctrl+,", "Open Settings"],
       ["Esc", "Close a dialog or menu"],
     ],

@@ -5,6 +5,15 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (knowledge)
+- **Knowledge**: one search over your chats, projects, agent notes, memories, folders on your PC and,
+  if you like, your inbox. Matching words are highlighted; click a chat to open it.
+- **Answer** writes an answer from what was found, with [1], [2] links to each source.
+- Add folders of notes, documents or code. They're read on this PC and kept up to date when you press
+  refresh. Search them by meaning with a model on this PC, or an online one after you agree to send it
+  the files.
+- Settings moved to Ctrl+0 (Ctrl+, still works); Workflows and Knowledge are Ctrl+6 and Ctrl+7.
+
 ### Added (Studio review and fix)
 - **Source control → Review and fix**: review your uncommitted changes with AI before committing, run the
   project's tests (the command is found for you and can be changed), get a fix you apply with one click

@@ -40,6 +40,8 @@ export const ID_PREFIXES = {
   pairCode: "prc",
   workflow: "wfl",
   workflowRun: "wfr",
+  knowledgeFolder: "kfd",
+  knowledgeChunk: "kch",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 
@@ -59,6 +61,7 @@ export type WorkspaceId =
   | "projects"
   | "agents"
   | "workflows"
+  | "knowledge"
   | "extensions"
   | "integrations"
   | "settings";

@@ -24,6 +24,7 @@ const WORKSPACE_VIEWS: Record<WorkspaceId, LazyExoticComponent<ComponentType>> =
   projects: lazy(() => import("../features/projects")),
   agents: lazy(() => import("../features/agents")),
   workflows: lazy(() => import("../features/workflows")),
+  knowledge: lazy(() => import("../features/knowledge")),
   extensions: lazy(() => import("../features/extensions")),
   integrations: lazy(() => import("../features/integrations")),
   settings: lazy(() => import("../features/settings")),

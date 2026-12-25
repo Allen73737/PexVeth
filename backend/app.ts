@@ -24,6 +24,7 @@ import { registerSyncRoutes } from "./api/routes/sync";
 import { registerStorageRoutes } from "./api/routes/storage";
 import { registerLocalModelRoutes } from "./api/routes/local-models";
 import { registerWorkflowRoutes } from "./api/routes/workflows";
+import { registerKnowledgeRoutes } from "./api/routes/knowledge";
 import { registerDeviceSyncRoutes } from "./api/routes/device-sync";
 import { registerCompanionWebRoutes } from "./api/routes/companion-web";
 import { DeviceSyncService } from "./services/sync/device-sync";
@@ -31,6 +32,7 @@ import { SyncService } from "./services/sync/service";
 import { StorageService } from "./services/storage/service";
 import { LocalModelService, type Hardware } from "./services/local-models/service";
 import { WorkflowService } from "./services/workflows/service";
+import { KnowledgeService } from "./services/knowledge/service";
 import { chooseSearch } from "./services/research/search";
 import { SemanticIndex } from "./services/project-management/semantic";
 import { registerConnectionRoutes } from "./api/routes/connections";
@@ -170,6 +172,8 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   registerWorkflowRoutes(app, { auth, workflows });
   if (config.NODE_ENV !== "test") workflows.startBackground();
   app.addHook("onClose", () => workflows.stop());
+  // One search over everything (D-034). Folders are desktop only; in-app sources work everywhere.
+  registerKnowledgeRoutes(app, { auth, knowledge: new KnowledgeService(database.db, registry, router, connections, mcpEnabled(config)) });
   registerProjectRoutes(app, { auth, projects });
   registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });
   const keys = new ApiKeyService(database.db, config);

@@ -169,6 +169,13 @@
       "when": 1798219357682,
       "tag": "0023_workflows",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798224567699,
+      "tag": "0024_knowledge",
+      "breakpoints": true
     }
   ]
 }

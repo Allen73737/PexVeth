@@ -9,3 +9,4 @@ export * from "./connections";
 export * from "./sync";
 export * from "./memories";
 export * from "./workflows";
+export * from "./knowledge";

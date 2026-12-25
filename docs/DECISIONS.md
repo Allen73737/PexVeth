@@ -330,3 +330,15 @@ panel where it can be watched, and fixes are full-file proposals applied through
 history, so they can be undone. A fix may only touch files the model was shown; anything else is dropped.
 The loop stops offering fixes after five, so a model that can't fix something doesn't go round forever.
 It uses the chat's chosen model and paid setting, as the assistant does.
+
+### D-034 · 2026-12-26 · Accepted: Knowledge searches in place, indexes only folders, and asks before files leave the PC
+**Knowledge** is one search over chats, project files and notes, agent notes, memories, folders the user
+adds, and (when ticked) the inbox. Data already in the database is searched where it is, with Postgres
+full-text search, so results are always current and nothing is copied that a deletion could leave behind.
+Folders are read by the engine on this PC into `knowledge_chunks` with a stored keyword index; files are
+read again only when their time changes, dependency and build folders are skipped, and whole drives and
+Windows folders are refused. Search by meaning is per folder: a model on this PC needs nothing, but an
+online model receives every file's text, so the user must agree first and the engine refuses without it.
+Email is searched live over IMAP rather than stored. Results from each place are merged by rank. **Answer**
+sends only the top results to the chat's chosen model and asks for [n] citations; it says so when the
+results don't hold the answer. Matched words come back marked «» and are shown as text, never HTML.

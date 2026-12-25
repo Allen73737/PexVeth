@@ -73,6 +73,11 @@ export const API_PATHS = {
   workflowRun: "/v1/workflow-runs/:runId",
   workflowRunDecide: "/v1/workflow-runs/:runId/decide",
   workflowRunCancel: "/v1/workflow-runs/:runId/cancel",
+  knowledgeSearch: "/v1/knowledge/search",
+  knowledgeAnswer: "/v1/knowledge/answer",
+  knowledgeFolders: "/v1/knowledge/folders",
+  knowledgeFolder: "/v1/knowledge/folders/:folderId",
+  knowledgeFolderReindex: "/v1/knowledge/folders/:folderId/reindex",
   /** Starts a workflow from outside PexVeth. The token is the only key, so it is long and secret. */
   hook: "/hooks/:token",
   deviceSyncState: "/v1/device-sync/state",
@@ -1102,6 +1107,69 @@ export const WorkflowResponseSchema = z.object({ workflow: WorkflowSchema });
 export const WorkflowRunResponseSchema = z.object({ run: WorkflowRunSchema });
 export const RunWorkflowRequestSchema = z.object({ input: z.record(z.string(), z.unknown()).default({}) });
 export const DecideWorkflowRunRequestSchema = z.object({ approve: z.boolean() });
+
+// ---------------------------------------------------------------------------
+// Knowledge: one search over everything PexVeth knows, with sources (D-034).
+// ---------------------------------------------------------------------------
+
+export const KNOWLEDGE_SOURCES = ["chats", "projects", "notes", "memories", "folders", "email"] as const;
+export type KnowledgeSource = (typeof KNOWLEDGE_SOURCES)[number];
+export const KnowledgeSearchRequestSchema = z.object({
+  query: z.string().trim().min(2).max(500),
+  sources: z.array(z.enum(KNOWLEDGE_SOURCES)).min(1).default(["chats", "projects", "notes", "memories", "folders"]),
+  limit: z.number().int().min(1).max(50).default(20),
+});
+export type KnowledgeSearchRequest = z.infer<typeof KnowledgeSearchRequestSchema>;
+export const KnowledgeHitSchema = z.object({
+  id: z.string(),
+  source: z.enum(KNOWLEDGE_SOURCES),
+  title: z.string(),
+  /** Text around the match. Matched words are wrapped in «» for highlighting. */
+  snippet: z.string(),
+  /** Where it is, to open it. */
+  ref: z.object({
+    conversationId: z.string().optional(),
+    projectId: z.string().optional(),
+    agentId: z.string().optional(),
+    folderId: z.string().optional(),
+    path: z.string().optional(),
+    line: z.number().optional(),
+    emailUid: z.number().optional(),
+    account: z.string().optional(),
+  }),
+  at: z.string().nullable(),
+  /** How it matched: words, meaning, or both. */
+  match: z.enum(["keyword", "meaning", "both"]),
+});
+export type KnowledgeHit = z.infer<typeof KnowledgeHitSchema>;
+export const KnowledgeSearchResponseSchema = z.object({ hits: z.array(KnowledgeHitSchema), problems: z.array(z.string()) });
+export type KnowledgeSearchResponse = z.infer<typeof KnowledgeSearchResponseSchema>;
+export const KnowledgeAnswerRequestSchema = KnowledgeSearchRequestSchema.extend({ model: z.string().min(1).max(200).default("auto"), allowPaid: z.boolean().default(false) });
+export const KnowledgeAnswerResponseSchema = z.object({ answer: z.string(), hits: z.array(KnowledgeHitSchema), model: z.string().nullable(), problems: z.array(z.string()) });
+export type KnowledgeAnswerResponse = z.infer<typeof KnowledgeAnswerResponseSchema>;
+
+export const KnowledgeFolderSchema = z.object({
+  id: z.string(),
+  path: z.string(),
+  name: z.string(),
+  status: z.enum(["indexing", "ready", "error"]),
+  error: z.string().nullable(),
+  fileCount: z.number(),
+  chunkCount: z.number(),
+  embeddingModel: z.string().nullable(),
+  cloudConsent: z.boolean(),
+  indexedAt: z.string().nullable(),
+});
+export type KnowledgeFolder = z.infer<typeof KnowledgeFolderSchema>;
+export const KnowledgeFolderListResponseSchema = z.object({ folders: z.array(KnowledgeFolderSchema), available: z.boolean() });
+export const AddKnowledgeFolderRequestSchema = z.object({
+  path: z.string().trim().min(3).max(1_000),
+  embeddingModel: z.string().min(1).max(200).nullable().default(null),
+  /** Required to use a cloud embedding model: file text is sent to that provider. */
+  cloudConsent: z.boolean().default(false),
+});
+export const UpdateKnowledgeFolderRequestSchema = AddKnowledgeFolderRequestSchema.omit({ path: true });
+export const KnowledgeFolderResponseSchema = z.object({ folder: KnowledgeFolderSchema });
 
 // ---------------------------------------------------------------------------
 // Email and calendars agents may use (D-026).

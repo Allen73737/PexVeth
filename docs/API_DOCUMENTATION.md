@@ -286,6 +286,18 @@ key, 502 if Groq fails.
 | `POST /v1/sync/run` | none | `{ report: { devices, added, updated, deleted, unreadable } }` |
 | `DELETE /v1/sync` | none | 204; files already written stay |
 
+## Knowledge (D-034)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `POST /v1/knowledge/search` | `{ query, sources?, limit? }` | `{ hits: [{ id, source, title, snippet, ref, at, match }], problems }`; snippets mark matches with «» |
+| `POST /v1/knowledge/answer` | as search, plus `{ model, allowPaid }` | `{ answer, hits, model, problems }`; the answer cites hits as [n] |
+| `GET /v1/knowledge/folders` | none | `{ folders, available }` |
+| `POST /v1/knowledge/folders` | `{ path, embeddingModel?, cloudConsent? }` | 201 `{ folder }`; 400 for a drive, a Windows folder, or an online model without consent; 403 outside the desktop app |
+| `PATCH /v1/knowledge/folders/:id` | `{ embeddingModel, cloudConsent }` | `{ folder }`; a new model re-reads the folder |
+| `POST /v1/knowledge/folders/:id/reindex` | none | `{ folder }` |
+| `DELETE /v1/knowledge/folders/:id` | none | 204 |
+
 ## Workflows (D-032)
 
 | Method & path | Body | Success |
