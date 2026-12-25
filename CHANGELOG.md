@@ -5,6 +5,12 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (storage)
+- **Settings → Storage** shows how much space PexVeth's database takes on this PC and what uses it:
+  chats, images, agents, projects, search by meaning, memories, the API request log and the activity log.
+- **Compact now** gives the space left by deleted chats and projects back to Windows, and says how much.
+- **Clear old activity** removes activity-log entries older than 30 days, 90 days or a year, after asking.
+
 ### Added (working in the background)
 - **Settings → Background**: keep schedules, reminders and your desktop agent going when you close the
   window, with an icon next to the clock to open or quit PexVeth. It can also start quietly with Windows.

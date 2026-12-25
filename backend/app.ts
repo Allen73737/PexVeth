@@ -21,10 +21,12 @@ import { registerAgentRoutes } from "./api/routes/agents";
 import { registerVoiceRoutes } from "./api/routes/voice";
 import { Vault } from "./core/vault";
 import { registerSyncRoutes } from "./api/routes/sync";
+import { registerStorageRoutes } from "./api/routes/storage";
 import { registerDeviceSyncRoutes } from "./api/routes/device-sync";
 import { registerCompanionWebRoutes } from "./api/routes/companion-web";
 import { DeviceSyncService } from "./services/sync/device-sync";
 import { SyncService } from "./services/sync/service";
+import { StorageService } from "./services/storage/service";
 import { chooseSearch } from "./services/research/search";
 import { SemanticIndex } from "./services/project-management/semantic";
 import { registerConnectionRoutes } from "./api/routes/connections";
@@ -137,6 +139,8 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   // Files on this PC: the desktop engine only, like MCP.
   const sync = new SyncService(database.db, vault, mcpEnabled(config));
   registerSyncRoutes(app, { auth, sync });
+  const pgliteDir = database.driver === "pglite" && !config.PGLITE_DATA_DIR.startsWith("memory://") ? config.PGLITE_DATA_DIR : null;
+  registerStorageRoutes(app, { auth, storage: new StorageService(database.db, mcpEnabled(config), pgliteDir) });
   // Live cross-device handoff + mobile/web Companion app (works on both desktop and server).
   const deviceSync = new DeviceSyncService(database.db);
   registerDeviceSyncRoutes(app, { auth, deviceSync });

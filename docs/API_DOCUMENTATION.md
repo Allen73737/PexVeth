@@ -286,6 +286,14 @@ key, 502 if Groq fails.
 | `POST /v1/sync/run` | none | `{ report: { devices, added, updated, deleted, unreadable } }` |
 | `DELETE /v1/sync` | none | 204; files already written stay |
 
+## Storage (D-030)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/storage` | none | `{ available, usage: [{ category, items, bytes }], diskBytes, logBytes, oldestActivity }`; sizes are for the signed-in account, `diskBytes` is the whole folder (null on a server) |
+| `POST /v1/storage/compact` | none | `{ beforeBytes, afterBytes }` of the data files without the working log; 403 outside the desktop app, 409 while already compacting |
+| `POST /v1/storage/audit/clear` | `{ olderThanDays (30–3650) }` | `{ removed }`; only the caller's entries; 403 outside the desktop app |
+
 ## Email and calendar (D-026)
 
 | Method & path | Body | Success |

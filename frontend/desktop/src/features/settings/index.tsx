@@ -1,4 +1,4 @@
-import { Activity, Brain, CloudDownload, Cpu, Keyboard, Monitor, Moon, MoonStar, Palette, Sun, UserRound } from "lucide-react";
+import { Activity, Brain, HardDrive, CloudDownload, Cpu, Keyboard, Monitor, Moon, MoonStar, Palette, Sun, UserRound } from "lucide-react";
 import type { ThemePreference } from "@pexveth/shared-types";
 import { Spinner, StatusDot } from "@pexveth/shared-ui";
 import { BACKEND_URL } from "../../services/backend";
@@ -10,6 +10,7 @@ import { BackgroundSettings } from "./BackgroundSettings";
 import { MemorySettings } from "./MemorySettings";
 import { ProvidersSettings } from "./ProvidersSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
+import { StorageSettings } from "./StorageSettings";
 import { SyncSettings } from "./SyncSettings";
 import { RefreshCcw } from "lucide-react";
 import { UpdatesSettings } from "./UpdatesSettings";
@@ -24,6 +25,7 @@ const SECTIONS: { id: SettingsSectionId; label: string; icon: typeof Sun }[] = [
   { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
   { id: "updates", label: "Updates", icon: CloudDownload },
   { id: "sync", label: "Sync", icon: RefreshCcw },
+  { id: "storage", label: "Storage", icon: HardDrive },
   { id: "diagnostics", label: "Diagnostics", icon: Activity },
 ];
 
@@ -60,6 +62,7 @@ export default function SettingsWorkspace() {
         {section === "shortcuts" && <ShortcutsSettings />}
         {section === "updates" && <UpdatesSettings />}
         {section === "sync" && <SyncSettings />}
+        {section === "storage" && <StorageSettings />}
         {section === "diagnostics" && <DiagnosticsSettings />}
       </div>
     </div>

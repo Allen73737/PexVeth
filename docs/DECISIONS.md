@@ -282,3 +282,13 @@ Windows service would need administrator rights and a second copy of every rule,
 agent's character. Start-up uses the user's own Run entry, written only by Rust. Quit shows the window
 first, so Studio can ask about unsaved files. A single-instance lock keeps a second start from opening the
 same database.
+
+### D-030 · 2026-12-25 · Accepted: Storage shows real sizes and gives space back only on request
+Settings → Storage lists what each kind of data takes for the signed-in account, measured with
+`pg_column_size` (the size as stored, compression included), plus the size of the database folder on disk.
+Compacting (`VACUUM FULL`) and clearing old activity are buttons, never automatic, and only in the desktop
+app, where the database belongs to the PC's owner; a server reports sizes but refuses both. Compacting
+reports the data files before and after, without the working log (`pg_wal`): Postgres keeps up to about
+80 MB of that and reuses it, and PGlite can't change that limit while running, so counting it would make a
+compaction look as if it grew the folder. Clearing activity removes only the user's own entries, never the
+last 30 days, and records that it happened.

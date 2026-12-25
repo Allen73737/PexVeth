@@ -35,6 +35,7 @@ const SETTINGS: { id: SettingsSectionId; label: string }[] = [
   { id: "shortcuts", label: "Keyboard shortcuts" },
   { id: "updates", label: "Updates" },
   { id: "sync", label: "Sync" },
+  { id: "storage", label: "Storage" },
   { id: "background", label: "Background" },
   { id: "diagnostics", label: "Diagnostics" },
 ];

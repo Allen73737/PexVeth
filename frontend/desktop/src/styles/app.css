@@ -588,3 +588,57 @@
 .shell__main:focus {
   outline: none;
 }
+
+/* Settings → Storage (D-030) */
+.storage__total {
+  margin: 0 0 var(--pv-space-6);
+  font-size: var(--pv-text-md);
+}
+.storage__total strong {
+  font-family: var(--pv-font-display);
+  font-size: var(--pv-text-xl);
+  font-weight: 500;
+  color: var(--pv-text);
+}
+.storage__list {
+  display: grid;
+  gap: var(--pv-space-4);
+  margin: var(--pv-space-3) 0 var(--pv-space-3);
+  padding: 0;
+  list-style: none;
+}
+.storage__row {
+  display: grid;
+  gap: var(--pv-space-1);
+}
+.storage__head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--pv-space-4);
+}
+.storage__name {
+  font-weight: 500;
+}
+.storage__size {
+  font-variant-numeric: tabular-nums;
+  color: var(--pv-text-2);
+}
+.storage__bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--pv-surface-2);
+  overflow: hidden;
+}
+.storage__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--pv-accent);
+  transition: width var(--pv-dur) var(--pv-ease);
+}
+.storage__action {
+  margin-top: var(--pv-space-6);
+}
+.storage__action .muted {
+  margin-bottom: var(--pv-space-4);
+}

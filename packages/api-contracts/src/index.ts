@@ -57,6 +57,9 @@ export const API_PATHS = {
   agentReminder: "/v1/agents/reminders/:reminderId",
   sync: "/v1/sync",
   syncRun: "/v1/sync/run",
+  storage: "/v1/storage",
+  storageCompact: "/v1/storage/compact",
+  storageAuditClear: "/v1/storage/audit/clear",
   deviceSyncState: "/v1/device-sync/state",
   deviceSyncHeartbeat: "/v1/device-sync/heartbeat",
   deviceSyncPairCode: "/v1/device-sync/pair-code",
@@ -827,6 +830,43 @@ export const SetUpSyncRequestSchema = z.object({
   /** Every PC must use the same one. It can't be recovered. */
   passphrase: z.string().min(10, "Use at least 10 characters").max(500),
 });
+
+// ---------------------------------------------------------------------------
+// Storage: what uses space, compacting, clearing old activity (D-030).
+// ---------------------------------------------------------------------------
+
+export const STORAGE_CATEGORIES = ["chats", "images", "agents", "projects", "meaning", "memories", "apiLog", "activity", "other"] as const;
+export type StorageCategory = (typeof STORAGE_CATEGORIES)[number];
+export const StorageUsageSchema = z.object({
+  category: z.enum(STORAGE_CATEGORIES),
+  /** Rows counted for this account. */
+  items: z.number().int().nonnegative(),
+  /** Bytes the rows take inside the database (compressed size as stored). An estimate, not disk usage. */
+  bytes: z.number().int().nonnegative(),
+});
+export type StorageUsage = z.infer<typeof StorageUsageSchema>;
+export const StorageReportSchema = z.object({
+  /** Compacting and clearing activity work only in the desktop app. */
+  available: z.boolean(),
+  usage: z.array(StorageUsageSchema),
+  /** Size of the whole database folder on disk, every account included. Null when not known (server or in-memory). */
+  diskBytes: z.number().int().nonnegative().nullable(),
+  /**
+   * Part of diskBytes that is the database's working log (pg_wal). It is reused, not grown: Postgres keeps
+   * up to about 80 MB of it, so it does not shrink when data is deleted or compacted.
+   */
+  logBytes: z.number().int().nonnegative().nullable(),
+  /** Oldest activity entry for this account, if any. */
+  oldestActivity: z.string().nullable(),
+});
+export type StorageReport = z.infer<typeof StorageReportSchema>;
+/** Database files on disk without the working log, before and after compacting. Null when not known. */
+export const CompactStorageResponseSchema = z.object({ beforeBytes: z.number().int().nullable(), afterBytes: z.number().int().nullable() });
+export type CompactStorageResponse = z.infer<typeof CompactStorageResponseSchema>;
+/** Recent activity is kept so sign-ins and approvals stay checkable. */
+export const ACTIVITY_MIN_KEEP_DAYS = 30;
+export const ClearActivityRequestSchema = z.object({ olderThanDays: z.number().int().min(ACTIVITY_MIN_KEEP_DAYS).max(3_650) });
+export const ClearActivityResponseSchema = z.object({ removed: z.number().int().nonnegative() });
 
 // ---------------------------------------------------------------------------
 // Email and calendars agents may use (D-026).
