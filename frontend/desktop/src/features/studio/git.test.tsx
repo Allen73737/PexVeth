@@ -24,6 +24,7 @@ vi.mock("./native", async (orig) => {
       calls.push(["commit", message, stageAll]);
       return "";
     }),
+    gitRemote: vi.fn(async () => ({ name: null, url: null, upstream: null, ahead: 0, behind: 0 })),
     gitBranches: vi.fn(async () => [
       { name: "main", current: true },
       { name: "feature/x", current: false },

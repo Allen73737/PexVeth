@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Code2, Files, FolderOpen, GitBranch, PanelRight, Search, TerminalSquare, X } from "lucide-react";
+import { Code2, Files, FolderOpen, GitBranch, PanelRight, Search, TerminalSquare, Users, X } from "lucide-react";
 import { Button, IconButton, Kbd, SplitPane, Spinner } from "@pexveth/shared-ui";
 import { isNative } from "../../services/native";
 import { notify } from "../../stores/notifications";
@@ -8,6 +8,7 @@ import { Assistant } from "./Assistant";
 import { FileTree } from "./FileTree";
 import { GitPanel } from "./GitPanel";
 import { basename, errorMessage, forgetWorkspace, pickWorkspace, recentWorkspaces, type WorkspaceRoot } from "./native";
+import { RacePanel } from "./RacePanel";
 import { QuickOpen } from "./QuickOpen";
 import { SearchPanel } from "./SearchPanel";
 import { isDirty, useStudio, type SidebarView } from "./store";
@@ -96,6 +97,7 @@ const VIEWS: { id: SidebarView; label: string; icon: typeof Files }[] = [
   { id: "files", label: "Explorer", icon: Files },
   { id: "search", label: "Search", icon: Search },
   { id: "git", label: "Source control", icon: GitBranch },
+  { id: "race", label: "Agents side by side", icon: Users },
 ];
 
 function StudioShell({ root }: { root: WorkspaceRoot }) {
@@ -169,7 +171,7 @@ function StudioShell({ root }: { root: WorkspaceRoot }) {
           <X size={15} strokeWidth={1.6} />
         </IconButton>
       </div>
-      {sidebar === "files" ? <FileTree key={root.path} /> : sidebar === "search" ? <SearchPanel /> : <GitPanel />}
+      {sidebar === "files" ? <FileTree key={root.path} /> : sidebar === "search" ? <SearchPanel /> : sidebar === "race" ? <RacePanel /> : <GitPanel />}
     </div>
   );
 

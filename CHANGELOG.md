@@ -5,6 +5,17 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (push, pull and fetch)
+- Studio's **Source control** shows how far your branch is ahead of or behind the remote, and can check for
+  new commits, pull, and push. If both sides have new commits it merges them, and undoes the merge if it
+  conflicts. It never forces a push.
+
+### Added (agents side by side)
+- Studio's **Agents side by side** gives one task to up to four agents: AI coding tools you have installed,
+  or any chat model. Each works in its own copy of the project, on its own branch. Compare their changes,
+  merge the one you like and discard the rest.
+- Models can run your test command in their copy and get two tries to fix what fails, if you turn that on.
+
 ### Added (backup and restore)
 - **Settings → Backup**: an encrypted backup of your chats, projects, agents, skills, memories, workflows
   and model aliases, every day or when you press **Back up now**. Each one is read back and checked.

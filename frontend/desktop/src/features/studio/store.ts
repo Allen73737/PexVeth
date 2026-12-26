@@ -53,7 +53,7 @@ export interface TerminalRun {
   acceptsInput: boolean;
 }
 
-export type SidebarView = "files" | "search" | "git";
+export type SidebarView = "files" | "search" | "git" | "race";
 
 const MAX_OUTPUT_CHARS = 200_000;
 

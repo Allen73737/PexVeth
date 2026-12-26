@@ -136,7 +136,8 @@ pub fn recent(db: &LocalDb) -> Result<Vec<WorkspaceRoot>, WorkspaceError> {
     let trusted = load_list(db, TRUSTED_KEY)?;
     Ok(load_list(db, ROOTS_KEY)?
         .into_iter()
-        .filter(|p| Path::new(p).is_dir())
+        // Copies made for coding agents (git_sync.rs) are opened from their own panel.
+        .filter(|p| Path::new(p).is_dir() && !Path::new(p).parent().is_some_and(|d| d.to_string_lossy().ends_with(".worktrees")))
         .map(|p| WorkspaceRoot {
             name: display_name(Path::new(&p)),
             trusted: trusted.iter().any(|t| t.eq_ignore_ascii_case(&p)),

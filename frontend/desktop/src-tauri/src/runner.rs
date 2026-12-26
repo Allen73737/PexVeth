@@ -210,7 +210,7 @@ pub(crate) fn kill_tree(pid: u32) {
 
 // Git, run directly (no shell) with fixed arguments.
 
-fn git(cwd: &Path, args: &[&str]) -> Result<String, RunnerError> {
+pub(crate) fn git(cwd: &Path, args: &[&str]) -> Result<String, RunnerError> {
     let mut cmd = Command::new("git");
     cmd.args(args).current_dir(cwd).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
     #[cfg(windows)]

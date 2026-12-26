@@ -382,3 +382,19 @@ sealed them.
 projects and Knowledge. PDFs use pdf.js (through `unpdf`); the others are zip files of XML, unpacked with
 `fflate` and read directly. Macros, scripts and links are never run or followed. Limits: 20 MB a file, 150 MB
 unpacked, 1,000 pages, 500,000 cells. Text that had to be cut says so. There is no text recognition for scans.
+
+### D-039 · 2026-12-26 · Accepted: Studio pushes and pulls, but never by force
+Fetch, pull and push run Git directly in trusted folders, each after a click. A pull is fast-forward only
+unless both sides have commits, when the button says **Pull and merge**. A merge that conflicts is aborted,
+so files are never left half merged. There is no force push in the runtime at all. Signing in is left to Git
+(on Windows, Git Credential Manager); PexVeth neither asks for nor stores the password, and it removes
+credentials from addresses and error messages before showing them.
+
+### D-040 · 2026-12-26 · Accepted: Agents side by side work in Git worktrees beside the project
+Each agent gets a worktree in `<project>.worktrees/`, on an `agent/…` branch from the last commit, so it can't
+touch the user's files or another agent's. A copy inherits the project's trust, because it holds the same
+code. AI coding tools start in a terminal with the task typed but not sent: the tool may first be asking
+whether to trust the folder, and that answer is the user's. Chat models write files without asking, but only
+into their copy, and never over a file they weren't shown. A copy is not a sandbox: running tests runs the
+model's code on the PC, so it is off until ticked and says so. Merging makes one merge commit, or is undone
+if it conflicts. Only copies PexVeth made can be merged or deleted, and deleting asks first.
