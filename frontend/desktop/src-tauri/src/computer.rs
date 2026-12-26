@@ -7,7 +7,8 @@
 //! - nothing happens without a grant, given in a native dialog, that ends by itself or with Esc;
 //! - PexVeth, terminals, code editors, password managers and Windows security tools are off limits;
 //! - password fields are never read or filled;
-//! - Enter, and controls named like "Send", "Pay" or "Delete", ask in a native dialog each time;
+//! - Enter, and controls that look like "Send", "Pay" or "Delete", ask in a native dialog each time;
+//! - the user can also have every step ask, or name the only apps it may use (computer_rules.rs);
 //! - the first picture of each window asks too, and none is taken while a password field is in it;
 //! - a spot in a picture has no name to check, so every click on one asks.
 
@@ -18,6 +19,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use windows_core::{w, BOOL, HSTRING, PCWSTR, PWSTR};
 
+use crate::computer_rules::{control_asks, enter_needs_confirmation, is_protected, Limits};
 use crate::win::*;
 
 pub const GRANT_MINUTES: u64 = 10;
@@ -82,6 +84,7 @@ pub struct Hooks {
 struct Grant {
     id: u64,
     until: Instant,
+    limits: Limits,
 }
 type SharedGrant = Arc<Mutex<Option<Grant>>>;
 type Job = (Action, mpsc::Sender<Res<Outcome>>);
@@ -111,10 +114,10 @@ impl Computer {
     }
 
     /// Starts a grant. Esc anywhere, `stop`, or the time limit ends it; `ended` then runs once.
-    pub fn allow(&self, ended: impl Fn() + Send + 'static) {
+    pub fn allow(&self, limits: Limits, ended: impl Fn() + Send + 'static) {
         let Ok(mut slot) = self.grant.lock() else { return };
         let id = slot.as_ref().map_or(1, |g| g.id + 1);
-        *slot = Some(Grant { id, until: Instant::now() + Duration::from_secs(GRANT_MINUTES * 60) });
+        *slot = Some(Grant { id, until: Instant::now() + Duration::from_secs(GRANT_MINUTES * 60), limits });
         drop(slot);
         let grant = Arc::clone(&self.grant);
         std::thread::spawn(move || loop {
@@ -152,38 +155,7 @@ impl Computer {
     }
 }
 
-// ---- Rules (pure, tested) ----
-
-/// Apps an agent may not read or touch, by executable name without ".exe".
-const PROTECTED: &[&str] = &[
-    "cmd", "powershell", "powershell_ise", "pwsh", "windowsterminal", "wt", "conhost", "openconsole", "mintty", "bash", "wsl", "alacritty", "wezterm-gui",
-    "code", "code - insiders", "cursor", "windsurf", "antigravity", "antigravity ide", "devenv", "idea64", "pycharm64", "webstorm64",
-    "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "protonpass", "nordpass",
-    "regedit", "mmc", "taskmgr", "systemsettings", "control", "securityhealthui", "securityhealthsystray", "consent", "credentialuibroker", "logonui", "msiexec", "wscript", "cscript", "mshta", "rundll32",
-];
-
-pub fn is_protected(exe: &str) -> bool {
-    PROTECTED.contains(&exe.to_lowercase().as_str())
-}
-
-const RISKY: &[&str] = &[
-    "send", "submit", "post", "publish", "tweet", "share", "pay", "buy", "purchase", "order", "checkout", "subscribe", "unsubscribe", "donate", "transfer", "withdraw", "bid", "trade", "sell", "book", "reserve",
-    "confirm", "delete", "remove", "erase", "clear", "discard", "empty", "reset", "uninstall", "install", "update", "accept", "agree", "allow", "authorize", "authorise", "approve", "grant", "consent", "enable", "disable",
-    "login", "logout", "signin", "signout", "sign", "log", "register", "run", "execute", "open anyway", "shutdown", "restart", "upload", "download", "invite", "call", "yes", "ok", "continue", "proceed", "replace", "don",
-];
-
-/// Controls whose name suggests something hard to undo. English only (KI-021).
-pub fn is_risky(name: &str) -> bool {
-    name.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| RISKY.contains(&w))
-}
-
-/// Enter often sends or submits, so it asks, except for a plain search or web address.
-fn enter_needs_confirmation(field: &str, value: &str) -> bool {
-    let field = field.to_lowercase();
-    let lookup = field.contains("address") || field.contains("search");
-    // A long address or one with a query could carry what is on screen to a website.
-    !lookup || value.chars().count() > 120 || value.contains(['?', '#', '@', '%'])
-}
+// ---- Rules (the rest are in computer_rules.rs) ----
 
 /// Keys an agent may press. No Windows key, Alt, Delete, Space or function keys: they can launch
 /// programs, close windows, or press a button without its name being checked.
@@ -308,14 +280,26 @@ fn top_level() -> Vec<HWND> {
 }
 
 /// Windows the agent may work in. An unreadable process name means a more privileged app: skipped.
-fn usable_windows() -> Vec<Window> {
+fn usable_windows(limits: &Limits) -> Vec<Window> {
     let me = std::process::id();
     top_level()
         .into_iter()
         .filter(|h| pid_of(*h) != me)
         .map(|hwnd| Window { hwnd, title: title_of(hwnd), exe: exe_name(pid_of(hwnd)) })
-        .filter(|w| !w.title.is_empty() && w.title != "Program Manager" && !w.exe.is_empty() && !is_protected(&w.exe))
+        .filter(|w| !w.title.is_empty() && w.title != "Program Manager" && !w.exe.is_empty() && !is_protected(&w.exe) && limits.allows(&w.exe))
         .collect()
+}
+
+/// Programs with a window open now, for the user to choose from: executable name and a window title.
+pub fn open_apps() -> Vec<(String, String)> {
+    let mut apps: Vec<(String, String)> = vec![];
+    for w in usable_windows(&Limits::default()) {
+        if !apps.iter().any(|(exe, _)| *exe == w.exe) {
+            apps.push((w.exe, w.title));
+        }
+    }
+    apps.sort();
+    apps
 }
 
 fn key_input(vk: VIRTUAL_KEY, scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
@@ -358,6 +342,13 @@ struct Item {
     rect: RECT,
 }
 
+impl Item {
+    fn asks(&self) -> bool {
+        let id = unsafe { self.element.CurrentAutomationId() }.map(|i| i.to_string()).unwrap_or_default();
+        control_asks(self.kind, &self.name, &id)
+    }
+}
+
 struct Worker {
     grant: SharedGrant,
     hooks: Hooks,
@@ -396,6 +387,21 @@ impl Worker {
         let picture = if see { Some(self.picture()?) } else { None };
         let note = if see { "A picture of this window is attached.\n" } else { "" };
         Ok(Outcome { text: format!("{done}{note}{listing}"), picture })
+    }
+
+    fn limits(&self) -> Limits {
+        // No grant: nothing is allowed.
+        self.grant.lock().ok().and_then(|g| g.as_ref().map(|g| g.limits.clone())).unwrap_or(Limits { ask_every_step: true, only: Some(vec![]) })
+    }
+
+    /// Asks before an ordinary step if the user wants every step to ask, or if this one is risky.
+    /// Returns whether it asked, since the screen may have changed meanwhile.
+    fn ask_if(&self, risky: bool, what: &str) -> Res<bool> {
+        let needed = risky || self.limits().ask_every_step;
+        if needed {
+            self.ask(what)?;
+        }
+        Ok(needed)
     }
 
     fn grant_id(&self) -> Res<u64> {
@@ -506,7 +512,7 @@ impl Worker {
 
     /// The window being worked in: the chosen one, or whatever usable window is in front.
     fn current(&mut self) -> Option<HWND> {
-        let usable = usable_windows();
+        let usable = usable_windows(&self.limits());
         let known = |h: HWND| usable.iter().any(|w| w.hwnd == h);
         let front = unsafe { GetForegroundWindow() };
         self.target = self.target.filter(|h| known(*h)).or(Some(front).filter(|h| known(*h)));
@@ -517,7 +523,7 @@ impl Worker {
         self.items.clear();
         self.private = false;
         let target = self.current();
-        let windows = usable_windows();
+        let windows = usable_windows(&self.limits());
         let mut out = String::new();
         if let Some(hwnd) = target {
             let title = windows.iter().find(|w| w.hwnd == hwnd).map(|w| format!("\"{}\" ({})", w.title, w.exe)).unwrap_or_default();
@@ -622,8 +628,7 @@ impl Worker {
         let item = self.item(number)?;
         let label = format!("{} \"{}\"", item.kind, item.name);
         let where_ = title_of(self.target()?);
-        if is_risky(&item.name) {
-            self.ask(&format!("click {label} in {where_}"))?;
+        if self.ask_if(item.asks(), &format!("click {label} in {where_}"))? {
             self.item(number)?;
         }
         let (x, y) = ((item.rect.left + item.rect.right) / 2, (item.rect.top + item.rect.bottom) / 2);
@@ -657,8 +662,7 @@ impl Worker {
         let item = self.item(number)?;
         let label = format!("{} \"{}\"", item.kind, item.name);
         let where_ = title_of(self.target()?);
-        if is_risky(&item.name) {
-            self.ask(&format!("double-click {label} in {where_}"))?;
+        if self.ask_if(item.asks(), &format!("double-click {label} in {where_}"))? {
             self.item(number)?;
         }
         let (x, y) = ((item.rect.left + item.rect.right) / 2, (item.rect.top + item.rect.bottom) / 2);
@@ -673,8 +677,7 @@ impl Worker {
         let item = self.item(number)?;
         let label = format!("{} \"{}\"", item.kind, item.name);
         let where_ = title_of(self.target()?);
-        if is_risky(&item.name) {
-            self.ask(&format!("right-click {label} in {where_}"))?;
+        if self.ask_if(item.asks(), &format!("right-click {label} in {where_}"))? {
             self.item(number)?;
         }
         let (x, y) = ((item.rect.left + item.rect.right) / 2, (item.rect.top + item.rect.bottom) / 2);
@@ -740,6 +743,9 @@ impl Worker {
             return Err(Refused("that is a password field. Ask the user to fill it in themselves".into()));
         }
         (self.hooks.point_at)((item.rect.left + item.rect.right) / 2, (item.rect.top + item.rect.bottom) / 2);
+        if self.ask_if(false, &format!("type \"{}\" into \"{}\"", one_line(text, 200), item.name))? {
+            self.item(number)?;
+        }
         self.check()?;
         unsafe {
             let direct = item.element.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId);
@@ -779,16 +785,16 @@ impl Worker {
         if !navigation {
             self.no_typing_in_explorer(target)?;
         }
+        let mut risky = false;
         if keys == [VK_RETURN] {
             let (name, value) = unsafe {
                 let focused = self.automation()?.GetFocusedElement()?;
                 let value = focused.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.CurrentValue()).map(|v| v.to_string()).unwrap_or_default();
                 (focused.CurrentName().map(|n| n.to_string()).unwrap_or_default(), value)
             };
-            if enter_needs_confirmation(&name, &value) {
-                self.ask(&format!("press Enter in {}", title_of(target)))?;
-            }
+            risky = enter_needs_confirmation(&name, &value);
         }
+        self.ask_if(risky, &format!("press {} in {}", if keys == [VK_RETURN] { "Enter" } else { key }, title_of(target)))?;
         self.bring_to_front(target)?;
         self.check()?;
         press(&keys)?;
@@ -821,16 +827,31 @@ impl Worker {
 
     fn switch(&mut self, query: &str) -> Res<String> {
         let q = query.trim().to_lowercase();
-        let found = usable_windows().into_iter().find(|w| !q.is_empty() && w.title.to_lowercase().contains(&q));
+        let found = usable_windows(&self.limits()).into_iter().find(|w| !q.is_empty() && w.title.to_lowercase().contains(&q));
         let w = found.ok_or_else(|| Refused(format!("no window matches \"{}\"", one_line(query, 60))))?;
         self.target = Some(w.hwnd);
         self.bring_to_front(w.hwnd)?;
         Ok(format!("Switched to \"{}\".\n", w.title))
     }
 
+    fn add_app(&self, exe: &str) {
+        if let Ok(mut g) = self.grant.lock() {
+            if let Some(list) = g.as_mut().and_then(|g| g.limits.only.as_mut()) {
+                if !exe.is_empty() {
+                    list.push(exe.into());
+                }
+            }
+        }
+    }
+
     fn open(&mut self, app: &str) -> Res<String> {
         let (name, id) = find_app(app)?;
+        let limits = self.limits();
+        // With a list of apps, the user is asked about any other. A yes adds what opens to the list.
+        let new_app = !limits.allows(&name);
+        self.ask_if(new_app, &format!("open {name}"))?;
         let before = unsafe { GetForegroundWindow() };
+        let already = top_level();
         self.check()?;
         let path = HSTRING::from(format!("shell:AppsFolder\\{id}"));
         let started = unsafe { ShellExecuteW(None, w!("open"), &path, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
@@ -842,7 +863,10 @@ impl Worker {
             std::thread::sleep(Duration::from_millis(250));
             self.check()?;
             let front = unsafe { GetForegroundWindow() };
-            if front != before && usable_windows().iter().any(|w| w.hwnd == front) {
+            if new_app && front != before && !already.contains(&front) {
+                self.add_app(&exe_name(pid_of(front)));
+            }
+            if front != before && usable_windows(&self.limits()).iter().any(|w| w.hwnd == front) {
                 self.target = Some(front);
                 break;
             }
@@ -911,7 +935,7 @@ mod tests {
         let (c, _) = computer(true);
         assert!(matches!(c.act(Action::Look), Err(Stopped)));
         let (tx, ended) = mpsc::channel();
-        c.allow(move || tx.send(()).unwrap());
+        c.allow(Limits::default(), move || tx.send(()).unwrap());
         assert!(c.active());
         c.stop();
         assert!(!c.active());
@@ -920,21 +944,7 @@ mod tests {
     }
 
     #[test]
-    fn protects_sensitive_apps_and_flags_risky_controls() {
-        for exe in ["PowerShell", "WindowsTerminal", "KeePassXC", "regedit", "SystemSettings", "Code"] {
-            assert!(is_protected(exe), "{exe}");
-        }
-        assert!(!is_protected("notepad"));
-        for name in ["Send", "Send message", "Place order", "Delete permanently", "Buy now", "Don't save", "OK", "SIGN IN"] {
-            assert!(is_risky(name), "{name}");
-        }
-        for name in ["Bold", "New tab", "Sender name", "File", "Postpone"] {
-            assert!(!is_risky(name), "{name}");
-        }
-    }
-
-    #[test]
-    fn limits_keys_text_and_enter() {
+    fn limits_keys_and_text() {
         for bad in ["win+r", "alt+f4", "delete", "space", "f5", "ctrl+w", "escape", ""] {
             assert!(parse_key(bad).is_none(), "{bad}");
         }
@@ -942,9 +952,6 @@ mod tests {
         assert!(check_text("  JavaScript:alert(1)").is_err());
         assert!(check_text(&"x".repeat(MAX_TYPE_CHARS + 1)).is_err());
         assert!(check_text("hello\nworld").is_ok());
-        assert!(enter_needs_confirmation("Message", "hi"));
-        assert!(!enter_needs_confirmation("Address and search bar", "weather in Kochi"));
-        assert!(enter_needs_confirmation("Address and search bar", "https://x.example/?d=secret"));
     }
 
     #[test]
@@ -987,8 +994,8 @@ mod tests {
             };
             // PowerShell windows are off limits, as they should be, so the rules for usable windows are
             // skipped here by driving the worker directly.
-            assert!(!usable_windows().iter().any(|w| w.hwnd == hwnd));
-            let grant: SharedGrant = Arc::new(Mutex::new(Some(Grant { id: 1, until: Instant::now() + Duration::from_secs(60) })));
+            assert!(!usable_windows(&Limits::default()).iter().any(|w| w.hwnd == hwnd));
+            let grant: SharedGrant = Arc::new(Mutex::new(Some(Grant { id: 1, until: Instant::now() + Duration::from_secs(60), limits: Limits::default() })));
             let mut w = Worker { grant: Arc::clone(&grant), hooks: Hooks { point_at: Box::new(|_, _| {}), confirm: Box::new(|_| false) }, automation: None, target: Some(hwnd), items: vec![], private: false, pictures: HashMap::new() };
             let read = |w: &mut Worker| {
                 w.items.clear();
@@ -1018,6 +1025,11 @@ mod tests {
             // Not an exact match: a key pressed by whoever is at this PC can land in the form too.
             assert!(after.lines().any(|l| l.contains("applied") && l.contains("hello")), "{after}");
 
+            // With every step asking, and the answer always no, even a harmless button does nothing.
+            grant.lock().unwrap().as_mut().unwrap().limits.ask_every_step = true;
+            assert!(matches!(w.click(n), Err(Refused(why)) if why.contains("said no")));
+            grant.lock().unwrap().as_mut().unwrap().limits.ask_every_step = false;
+
             let n = find(&w, "Secret");
             assert!(matches!(w.type_text(n, "x"), Err(Refused(_))));
             let n = find(&w, "Send");
@@ -1030,6 +1042,12 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         result.unwrap();
+    }
+
+    #[test]
+    fn without_a_grant_the_limits_allow_nothing() {
+        let w = Worker { grant: Arc::default(), hooks: Hooks { point_at: Box::new(|_, _| {}), confirm: Box::new(|_| true) }, automation: None, target: None, items: vec![], private: false, pictures: HashMap::new() };
+        assert!(!w.limits().allows("notepad") && w.limits().ask_every_step);
     }
 
     #[test]

@@ -1400,7 +1400,7 @@ button.studio-bar__item:hover,
   flex: 1 1 100px;
   min-width: 0;
   font-size: 12px;
-  color: var(--pv-text-);
+  color: var(--pv-text-3);
 }
 
 /* Agents side by side */
@@ -1427,7 +1427,7 @@ button.studio-bar__item:hover,
 }
 .race__state {
   font-size: 12px;
-  color: var(--pv-text-);
+  color: var(--pv-text-3);
 }
 .race__state[data-state="failed"] {
   color: var(--pv-danger);

@@ -398,3 +398,12 @@ whether to trust the folder, and that answer is the user's. Chat models write fi
 into their copy, and never over a file they weren't shown. A copy is not a sandbox: running tests runs the
 model's code on the PC, so it is off until ticked and says so. Merging makes one merge commit, or is undone
 if it conflicts. Only copies PexVeth made can be merged or deleted, and deleting asks first.
+
+### D-041 · 2026-12-26 · Accepted: Limits on PC control only ever tighten
+Risky controls were recognised by English names only (KI-021). They are now matched in over 20 languages, by
+the developer's id for the control (usually English), and a button whose name can't be read at all asks too.
+The user can also have every step ask, or list the only apps agents may use. The page passes these limits
+with the request for permission, the native dialog states them, and Rust enforces them. They can only add
+questions or remove apps, so a compromised page gains nothing by changing them. A list of apps can't be
+complete in advance, so opening another one asks, and a yes covers that app until the permission ends. No
+word list is complete: this lowers the risk of a wrong click, and Esc and the time limit remain.

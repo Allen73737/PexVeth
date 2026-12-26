@@ -82,6 +82,7 @@ fn main() {
         "computer_grant",
         "computer_stop",
         "computer_act",
+        "computer_apps",
     ])))
     .expect("failed to run tauri-build");
 }

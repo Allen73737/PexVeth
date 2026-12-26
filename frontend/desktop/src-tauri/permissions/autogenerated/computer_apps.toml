@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-computer-apps"
+description = "Enables the computer_apps command without any pre-configured scope."
+commands.allow = ["computer_apps"]
+
+[[permission]]
+identifier = "deny-computer-apps"
+description = "Denies the computer_apps command without any pre-configured scope."
+commands.deny = ["computer_apps"]

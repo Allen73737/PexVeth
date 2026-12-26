@@ -1,4 +1,4 @@
-import { Activity, Brain, DatabaseBackup, HardDrive, Laptop, CloudDownload, Cpu, Keyboard, Monitor, Moon, MoonStar, Palette, Sun, UserRound } from "lucide-react";
+import { Activity, Brain, DatabaseBackup, HardDrive, Laptop, CloudDownload, Cpu, Keyboard, Monitor, Moon, MoonStar, MousePointerClick, Palette, Sun, UserRound } from "lucide-react";
 import type { ThemePreference } from "@pexveth/shared-types";
 import { Spinner, StatusDot } from "@pexveth/shared-ui";
 import { BACKEND_URL } from "../../services/backend";
@@ -8,6 +8,7 @@ import { useLayout, type SettingsSectionId } from "../../stores/layout";
 import { AccountSettings } from "../account/AccountSettings";
 import { BackupSettings } from "./BackupSettings";
 import { BackgroundSettings } from "./BackgroundSettings";
+import { ComputerSettings } from "./ComputerSettings";
 import { MemorySettings } from "./MemorySettings";
 import { ProvidersSettings } from "./ProvidersSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
@@ -23,6 +24,7 @@ const SECTIONS: { id: SettingsSectionId; label: string; icon: typeof Sun }[] = [
   { id: "memory", label: "Memory", icon: Brain },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "background", label: "Background", icon: MoonStar },
+  { id: "computer", label: "Agents on this PC", icon: MousePointerClick },
   { id: "providers", label: "Providers", icon: Cpu },
   { id: "local-models", label: "Local models", icon: Laptop },
   { id: "shortcuts", label: "Keyboard shortcuts", icon: Keyboard },
@@ -62,6 +64,7 @@ export default function SettingsWorkspace() {
         {section === "memory" && <MemorySettings />}
         {section === "appearance" && <AppearanceSettings />}
         {section === "background" && <BackgroundSettings />}
+        {section === "computer" && <ComputerSettings />}
         {section === "providers" && <ProvidersSettings />}
         {section === "local-models" && <LocalModelsSettings />}
         {section === "shortcuts" && <ShortcutsSettings />}
