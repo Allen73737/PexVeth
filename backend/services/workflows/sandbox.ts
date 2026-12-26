@@ -1,85 +1,101 @@
-import type { QuickJSWASMModule } from "quickjs-emscripten-core";
+import { existsSync } from "node:fs";
+import { Worker } from "node:worker_threads";
 import { StepError } from "./step-error";
 
 const TIMEOUT_MS = 2_000;
-const MEMORY_BYTES = 64 * 1024 * 1024;
-const STACK_BYTES = 512 * 1024;
-const MAX_LOG_CHARS = 10_000;
+/** What the thread gets beyond the limit to stop by itself, which gives a better message. */
+const GRACE_MS = 500;
+const START_MS = 20_000;
+const IDLE_MS = 30_000;
 
-let engine: Promise<QuickJSWASMModule> | null = null;
-/** Loaded on first use; most people's workflows have no code. */
-function load(): Promise<QuickJSWASMModule> {
-  engine ??= (async () => {
-    const [{ newQuickJSWASMModuleFromVariant }, variant] = await Promise.all([import("quickjs-emscripten-core"), import("@jitl/quickjs-singlefile-mjs-release-sync")]);
-    return newQuickJSWASMModuleFromVariant(variant.default);
-  })();
-  return engine;
+interface Reply {
+  json?: string;
+  logs: string;
+  error?: { name?: string; message?: string; stack?: string } | string;
+  late?: boolean;
+  crashed?: boolean;
+}
+
+/** From the sources it is beside this file; in both builds it is beside the server bundle. */
+const file = () => ["./sandbox-worker.mjs", "./sandbox-worker.js"].map((f) => new URL(f, import.meta.url)).find((u) => existsSync(u))!;
+
+let thread: Worker | null = null;
+let idle: NodeJS.Timeout | undefined;
+let queue: Promise<unknown> = Promise.resolve();
+
+/** The next message from the thread, or null after `ms`. */
+function next<T>(worker: Worker, ms: number): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    const done = (act: () => void) => {
+      clearTimeout(timer);
+      worker.off("message", onMessage).off("error", onError).off("exit", onExit);
+      act();
+    };
+    const onMessage = (m: T) => done(() => resolve(m));
+    const onError = (err: Error) => done(() => reject(err));
+    const onExit = () => done(() => reject(new Error("the sandbox closed")));
+    const timer = setTimeout(() => done(() => resolve(null)), ms);
+    worker.on("message", onMessage).on("error", onError).on("exit", onExit);
+  });
+}
+
+async function drop(): Promise<void> {
+  const old = thread;
+  thread = null;
+  await old?.terminate();
+}
+
+async function ready(): Promise<Worker> {
+  if (thread) return thread;
+  // None of the engine's environment goes along: it holds keys.
+  const worker = new Worker(file(), { env: {}, stdin: false });
+  thread = worker;
+  // It must never keep the engine from closing. Also catches a failure between runs.
+  worker.unref();
+  worker.on("error", () => thread === worker && (thread = null));
+  worker.on("exit", () => thread === worker && (thread = null));
+  if ((await next(worker, START_MS)) !== "ready") {
+    await drop();
+    throw new Error("the sandbox did not start");
+  }
+  return worker;
 }
 
 /**
- * Runs a workflow's JavaScript in QuickJS, a separate engine inside WebAssembly (D-044). It gets the
- * earlier steps' results as `data` and gives back what it returns. It has no files, network, timers or
- * modules, and nothing of the engine it runs in: the only thing passed in or out is JSON text.
+ * Runs a workflow's JavaScript in QuickJS, a separate engine inside WebAssembly, on a thread of its own
+ * (D-044). It gets the earlier steps' results as `data` and gives back what it returns. It has no files,
+ * network, timers or modules: the only thing passed in or out is JSON text. The engine keeps
+ * answering while code runs, and can end the thread whatever the code does.
  */
-export async function runCode(code: string, data: unknown, timeoutMs = TIMEOUT_MS): Promise<{ result: unknown; logs: string }> {
-  const quick = await load();
-  const runtime = quick.newRuntime();
-  let logs = "";
-  try {
-    runtime.setMemoryLimit(MEMORY_BYTES);
-    runtime.setMaxStackSize(STACK_BYTES);
-    const deadline = Date.now() + timeoutMs;
-    runtime.setInterruptHandler(() => Date.now() > deadline);
-    const vm = runtime.newContext();
+export function runCode(code: string, data: unknown, timeoutMs = TIMEOUT_MS): Promise<{ result: unknown; logs: string }> {
+  const job = queue.then(async () => {
+    clearTimeout(idle);
+    let reply: Reply | null;
     try {
-      const log = vm.newFunction("__log", (line) => {
-        if (logs.length < MAX_LOG_CHARS) logs += `${vm.getString(line).slice(0, MAX_LOG_CHARS - logs.length)}\n`;
-      });
-      vm.setProp(vm.global, "__log", log);
-      log.dispose();
-      const input = vm.newString(JSON.stringify(data ?? {}));
-      vm.setProp(vm.global, "__data", input);
-      input.dispose();
-      vm.unwrapResult(vm.evalCode(SETUP)).dispose();
-      // The code starts on its own line, so its line numbers are one more than the user's.
-      const ran = vm.evalCode(`__done((function (data) { "use strict";\n${code}\n})(__input))`, "step.js");
-      if (ran.error) {
-        const error = vm.dump(ran.error) as { name?: string; message?: string; stack?: string } | string;
-        ran.error.dispose();
-        throw new StepError(describe(error, Date.now() > deadline, timeoutMs));
-      }
-      const text = vm.dump(ran.value) as string | undefined;
-      ran.value.dispose();
-      return { result: text === undefined ? null : (JSON.parse(text) as unknown), logs: logs.trimEnd() };
-    } finally {
-      vm.dispose();
-    }
-  } catch (err) {
-    if (!(err instanceof StepError)) {
-      // The WebAssembly itself gave up, for example out of memory. Start clean next time.
-      engine = null;
+      const worker = await ready();
+      worker.postMessage({ code, data: JSON.stringify(data ?? {}), timeoutMs });
+      reply = await next<Reply>(worker, timeoutMs + GRACE_MS);
+    } catch {
+      await drop();
       throw new StepError("The code used too much memory or stopped unexpectedly.");
     }
-    throw err;
-  } finally {
-    if (engine) runtime.dispose();
-  }
+    const late = `The code ran for more than ${timeoutMs / 1000} seconds. Check for a loop or a pattern that never ends.`;
+    if (!reply || reply.crashed) {
+      await drop();
+      throw new StepError(reply ? "The code used too much memory or stopped unexpectedly." : late);
+    }
+    idle = setTimeout(() => void drop(), IDLE_MS);
+    idle.unref();
+    if (reply.error !== undefined) throw new StepError(reply.late ? late : describe(reply.error));
+    return { result: reply.json === undefined ? null : (JSON.parse(reply.json) as unknown), logs: reply.logs };
+  });
+  queue = job.catch(() => undefined);
+  return job;
 }
 
-const SETUP = `
-const __show = (v) => typeof v === "string" ? v : v instanceof Error ? String(v) : JSON.stringify(v) ?? String(v);
-globalThis.console = Object.fromEntries(["log", "info", "warn", "error"].map((k) => [k, (...a) => __log(a.map(__show).join(" "))]));
-globalThis.__input = JSON.parse(__data);
-delete globalThis.__data;
-globalThis.__done = (v) => {
-  if (v && typeof v.then === "function") throw new Error("Return a value, not a promise. There is nothing to wait for here.");
-  return JSON.stringify(v);
-};`;
-
-function describe(error: { name?: string; message?: string; stack?: string } | string, late: boolean, timeoutMs: number): string {
-  if (late) return `The code ran for more than ${timeoutMs / 1000} seconds. Check for a loop that never ends.`;
+function describe(error: NonNullable<Reply["error"]>): string {
   if (typeof error === "string") return `The code failed: ${error.slice(0, 500)}`;
-  const line = /step\.js:(\d+)/.exec(error.stack ?? "")?.[1];
+  const line = /step\.js:(\d+)/.exec(error?.stack ?? "")?.[1];
   const where = line && Number(line) > 1 ? ` (line ${Number(line) - 1})` : "";
-  return `The code failed${where}: ${(error.message ?? error.name ?? "unknown error").slice(0, 500)}`;
+  return `The code failed${where}: ${(error?.message ?? error?.name ?? "unknown error").slice(0, 500)}`;
 }

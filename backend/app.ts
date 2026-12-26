@@ -20,7 +20,10 @@ import { ModelAliasService } from "./services/api-key-management/aliases";
 import { registerSkillRoutes } from "./api/routes/skills";
 import { registerMcpRoutes } from "./api/routes/mcp";
 import { registerAgentRoutes } from "./api/routes/agents";
+import { registerLabRoutes } from "./api/routes/lab";
+import { LabService } from "./services/lab/service";
 import { registerImageRoutes } from "./api/routes/images";
+import { CodeCompleter } from "./services/ai-router/complete";
 import { ImageService } from "./services/images/service";
 import { registerVoiceRoutes } from "./api/routes/voice";
 import { Vault } from "./core/vault";
@@ -133,7 +136,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
 
   const registry = new ProviderRegistry(providers ?? providersFromConfig(config));
   const router = new ChatRouter(registry, routerOptions);
-  registerAiRoutes(app, { auth, registry, router });
+  registerAiRoutes(app, { auth, registry, router, completer: new CodeCompleter(router, config.OLLAMA_BASE_URL, fetchImpl) });
   // Ollama on this PC. A finished download or removal refreshes the model list so chat sees it at once.
   const localModels = new LocalModelService(config.OLLAMA_BASE_URL, mcpEnabled(config) && config.LOCAL_PROVIDERS, fetchImpl, localModelHardware, () => {
     void registry.catalog({ refresh: true });
@@ -215,6 +218,10 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   registerDocumentRoutes(app, { auth });
   registerProjectRoutes(app, { auth, projects });
   registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });
+  // Test prompts scored on several models (D-046).
+  const lab = new LabService({ db: database.db, registry, router, log: app.log, ...(routerOptions?.sleep ? { sleep: routerOptions.sleep } : {}) });
+  registerLabRoutes(app, { auth, lab });
+  app.addHook("onClose", () => lab.close());
   const keys = new ApiKeyService(database.db, config);
   registerApiKeyRoutes(app, { auth, keys });
   const aliases = new ModelAliasService(database.db);

@@ -5,6 +5,17 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (suggestions while typing)
+- Studio can suggest code as you type. **Tab** takes a suggestion, **Ctrl+→** one word, **Esc** dismisses it.
+  It is off until you turn it on in the bottom bar, where you choose the model: the quickest free one, or one
+  on this PC so your code never leaves it. Files that hold keys, such as `.env`, are never sent.
+
+### Added (model test lab)
+- **Model test lab** in API: write your own prompts and what a good answer is, run them on up to eight models,
+  and see quality, typical time and cost side by side, with every answer. Answers are marked by exact rules
+  or by a model that isn't told whose answer it is reading. Save the resulting order as an alias in one click.
+  Tests are part of encrypted backups.
+
 ### Added (pictures)
 - **Picture** in Chat: describe a picture and get one, square, wide or tall. Save it, or say what to change.
   It uses Stable Diffusion WebUI on this PC (free), Cloudflare, or your custom endpoint's image model, and

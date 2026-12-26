@@ -5,6 +5,7 @@ import { Button, IconButton, Kbd, SplitPane, Spinner } from "@pexveth/shared-ui"
 import { isNative } from "../../services/native";
 import { notify } from "../../stores/notifications";
 import { Assistant } from "./Assistant";
+import { CompletionMenu } from "./CompletionMenu";
 import { FileTree } from "./FileTree";
 import { GitPanel } from "./GitPanel";
 import { basename, errorMessage, forgetWorkspace, pickWorkspace, recentWorkspaces, type WorkspaceRoot } from "./native";
@@ -186,6 +187,7 @@ function StudioShell({ root }: { root: WorkspaceRoot }) {
         <button type="button" className="studio-bar__item" aria-pressed={terminalOpen} onClick={() => useStudio.getState().setTerminalOpen(!terminalOpen)}>
           <TerminalSquare size={13} strokeWidth={1.6} aria-hidden /> Terminal <Kbd keys="Ctrl+`" />
         </button>
+        <CompletionMenu />
         <span className="studio-bar__spacer" />
         {tabs.some(isDirty) && <span className="studio-bar__item studio-bar__item--warn">{tabs.filter(isDirty).length} unsaved</span>}
         {!assistantOpen && (

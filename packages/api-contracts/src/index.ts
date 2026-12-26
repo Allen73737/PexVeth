@@ -39,6 +39,7 @@ export const API_PATHS = {
   models: "/v1/models",
   embeddingModels: "/v1/models/embeddings",
   chatStream: "/v1/chat/stream",
+  completeCode: "/v1/code/complete",
   chatCompare: "/v1/chat/compare",
   chatCouncil: "/v1/chat/council",
   routerMetrics: "/v1/router/metrics",
@@ -57,6 +58,11 @@ export const API_PATHS = {
   skills: "/v1/skills",
   skill: "/v1/skills/:skillId",
   voiceTranscribe: "/v1/voice/transcribe",
+  labSets: "/v1/lab/sets",
+  labSet: "/v1/lab/sets/:setId",
+  labSetRuns: "/v1/lab/sets/:setId/runs",
+  labRun: "/v1/lab/runs/:runId",
+  labRunStop: "/v1/lab/runs/:runId/stop",
   pictureMakers: "/v1/pictures/makers",
   conversationPicture: "/v1/conversations/:conversationId/picture",
   agents: "/v1/agents",
@@ -1570,3 +1576,5 @@ export * from "./common";
 export * from "./account";
 export * from "./documents";
 export * from "./pictures";
+export * from "./lab";
+export * from "./completion";

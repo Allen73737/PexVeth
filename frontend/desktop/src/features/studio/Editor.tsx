@@ -25,6 +25,8 @@ import {
   rectangularSelection,
 } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
+import { completeCode } from "./completion";
+import { ghostText } from "./ghost";
 
 /** Brand-aligned syntax colours: lime accent, warm neutrals, no blue/cyan/violet. */
 const highlight = HighlightStyle.define([
@@ -122,6 +124,7 @@ export function Editor({ path, value, onChange, onSave, onSelectionChange, revea
       highlightActiveLine(),
       highlightSelectionMatches(),
       search({ top: true }),
+      ghostText((before, after, signal) => completeCode(path, before, after, signal)),
       keymap.of([
         { key: "Mod-s", preventDefault: true, run: () => (callbacks.current.onSave(), true) },
         ...closeBracketsKeymap,

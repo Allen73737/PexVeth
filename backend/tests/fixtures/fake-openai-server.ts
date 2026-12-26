@@ -34,7 +34,8 @@ const sse = (obj: unknown) => `data: ${JSON.stringify(obj)}\n\n`;
 const chunk = (text: string) => sse({ id: "cmpl_1", choices: [{ delta: { content: text }, finish_reason: null }] });
 
 export async function startFakeProvider(options: { flakyOnce?: string[] } = {}): Promise<FakeProvider> {
-  const app: FastifyInstance = Fastify({ logger: false });
+  // Close at once: a cancelled request can leave a connection that never carried anything, kept for 72 s.
+  const app: FastifyInstance = Fastify({ logger: false, forceCloseConnections: true });
   const calls: FakeProvider["calls"] = [];
   const flaky = new Set(options.flakyOnce ?? []);
 
@@ -96,7 +97,10 @@ export async function startFakeProvider(options: { flakyOnce?: string[] } = {}):
     }
 
     // "SAY <text>" makes the model answer with exactly that text.
-    const say = typeof lastUser?.content === "string" ? /^SAY (.*)$/s.exec(lastUser.content)?.[1] : undefined;
+    // Asked to mark an answer in the test lab, it likes greetings.
+    const marking = String(body.messages[0]?.content).startsWith("You mark one answer");
+    const verdict = marking ? (/<answer>\nHello/.test(String(lastUser?.content)) ? '{"why":"It greets.","score":9}' : '{"why":"No greeting.","score":1}') : undefined;
+    const say = verdict ?? (typeof lastUser?.content === "string" ? /^SAY (.*)$/s.exec(lastUser.content)?.[1] : undefined);
     if (say && body.stream) {
       reply.raw.writeHead(200, { "content-type": "text/event-stream" });
       reply.raw.write(chunk(say));

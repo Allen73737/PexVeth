@@ -5,6 +5,7 @@
  *   frontend/desktop/src-tauri/runtime/
  *     node.exe                     the Node.js runtime running this script (MIT, LICENSE copied)
  *     backend/server.mjs           backend bundle (tsup.desktop.config.ts)
+ *     backend/sandbox-worker.mjs   the thread that runs workflow code (D-044)
  *     backend/migrations/          SQL migrations
  *     backend/node_modules/@electric-sql/pglite/   embedded PostgreSQL (WASM)
  *

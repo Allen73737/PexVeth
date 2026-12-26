@@ -273,6 +273,17 @@ model and tools; `model` and `tools` in the reply request are ignored.
 adds the request and the picture to the chat (201). `source` is a data: URL to change, for makers with `edits`.
 If no picture was made, nothing is stored.
 
+### Model test lab (D-046)
+
+`GET/POST /v1/lab/sets`, `PUT/DELETE /v1/lab/sets/:id` keep tests `{ name, instructions?, cases: [{ id, prompt, check: { type, value } }] }`
+with `type` one of `contains`, `equals`, `matches`, `json`, `judge`. `POST /v1/lab/sets/:id/runs { models, judge?, tries? }`
+answers 202 at once; read `GET /v1/lab/runs/:id` for answers as they arrive, or `POST /v1/lab/runs/:id/stop`. One run at a time.
+
+### Inline completion (D-047)
+
+`POST /v1/code/complete { path, prefix, suffix, context?, model?, allowPaid? }` returns `{ text, model }`: what to insert
+at the cursor, or an empty `text` for nothing.
+
 ### Computer use (D-019) and voice (D-020)
 
 An agent whose `tools` include `computer` is offered `use_computer` when the reply request has

@@ -1,16 +1,17 @@
 import type { FastifyInstance } from "fastify";
-import { API_PATHS, ChatStreamRequestSchema, type ModelListResponse, type ProviderListResponse, type RouterMetric } from "@pexveth/api-contracts";
+import { API_PATHS, ChatStreamRequestSchema, CompleteCodeRequestSchema, type ModelListResponse, type ProviderListResponse, type RouterMetric } from "@pexveth/api-contracts";
 import { ProviderError } from "@pexveth/provider-contracts";
 import type { AuthService } from "../../auth/service";
 import { AppError } from "../../core/errors";
 import type { ProviderRegistry } from "../../providers/registry";
 import { formatModelRef, type ChatRouter, type RouteRequest } from "../../providers/router";
+import type { CodeCompleter } from "../../services/ai-router/complete";
 import { streamChatToSse } from "../chat-stream";
 import { parseBody, requireAuth } from "./auth";
 
 export function registerAiRoutes(
   app: FastifyInstance,
-  deps: { auth: AuthService; registry: ProviderRegistry; router: ChatRouter },
+  deps: { auth: AuthService; registry: ProviderRegistry; router: ChatRouter; completer: CodeCompleter },
 ): void {
   const guard = { preHandler: requireAuth(deps.auth) };
 
@@ -68,6 +69,18 @@ export function registerAiRoutes(
   app.get(API_PATHS.routerMetrics, guard, async (): Promise<{ metrics: RouterMetric[] }> => ({
     metrics: deps.router.metrics(),
   }));
+
+  app.post(API_PATHS.completeCode, guard, async (request, reply) => {
+    const body = parseBody(CompleteCodeRequestSchema, request.body);
+    const abort = new AbortController();
+    reply.raw.on("close", () => abort.abort());
+    try {
+      return await deps.completer.complete(body, request.id, abort.signal);
+    } catch (err) {
+      if (err instanceof ProviderError) throw new AppError(err.kind === "rate_limited" ? "rate_limited" : err.kind === "not_found" || err.kind === "invalid_request" ? "not_found" : "upstream_error", err.message);
+      throw err;
+    }
+  });
 
   app.post(API_PATHS.chatStream, guard, async (request, reply) => {
     const body = parseBody(ChatStreamRequestSchema, request.body);

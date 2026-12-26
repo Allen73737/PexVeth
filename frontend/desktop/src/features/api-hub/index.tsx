@@ -15,6 +15,7 @@ import { notify } from "../../stores/notifications";
 import { sessionActions, useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
 import { AliasesPanel } from "./Aliases";
+import { LabPanel } from "./Lab";
 import { PlaygroundPanel } from "./Playground";
 
 const keys = { list: ["api-keys"] as const, usage: (days: number) => ["usage", days] as const };
@@ -76,6 +77,7 @@ export default function ApiHubWorkspace() {
       <KeysPanel />
       <AliasesPanel />
       <PlaygroundPanel />
+      <LabPanel />
       <UsagePanel />
     </div>
   );

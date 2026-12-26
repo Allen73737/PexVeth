@@ -10,3 +10,4 @@ export * from "./sync";
 export * from "./memories";
 export * from "./workflows";
 export * from "./knowledge";
+export * from "./lab";

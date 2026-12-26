@@ -43,6 +43,8 @@ export const ID_PREFIXES = {
   knowledgeFolder: "kfd",
   knowledgeChunk: "kch",
   recovery: "rcv",
+  labSet: "lbs",
+  labRun: "lbr",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 

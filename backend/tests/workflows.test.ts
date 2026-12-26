@@ -317,6 +317,9 @@ describe("code and repeats", () => {
     expect((await runCode("return [typeof process, typeof require, typeof fetch, typeof globalThis.setTimeout, typeof WebAssembly];", {})).result).toEqual(Array(5).fill("undefined"));
     await expect(runCode("const x = 1;\nreturn data.missing.name;", {})).rejects.toThrow(/line 2/);
     await expect(runCode("for (;;) {}", {}, 100)).rejects.toThrow(/never ends/);
+    // Also inside one that backtracks for ever.
+    await expect(runCode("return /^(a+)+$/.test('a'.repeat(40) + '!');", {}, 100)).rejects.toThrow(/never ends/);
+    expect(await Promise.all([1, 2, 3].map((n) => runCode("return data.n;", { n })))).toEqual([1, 2, 3].map((n) => ({ result: n, logs: "" })));
     await expect(runCode("return import('fs');", {})).rejects.toThrow();
     await expect(runCode("return new Uint8Array(1e8).length;", {})).rejects.toThrow(/memory/);
     // Still well after a run that used everything up, and nothing leaks from one run to the next.
