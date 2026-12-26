@@ -69,7 +69,7 @@ function listen(): Promise<unknown> {
 /** A quick command can end before the app has told us its number. */
 let early: ({ id: number } & ({ data: string } | { code: number | null }))[] = [];
 
-export type SidebarView = "files" | "search" | "git" | "race";
+export type SidebarView = "files" | "search" | "git" | "tests" | "race";
 
 const MAX_OUTPUT_CHARS = 200_000;
 

@@ -169,16 +169,20 @@ async function runModel(root: string, dir: string, ref: string, task: string, te
   }
 }
 
-/** Runs one command in a copy and collects its output. */
-export async function runCommand(dir: string, command: string, signal: AbortSignal): Promise<{ code: number | null; output: string }> {
+/** Runs one command in a copy, or in `inside` it, and collects its output. */
+export async function runCommand(dir: string, command: string, signal: AbortSignal, inside = "", keep = 50_000): Promise<{ code: number | null; output: string; stdout: string }> {
   // Listening starts first, because a quick command can end before its id arrives.
   const out = new Map<number, string>();
+  const main = new Map<number, string>();
   const ended = new Map<number, number | null>();
   let id: number | null = null;
   let finish: () => void = () => {};
   const over = new Promise<void>((r) => (finish = r));
   const off = await onProcessEvents(
-    (e) => out.set(e.id, ((out.get(e.id) ?? "") + e.data).slice(-50_000)),
+    (e) => {
+      out.set(e.id, ((out.get(e.id) ?? "") + e.data).slice(-keep));
+      if (e.stream === "stdout") main.set(e.id, ((main.get(e.id) ?? "") + e.data).slice(-keep));
+    },
     (e) => {
       ended.set(e.id, e.code);
       if (e.id === id) finish();
@@ -188,7 +192,7 @@ export async function runCommand(dir: string, command: string, signal: AbortSign
   const either = AbortSignal.any([signal, timeout]);
   try {
     signal.throwIfAborted();
-    id = await spawnProcess(dir, command);
+    id = await spawnProcess(dir, command, inside);
     if (ended.has(id)) finish();
     const kill = () => {
       void killProcess(id!);
@@ -198,7 +202,7 @@ export async function runCommand(dir: string, command: string, signal: AbortSign
     else either.addEventListener("abort", kill, { once: true });
     await over;
     signal.throwIfAborted();
-    return { code: timeout.aborted ? null : (ended.get(id) ?? null), output: `${out.get(id) ?? ""}${timeout.aborted ? "\n[Stopped after 5 minutes]" : ""}` };
+    return { code: timeout.aborted ? null : (ended.get(id) ?? null), output: `${out.get(id) ?? ""}${timeout.aborted ? "\n[Stopped after 5 minutes]" : ""}`, stdout: main.get(id) ?? "" };
   } finally {
     off();
   }

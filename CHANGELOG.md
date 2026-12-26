@@ -5,6 +5,11 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (tests in Studio)
+- A **Tests** panel finds the folder's Vitest, Jest, pytest, Cargo and Go tests, runs them, and shows what failed and
+  why. Click one to go to its line, run one file again (Vitest, Jest, pytest), or have the failures fixed by the
+  assistant.
+
 ### Added (Canvas that runs, draws and changes)
 - Canvas now runs React components and draws Mermaid diagrams, besides web pages, pictures and formatted text. So does
   **Preview** on code in a chat.

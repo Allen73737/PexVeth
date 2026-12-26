@@ -1242,6 +1242,76 @@ button.studio-bar__item:hover,
   background: var(--pv-accent-subtle);
   color: var(--pv-text);
 }
+.tests {
+  overflow-y: auto;
+  min-height: 0;
+  padding: var(--pv-space-2) var(--pv-space-3);
+  font-size: var(--pv-text-sm);
+}
+.tests__project {
+  margin-bottom: var(--pv-space-5);
+}
+.tests__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pv-space-2);
+}
+.tests__sum {
+  margin: var(--pv-space-2) 0;
+  color: var(--pv-text-2);
+}
+.tests__file summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.tests__name {
+  overflow: hidden;
+  flex: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tests__file ul {
+  margin: 0;
+  padding: 0 0 0 var(--pv-space-3);
+  list-style: none;
+}
+.tests__file li > button {
+  width: 100%;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: var(--pv-text-2);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.tests__file li > button:not(:disabled) {
+  cursor: pointer;
+}
+.tests__file li > button:hover:not(:disabled) {
+  color: var(--pv-text);
+}
+.tests [data-status="passed"] {
+  color: var(--pv-accent-fg);
+}
+.tests [data-status="failed"] {
+  color: var(--pv-danger);
+}
+.tests__output {
+  overflow: auto;
+  max-height: 200px;
+  margin: 4px 0;
+  padding: var(--pv-space-2);
+  border-radius: var(--pv-radius-sm);
+  background: var(--pv-surface-2);
+  font-family: var(--pv-font-code);
+  font-size: var(--pv-text-xs);
+  white-space: pre-wrap;
+}
 .fixes {
   max-height: 320px;
 }
