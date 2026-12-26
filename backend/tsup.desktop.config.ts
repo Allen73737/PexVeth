@@ -8,7 +8,7 @@ import { defineConfig } from "tsup";
  * always uses the embedded database.
  */
 export default defineConfig({
-  entry: { server: "server.ts" },
+  entry: { server: "server.ts", "sandbox-worker": "services/workflows/sandbox-worker.mjs" },
   format: ["esm"],
   platform: "node",
   target: "node22",

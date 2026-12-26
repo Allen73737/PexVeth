@@ -1437,3 +1437,23 @@ button.studio-bar__item:hover,
   font-size: 13px;
   white-space: pre-wrap;
 }
+.studio-complete {
+  position: relative;
+}
+.studio-complete__menu {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  gap: var(--pv-space-3);
+  width: 320px;
+  padding: var(--pv-space-4);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+  background: var(--pv-surface-3);
+  color: var(--pv-text);
+}
+.studio-complete__menu p {
+  margin: 0;
+}

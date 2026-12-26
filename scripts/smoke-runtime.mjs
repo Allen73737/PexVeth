@@ -79,10 +79,28 @@ try {
     body: JSON.stringify({ ...account, device: { name: "smoke", platform: "windows" } }),
   });
   check("local account can be created", reg.status === 201, `HTTP ${reg.status}`);
-  const providers = await fetch(`${base}/v1/providers`, { headers: { authorization: `Bearer ${(await reg.json()).tokens?.accessToken}` } });
+  const auth = { authorization: `Bearer ${(await reg.json()).tokens?.accessToken}`, "content-type": "application/json" };
+  const providers = await fetch(`${base}/v1/providers`, { headers: auth });
   check("provider list is served", providers.ok, `HTTP ${providers.status}`);
   const cors = await fetch(`${base}/health`, { headers: { origin: "http://tauri.localhost" } });
   check("desktop WebView origin is allowed", cors.headers.get("access-control-allow-origin") === "http://tauri.localhost");
+
+  // The sandbox is a file of its own with WebAssembly inside, so check it survived bundling.
+  const at = { x: 0, y: 0 };
+  const graph = {
+    nodes: [
+      { ...at, id: "t", key: "trigger", name: "Start", type: "trigger.manual", config: {} },
+      { ...at, id: "c", key: "sum", name: "Sum", type: "code", config: { code: "return 40 + data.trigger.n;" } },
+    ],
+    edges: [{ from: "t", to: "c" }],
+  };
+  const flow = await (await fetch(`${base}/v1/workflows`, { method: "POST", headers: auth, body: JSON.stringify({ name: "smoke", enabled: false, graph }) })).json();
+  let run = (await (await fetch(`${base}/v1/workflows/${flow.workflow?.id}/run`, { method: "POST", headers: auth, body: JSON.stringify({ input: { n: 2 } }) })).json()).run;
+  for (let i = 0; i < 60 && run?.status === "running"; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    run = (await (await fetch(`${base}/v1/workflow-runs/${run.id}`, { headers: auth })).json()).run;
+  }
+  check("workflow code runs in its sandbox", run?.steps?.find((s) => s.nodeId === "c")?.output?.result === 42, run?.error ?? run?.status);
 
   const code = await stopGracefully(first);
   check("closing stdin shuts the engine down cleanly", code === 0, `exit code ${code ?? "timeout"}`);

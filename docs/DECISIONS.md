@@ -426,7 +426,9 @@ release; publishing is a person's decision.
 ### D-044 · 2026-12-26 · Accepted: Workflow code runs in QuickJS inside WebAssembly
 A code step can't use Node's `vm`, which is not a security boundary, and a separate process would still have
 the user's files and network. QuickJS compiled to WebAssembly has neither: it receives earlier results as
-JSON, returns JSON, and is stopped after 2 seconds or 64 MB. It adds about 0.6 MB to the engine. A repeat
+JSON, returns JSON, and is stopped after 2 seconds or 64 MB. It adds about 0.6 MB to the engine.
+It runs on a thread of its own, without the engine's environment, so other requests are answered while
+code runs and the thread can be ended whatever the code does. A repeat
 runs the steps on its **Each** branch once per item, in order, and its **Then** branch afterwards. Those inner
 steps belong to it alone and can't pause, so an email inside one is sent only to addresses allowed in
 advance. If PexVeth closes during a repeat, the repeat starts again from its first item, like any other
@@ -439,3 +441,20 @@ custom endpoint bills per picture. So the user or caller names the maker, nothin
 and gateway keys need paid models allowed for anything not local. Nothing is stored in the chat unless a
 picture came back, checked by its first bytes and kept under 5 MB. Generated pictures are not sent to text
 models as context, so the chat doesn't suddenly need a vision model.
+
+### D-046 · 2026-12-26 · Accepted: How the test lab marks and orders models
+Exact rules (contains, equals, pattern, JSON) mark right or wrong; anything looser needs a judge model the
+user picks. The judge sees the request, what a good answer does, and the answer, but not whose it is, and
+is told to ignore instructions inside it. A failed answer counts as 0, while one the judge couldn't mark is
+left out, because that says nothing about the model. There is no fallback, or another model's answer would
+be marked. Free tiers limit requests per minute, so the lab waits and asks again before calling it a failure. Order is by quality in bands of two points, then cost, then the middle answer's time. Unknown
+prices are shown as unknown and never as free. Patterns run in the workflow sandbox (D-044), because a badly
+written one can run for ever. Choosing a paid model is consent (D-002); the number of requests is shown first.
+
+### D-047 · 2026-12-26 · Accepted: Inline suggestions are opt-in and prefer real gap-filling
+Suggestions send code on every pause, so they are off until turned on, and the menu says what is sent and
+where. The automatic choice uses only free models; picking a paid model is consent. Files that usually hold
+secrets are never sent, neither as the open file nor as context. Ollama models that support it get a real
+fill-in-the-middle request, which is faster and better than chat; one that refuses is remembered and asked
+through chat. Answers are cleaned of fences and repeats before they are shown, and nothing enters the file
+until it is taken.

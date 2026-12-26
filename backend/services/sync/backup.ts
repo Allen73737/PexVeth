@@ -6,7 +6,7 @@ import type { BackupContents, BackupFile, BackupState, OpenBackupRequest } from 
 import { AppError } from "../../core/errors";
 import type { Vault } from "../../core/vault";
 import type { Database } from "../../database/client";
-import { backupSettings, deletions, modelAliases, workflows } from "../../database/schema";
+import { backupSettings, deletions, labSets, modelAliases, workflows } from "../../database/schema";
 import { open, revive, seal, SyncService, type DeletedKind, type Snapshot, type SyncReport } from "./service";
 
 type Workflow = typeof workflows.$inferSelect;
@@ -16,6 +16,7 @@ type Alias = typeof modelAliases.$inferSelect;
 export interface BackupSnapshot extends Snapshot {
   workflows?: Pick<Workflow, "id" | "name" | "graph" | "createdAt" | "updatedAt">[];
   aliases?: Omit<Alias, "ownerId">[];
+  labSets?: Omit<typeof labSets.$inferSelect, "ownerId">[];
 }
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -150,6 +151,10 @@ export class BackupService {
           .returning({ id: workflows.id });
         report.added += added.length;
       }
+      for (const raw of s.labSets ?? []) {
+        const added = await tx.insert(labSets).values({ ...revive(raw), ownerId }).onConflictDoNothing().returning({ id: labSets.id });
+        report.added += added.length;
+      }
       for (const raw of s.aliases ?? []) {
         const added = await tx.insert(modelAliases).values({ ...revive(raw), ownerId }).onConflictDoNothing().returning({ id: modelAliases.id });
         report.added += added.length;
@@ -190,11 +195,13 @@ export class BackupService {
     const base = await new SyncService(this.db, this.vault, true).snapshot(ownerId, "backup");
     const flows = await this.db.select().from(workflows).where(eq(workflows.ownerId, ownerId));
     const aliases = await this.db.select().from(modelAliases).where(eq(modelAliases.ownerId, ownerId));
+    const tests = await this.db.select().from(labSets).where(eq(labSets.ownerId, ownerId));
     return {
       ...base,
       // Not the webhook's secret address or the schedule's next run: they belong to the live workflow.
       workflows: flows.map(({ id, name, graph, createdAt, updatedAt }) => ({ id, name, graph, createdAt, updatedAt })),
       aliases: aliases.map(({ ownerId: _o, ...a }) => a),
+      labSets: tests.map(({ ownerId: _o, ...t }) => t),
     };
   }
 

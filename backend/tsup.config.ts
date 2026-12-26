@@ -1,7 +1,7 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["server.ts"],
+  entry: { server: "server.ts", "sandbox-worker": "services/workflows/sandbox-worker.mjs" },
   format: ["esm"],
   platform: "node",
   target: "node22",
