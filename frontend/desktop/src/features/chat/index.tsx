@@ -1004,6 +1004,23 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
         </p>
       )}
       <div className="composer__box">
+        <textarea
+          ref={area}
+          className="composer__input"
+          rows={1}
+          placeholder={drawMode ? "Describe the picture" : `Message ${agent?.name ?? "PexVeth"}`}
+          aria-label="Message"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKeyDown}
+          onPaste={(e) => {
+            const pasted = Array.from(e.clipboardData.files).filter(isSupportedImage);
+            if (pasted.length) {
+              e.preventDefault();
+              void addImages(pasted);
+            }
+          }}
+        />
         <input ref={picker} type="file" multiple hidden onChange={(e) => void attach(e.target.files)} />
         <IconButton label="Attach files or images" className="composer__attach" disabled={busy} onClick={() => picker.current?.click()}>
           <Paperclip size={15} strokeWidth={1.75} />
@@ -1051,23 +1068,6 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
         {!agent && !drawMode && <DeepResearchToggle />}
         {!agent && !drawMode && <VerifyToggle />}
         {!agent && !drawMode && <EffortSelect />}
-        <textarea
-          ref={area}
-          className="composer__input"
-          rows={1}
-          placeholder={drawMode ? "Describe the picture" : `Message ${agent?.name ?? "PexVeth"}`}
-          aria-label="Message"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKeyDown}
-          onPaste={(e) => {
-            const pasted = Array.from(e.clipboardData.files).filter(isSupportedImage);
-            if (pasted.length) {
-              e.preventDefault();
-              void addImages(pasted);
-            }
-          }}
-        />
         <IconButton
           label={voice === "off" ? `Talk${speech.data?.uses === "local" ? " (your voice stays on this PC)" : speech.data?.uses === "groq" ? " (your voice goes to Groq to be transcribed)" : ""}` : "Stop talking"}
           className="composer__attach composer__voice"

@@ -9,6 +9,8 @@
 .shell__body {
   display: grid;
   grid-template-columns: var(--pv-rail-w) 1fr;
+  /* Without this the row grows with its content and pushes the message box out of a low window. */
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
 .shell__main {
@@ -312,6 +314,31 @@
 .palette__empty {
   padding: var(--pv-space-4);
   color: var(--pv-text-3);
+}
+
+/* A low window (600 px is the smallest) still shows every item. */
+@media (max-height: 800px) {
+  .rail {
+    overflow-y: auto;
+    padding-block: var(--pv-space-2);
+    scrollbar-width: none;
+  }
+  .rail__group {
+    gap: 2px;
+  }
+  .rail__item {
+    height: 42px;
+    flex-shrink: 0;
+    gap: 2px;
+  }
+  .rail__item[aria-current="page"]::before {
+    top: 8px;
+    bottom: 8px;
+  }
+  .rail__divider {
+    flex-shrink: 0;
+    margin-block: var(--pv-space-1);
+  }
 }
 
 /* ── Workspace intro (unbuilt workspaces) ──────────────────── */

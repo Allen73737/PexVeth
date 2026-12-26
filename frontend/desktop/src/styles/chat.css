@@ -150,7 +150,7 @@
 }
 .chat__thread--empty {
   display: grid;
-  place-items: center;
+  place-items: safe center;
 }
 .chat__welcome {
   width: 100%;
@@ -410,7 +410,8 @@
 }
 .composer__box {
   display: flex;
-  align-items: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--pv-space-2);
   padding: var(--pv-space-2) var(--pv-space-2) var(--pv-space-2) var(--pv-space-4);
   border: 1px solid var(--pv-border);
@@ -421,8 +422,9 @@
 .composer__box:focus-within {
   border-color: var(--pv-border-strong);
 }
+/* A line of its own, so that the buttons below can never squeeze it. */
 .composer__input {
-  flex: 1;
+  flex: 1 0 100%;
   min-height: 24px;
   max-height: 240px;
   padding: 6px 0;
@@ -433,6 +435,9 @@
   line-height: var(--pv-leading);
   resize: none;
   outline: none;
+}
+.composer__voice.pv-icon-btn {
+  margin-left: auto;
 }
 .composer__send.pv-icon-btn {
   width: 32px;
@@ -1596,13 +1601,6 @@
 
 /* Beside Canvas the chat is narrow: writing gets its own line, and tools scroll sideways. */
 @container chat (max-width: 720px) {
-  .composer__box {
-    flex-wrap: wrap;
-  }
-  .composer__box .composer__input {
-    order: -1;
-    flex: 1 0 100%;
-  }
   .chat__header-tools {
     overflow-x: auto;
     min-width: 0;

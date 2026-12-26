@@ -9,6 +9,11 @@ Versioning: SemVer, pre-1.0 while in milestones.
 - A plug button in the message box brings in files, records and ready-made prompts from your MCP servers. Prompts ask
   for what they need, and everything lands in the message box for you to read before you send it.
 
+### Fixed (message box)
+- The message box has a full line of its own, with the buttons below it. Beside them it could shrink to a few letters
+  wide in a normal window.
+- In a low window the message box and Settings could be out of sight. Both now stay in view down to the smallest size.
+
 ### Fixed (dialogs)
 - Pressing Enter in a dialog opened from the message box, such as a skill's, could send the unfinished message.
 

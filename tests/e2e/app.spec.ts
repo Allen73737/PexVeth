@@ -177,3 +177,15 @@ test("a new chat stays open when an older list of chats arrives after it", async
   await page.waitForTimeout(700);
   await expect(page.getByText("You said: second")).toBeVisible();
 });
+
+test("the message box and the whole menu fit in the smallest window", async ({ page }) => {
+  await firstRun(page);
+  await page.setViewportSize({ width: 960, height: 600 });
+  const box = page.getByRole("textbox", { name: "Message", exact: true });
+  await expect(box).toBeInViewport({ ratio: 1 });
+  expect((await box.boundingBox())!.width).toBeGreaterThan(400);
+  await expect(page.getByRole("button", { name: "Send message" })).toBeInViewport({ ratio: 1 });
+  const settings = (await page.getByRole("button", { name: "Settings", exact: true }).first().boundingBox())!;
+  // The status bar has the last 30 pixels.
+  expect(settings.y + settings.height).toBeLessThanOrEqual(571);
+});
