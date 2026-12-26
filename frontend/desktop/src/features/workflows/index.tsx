@@ -7,7 +7,7 @@ import { notify } from "../../stores/notifications";
 import { useSession } from "../../stores/session";
 import { workflowApi, workflowKeys } from "./api";
 import { Canvas } from "./Canvas";
-import { isTriggerType, newNode, NODE_W, STEP_KINDS, TEMPLATES } from "./catalog";
+import { isTriggerType, newNode, NODE_W, STEP_KINDS, TEMPLATES, WAYS } from "./catalog";
 import { RunDetail, RunList } from "./Runs";
 import { StepPanel } from "./StepPanel";
 
@@ -124,8 +124,8 @@ function Workflows() {
     const node = newNode(type, draft.graph, { x: from ? from.x + NODE_W + 60 : right, y: from ? from.y : 160 });
     setGraph((g) => ({
       nodes: [...g.nodes, node],
-      // Joined to the selected step when that's a plain step; a condition's branch is chosen by the user.
-      edges: from && from.type !== "condition" ? [...g.edges, { from: from.id, to: node.id }] : g.edges,
+      // Joined to the selected step when that's a plain step; a branch is chosen by the user.
+      edges: from && !WAYS[from.type] ? [...g.edges, { from: from.id, to: node.id }] : g.edges,
     }));
     setSelectedStep(node.id);
   };

@@ -10,7 +10,11 @@ import { personaOf } from "../agents/persona";
 import type { ConversationService } from "../chat/service";
 import { ToolInputError } from "../chat/tools";
 import type { ConnectionService } from "../connections/service";
+import { runCode } from "./sandbox";
+import { StepError } from "./step-error";
 import { render, type TemplateContext } from "./template";
+
+export { StepError };
 
 const AI_TIMEOUT_MS = 180_000;
 const HTTP_TIMEOUT_MS = 30_000;
@@ -36,8 +40,6 @@ export type StepOutcome =
   | { kind: "ask"; ask: string; pending: unknown }
   | { kind: "wait"; until: Date };
 
-/** A step failure in words the user can act on. */
-export class StepError extends Error {}
 
 /** One answer from a model. A named model is used only if it is free: a workflow runs while nobody watches. */
 async function complete(deps: StepDeps, model: string, messages: { role: "system" | "user"; content: string }[]): Promise<string> {
@@ -204,6 +206,10 @@ export async function runStep(node: WorkflowNode, ctx: TemplateContext, deps: St
       }
       return { kind: "done", output: out };
     }
+    case "code": {
+      const { result, logs } = await runCode(node.config.code, ctx);
+      return { kind: "done", output: { result, ...(logs ? { logs } : {}) } };
+    }
     case "approval":
       return { kind: "ask", ask: r(node.config.message), pending: null };
     case "wait":
@@ -264,6 +270,24 @@ export async function sendLetter(deps: Pick<StepDeps, "connections" | "ownerId">
     throw new StepError(err instanceof Error ? err.message : "The email couldn't be sent.");
   }
   return { sent: true, to: letter.to, subject: letter.subject, from: letter.account };
+}
+
+/** The items a repeat goes through: a JSON list, or one item per line of text. */
+export function itemsOf(text: string): unknown[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  try {
+    const value = JSON.parse(trimmed) as unknown;
+    if (Array.isArray(value)) return value;
+    if (value && typeof value === "object") throw new StepError("The list to repeat over is a single object. Point at the list inside it.");
+  } catch (err) {
+    if (err instanceof StepError) throw err;
+    if (trimmed.startsWith("[")) throw new StepError("The list to repeat over isn't valid JSON.");
+  }
+  return trimmed
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
 }
 
 async function readCapped(res: Response): Promise<string> {

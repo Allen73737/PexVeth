@@ -1,7 +1,7 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { WorkflowEdge, WorkflowGraph, WorkflowStep } from "@pexveth/api-contracts";
 import { cx } from "@pexveth/shared-ui";
-import { isTriggerType, kindOf, NODE_H, NODE_W } from "./catalog";
+import { isTriggerType, kindOf, NODE_H, NODE_W, WAYS, type Branch } from "./catalog";
 
 interface Props {
   graph: WorkflowGraph;
@@ -17,12 +17,12 @@ interface Props {
 type Drag =
   | { kind: "node"; id: string; dx: number; dy: number }
   | { kind: "pan"; sx: number; sy: number; px: number; py: number }
-  | { kind: "wire"; from: string; branch?: "true" | "false"; x: number; y: number };
+  | { kind: "wire"; from: string; branch?: Branch; x: number; y: number };
 
-/** Where a step's outgoing wire starts: the right edge, or the Yes / No dots of a condition. */
+/** Where a step's outgoing wire starts: the right edge, or one of two dots. */
 function portOut(graph: WorkflowGraph, id: string, branch?: string) {
   const n = graph.nodes.find((x) => x.id === id)!;
-  return { x: n.x + NODE_W, y: n.y + (branch === "true" ? NODE_H * 0.35 : branch === "false" ? NODE_H * 0.72 : NODE_H / 2) };
+  return { x: n.x + NODE_W, y: n.y + NODE_H * (!branch ? 0.5 : branch === "true" || branch === "each" ? 0.35 : 0.72) };
 }
 const portIn = (graph: WorkflowGraph, id: string) => {
   const n = graph.nodes.find((x) => x.id === id)!;
@@ -93,7 +93,7 @@ export function Canvas({ graph, selected, onSelect, onMove, onConnect, onRemoveE
             return (
               <g key={id} onPointerEnter={() => setHoverEdge(id)} onPointerLeave={() => setHoverEdge(null)}>
                 <path d={d} className="wf-wire__hit" onPointerDown={(ev) => ev.stopPropagation()} onDoubleClick={() => onRemoveEdge(e)} />
-                <path d={d} className={cx("wf-wire", e.branch === "false" && "wf-wire--no", hoverEdge === id && "wf-wire--hover")} />
+                <path d={d} className={cx("wf-wire", (e.branch === "false" || e.branch === "done") && "wf-wire--no", hoverEdge === id && "wf-wire--hover")} />
               </g>
             );
           })}
@@ -124,13 +124,13 @@ export function Canvas({ graph, selected, onSelect, onMove, onConnect, onRemoveE
                   <span className="wf-node__kind">{kind.label}</span>
                 </span>
               </button>
-              {n.type === "condition" ? (
-                <>
-                  <span className="wf-port wf-port--out wf-port--yes" title="Yes: drag to the next step" onPointerDown={(e) => down(e, { kind: "wire", from: n.id, branch: "true", ...toCanvas(e) })} />
-                  <span className="wf-port__label wf-port__label--yes">Yes</span>
-                  <span className="wf-port wf-port--out wf-port--no" title="No: drag to the next step" onPointerDown={(e) => down(e, { kind: "wire", from: n.id, branch: "false", ...toCanvas(e) })} />
-                  <span className="wf-port__label wf-port__label--no">No</span>
-                </>
+              {WAYS[n.type] ? (
+                WAYS[n.type]!.map(([branch, label, title], i) => (
+                  <Fragment key={branch}>
+                    <span className={cx("wf-port wf-port--out", i ? "wf-port--no" : "wf-port--yes")} title={title} onPointerDown={(e) => down(e, { kind: "wire", from: n.id, branch, ...toCanvas(e) })} />
+                    <span className={cx("wf-port__label", i ? "wf-port__label--no" : "wf-port__label--yes")}>{label}</span>
+                  </Fragment>
+                ))
               ) : (
                 <span className="wf-port wf-port--out" title="Drag to the next step" onPointerDown={(e) => down(e, { kind: "wire", from: n.id, ...toCanvas(e) })} />
               )}

@@ -9,8 +9,9 @@ import { workflowRuns, workflows } from "../../database/schema";
 import type { ChatRouter } from "../../providers/router";
 import type { ConversationService } from "../chat/service";
 import type { ConnectionService } from "../connections/service";
-import { checkGraph, edgesInto, isTrigger, order, triggerOf, triggerType } from "./graph";
-import { runStep, sendLetter, StepError, type Letter, type StepDeps } from "./steps";
+import { bodyOf, checkGraph, edgesInto, isTrigger, order, triggerOf, triggerType } from "./graph";
+import { itemsOf, runStep, sendLetter, StepError, type Letter, type StepDeps } from "./steps";
+import { render } from "./template";
 
 type Row = typeof workflows.$inferSelect;
 type RunRow = typeof workflowRuns.$inferSelect;
@@ -358,12 +359,23 @@ export class WorkflowService {
       signal,
       now: () => this.now(),
     };
-    for (const node of order(graph)) {
+    const sorted = order(graph);
+    // Steps inside a repeat are run by it, not one by one here.
+    const inside = new Map(graph.nodes.filter((n) => n.type === "each").flatMap((each) => [...bodyOf(graph, each)].map((id) => [id, each.id] as const)));
+    const stillRunning = async () => {
+      const [row] = await this.deps.db.select({ status: workflowRuns.status }).from(workflowRuns).where(eq(workflowRuns.id, runId)).limit(1);
+      return row?.status === "running";
+    };
+    for (const node of sorted) {
+      if (inside.has(node.id)) {
+        // Only when its repeat didn't run it: skipped, or the list was empty.
+        if (!steps.has(node.id)) steps.set(node.id, { nodeId: node.id, status: "skipped", startedAt: this.now().toISOString() });
+        continue;
+      }
       const done = steps.get(node.id);
       if (done && done.status !== "waiting") continue;
       // A cancelled run stops between steps.
-      const [{ status } = { status: "cancelled" }] = await this.deps.db.select({ status: workflowRuns.status }).from(workflowRuns).where(eq(workflowRuns.id, runId)).limit(1);
-      if (status !== "running") return;
+      if (!(await stillRunning())) return;
       const at = this.now().toISOString();
       if (done?.status === "waiting") {
         // A timer that has run out: the wait step is done.
@@ -377,6 +389,14 @@ export class WorkflowService {
       }
       const ctx = context(graph, steps);
       try {
+        if (node.type === "each") {
+          const body = sorted.filter((n) => inside.get(n.id) === node.id);
+          const output = await this.repeat(node, body, graph, steps, ctx, deps, stillRunning);
+          if (!output) return; // cancelled part way
+          steps.set(node.id, { nodeId: node.id, status: "succeeded", output: cap(output), startedAt: at, finishedAt: this.now().toISOString() });
+          await this.save(runId, { steps: list() });
+          continue;
+        }
         const outcome = await runStep(node, ctx, deps);
         const end = this.now().toISOString();
         if (outcome.kind === "done") {
@@ -401,6 +421,61 @@ export class WorkflowService {
       }
     }
     await this.save(runId, { steps: list(), status: "succeeded", finishedAt: this.now() });
+  }
+
+  /**
+   * Runs a repeat's steps for every item, one item after another. Later steps get each item's last result.
+   * The run's record keeps the latest round of the inner steps. Null if the run was stopped meanwhile.
+   */
+  private async repeat(
+    each: WorkflowNode & { type: "each" },
+    body: WorkflowNode[],
+    graph: WorkflowGraph,
+    steps: Map<string, WorkflowStep>,
+    ctx: Record<string, unknown>,
+    deps: StepDeps,
+    stillRunning: () => Promise<boolean>,
+  ): Promise<{ count: number; failed: number; results: unknown[] } | null> {
+    const all = itemsOf(render(each.config.list, ctx));
+    if (all.length > each.config.limit) throw new StepError(`The list has ${all.length} items, more than this step's limit of ${each.config.limit}.`);
+    const results: unknown[] = [];
+    let failed = 0;
+    for (const [index, item] of all.entries()) {
+      if (!(await stillRunning())) return null;
+      deps.signal.throwIfAborted();
+      const round = new Map(steps);
+      for (const n of body) round.delete(n.id);
+      const now = () => this.now().toISOString();
+      // {{key.item}} is the item, {{key.index}} its place from 0.
+      round.set(each.id, { nodeId: each.id, status: "succeeded", output: { item, index, count: all.length }, startedAt: now() });
+      let last: unknown = null;
+      let error: string | null = null;
+      for (const n of body) {
+        const at = now();
+        if (error !== null || !isActive(n, graph, round)) {
+          round.set(n.id, { nodeId: n.id, status: "skipped", startedAt: at, finishedAt: at });
+          continue;
+        }
+        try {
+          const outcome = await runStep(n, context(graph, round), deps);
+          // Only an email can still ask here, and a repeat can't pause.
+          if (outcome.kind !== "done") throw new StepError(`${n.name} would have to ask you first. Inside a repeat it can only send to addresses you allowed without asking.`);
+          last = cap(outcome.output);
+          round.set(n.id, { nodeId: n.id, status: "succeeded", output: last, startedAt: at, finishedAt: now() });
+        } catch (err) {
+          if (!(err instanceof StepError)) throw err;
+          error = `${n.name}: ${err.message}`;
+          round.set(n.id, { nodeId: n.id, status: "failed", error: err.message, startedAt: at, finishedAt: now() });
+        }
+      }
+      for (const n of body) steps.set(n.id, round.get(n.id)!);
+      if (error !== null) {
+        failed++;
+        if (!each.config.keepGoing) throw new StepError(`Item ${index + 1} of ${all.length}: ${error}`);
+      }
+      results.push(error === null ? last : { error, item });
+    }
+    return { count: all.length, failed, results };
   }
 
   // ---------------------------------------------------------------- background
@@ -494,7 +569,8 @@ function isActive(node: WorkflowNode, graph: WorkflowGraph, steps: Map<string, W
   return edgesInto(graph, node.id).some((e) => {
     const s = steps.get(e.from);
     if (s?.status !== "succeeded") return false;
-    if (!e.branch) return true;
+    // A repeat's own two ways are both open once it has started or finished.
+    if (!e.branch || e.branch === "each" || e.branch === "done") return true;
     return String((s.output as { result?: unknown } | undefined)?.result) === e.branch;
   });
 }

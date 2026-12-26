@@ -713,3 +713,8 @@ button.kb__title:hover {
   margin: 0;
   font-size: var(--pv-text-sm);
 }
+.wf-panel__code {
+  min-height: 180px;
+  font-family: var(--pv-font-code);
+  font-size: var(--pv-text-xs);
+}

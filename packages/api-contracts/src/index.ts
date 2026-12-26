@@ -1019,6 +1019,14 @@ export const WorkflowNodeSchema = z.discriminatedUnion("type", [
     type: z.literal("set"),
     config: z.object({ fields: z.array(z.object({ key: z.string().trim().min(1).max(60), value: tpl() })).max(30), parseJson: z.boolean().default(false) }),
   }),
+  /** JavaScript in a sandbox: gets `data` (earlier results by key), returns its result. */
+  z.object({ ...base, type: z.literal("code"), config: z.object({ code: z.string().min(1).max(50_000) }) }),
+  /** Runs the steps on its "each" branch once for every item, then carries on along "done". */
+  z.object({
+    ...base,
+    type: z.literal("each"),
+    config: z.object({ list: tpl().min(1), limit: z.number().int().min(1).max(200).default(50), keepGoing: z.boolean().default(false) }),
+  }),
   z.object({ ...base, type: z.literal("approval"), config: z.object({ message: tpl(5_000).min(1) }) }),
   z.object({ ...base, type: z.literal("wait"), config: z.object({ minutes: z.number().int().min(1).max(1_440) }) }),
   z.object({
@@ -1051,8 +1059,8 @@ export type WorkflowNodeType = WorkflowNode["type"];
 export const WorkflowEdgeSchema = z.object({
   from: z.string(),
   to: z.string(),
-  /** From a condition: which answer leads here. */
-  branch: z.enum(["true", "false"]).optional(),
+  /** From a condition: which answer leads here. From a repeat: the steps done for each item, or what comes after. */
+  branch: z.enum(["true", "false", "each", "done"]).optional(),
 });
 export type WorkflowEdge = z.infer<typeof WorkflowEdgeSchema>;
 export const WorkflowGraphSchema = z.object({

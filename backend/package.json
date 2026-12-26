@@ -14,6 +14,7 @@
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
     "@fastify/cors": "^11.0.0",
+    "@jitl/quickjs-singlefile-mjs-release-sync": "^0.32.0",
     "@pexveth/api-contracts": "workspace:*",
     "@pexveth/provider-contracts": "workspace:*",
     "@pexveth/shared-schemas": "workspace:*",
@@ -27,6 +28,7 @@
     "nodemailer": "10.6.8",
     "pg": "^8.23.1",
     "postal-mime": "2.7.6",
+    "quickjs-emscripten-core": "^0.32.0",
     "unpdf": "3.1.0",
     "zod": "^4.6.7"
   },
