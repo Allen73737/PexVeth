@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Fixed (error underlines in Studio)
+- Errors found by a language server were listed at the bottom but never underlined in the code: two versions of the
+  editor library were installed, and one didn't know about the other's marks.
+
 ### Added (naming files, and earlier chats in Studio)
 - Type `@` and part of a name to point the assistant at a file; it reads it at once, open or not.
 - Studio keeps your last 30 chats with the assistant in each folder, on this PC. Open one to go on with it, with its

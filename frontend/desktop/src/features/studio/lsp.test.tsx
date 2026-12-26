@@ -129,6 +129,8 @@ describe("in the editor", () => {
     const seen: string[] = [];
     forEachDiagnostic(view.state, (d, from, to) => seen.push(`${from}-${to} ${d.message}`));
     expect(seen).toEqual(["4-14 Unused"]);
+    // Drawn, too: that fails when two versions of the editor library are installed.
+    expect(view.contentDOM.querySelector(".cm-lintRange-error")?.textContent).toBe("total = 1;");
 
     answers["textDocument/references"] = [{ uri: uri("src/a.ts"), range: range(0, 4, 9) }, { uri: uri("b.ts"), range: range(7, 0, 5) }];
     view.dispatch({ changes: { from: 14, insert: " total;" } });
