@@ -30,6 +30,8 @@ jobs:
             run: pnpm --filter '!@pexveth/desktop' -r --workspace-concurrency=1 test
           - name: Packaged engine
             run: pnpm build:runtime && node scripts/smoke-runtime.mjs
+          - name: End-to-end tests
+            run: pnpm exec playwright install --with-deps chromium && pnpm test:e2e
     steps:
       - uses: actions/checkout@v5
       - run: corepack enable

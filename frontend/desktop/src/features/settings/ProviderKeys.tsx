@@ -101,7 +101,7 @@ function engineLabel(status: EngineStatus | undefined): { tone: "ok" | "warning"
 }
 
 /** Desktop only: provider keys kept in Windows Credential Manager and handed to the local engine. */
-export function ProviderKeys() {
+export function ProviderKeys({ only }: { only?: string[] }) {
   const queryClient = useQueryClient();
   const keys = useQuery({ queryKey: keyStatusKey, queryFn: getProviderKeyStatus });
   const engine = useQuery({ queryKey: engineStatusKey, queryFn: getEngineStatus, refetchInterval: 10_000 });
@@ -148,7 +148,7 @@ export function ProviderKeys() {
         </div>
       ) : (
         <div className="provider-keys__list">
-          {PROVIDERS.map((p) => (
+          {PROVIDERS.filter((p) => !only || only.includes(p.id)).map((p) => (
             <ProviderCard
               key={p.id}
               provider={p}

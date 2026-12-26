@@ -17,7 +17,7 @@ export function AuthDialog({ open, mode: initialMode, onClose }: { open: boolean
   );
 }
 
-function AuthForm({ initialMode, onDone }: { initialMode: AuthMode; onDone: () => void }) {
+export function AuthForm({ initialMode, onDone }: { initialMode: AuthMode; onDone: () => void }) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

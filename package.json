@@ -16,12 +16,14 @@
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
     "lint": "eslint .",
     "test": "pnpm -r --workspace-concurrency=1 test",
+    "test:e2e": "playwright test --trace off",
     "test:rust": "cargo test --manifest-path frontend/desktop/src-tauri/Cargo.toml",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "build:runtime": "node scripts/bundle-runtime.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.63.0",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.20.7",
     "eslint": "^10.16.0",

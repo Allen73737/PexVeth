@@ -13,6 +13,8 @@ interface LayoutState {
   /** Section to show when Settings opens. Transient. */
   settingsSection: SettingsSectionId;
   theme: ThemePreference;
+  /** The first-run steps were finished or closed. */
+  welcomed: boolean;
   paletteOpen: boolean;
   /** The model browser dialog. Transient. */
   modelBrowserOpen: boolean;
@@ -30,6 +32,7 @@ export const useLayout = create<LayoutState>()(
       activeWorkspace: "chat",
       settingsSection: "appearance",
       theme: "dark",
+      welcomed: false,
       paletteOpen: false,
       modelBrowserOpen: false,
       setModelBrowserOpen: (modelBrowserOpen) => set({ modelBrowserOpen, paletteOpen: false }),
@@ -44,7 +47,7 @@ export const useLayout = create<LayoutState>()(
       version: 1,
       storage: createJSONStorage(() => localStorage),
       // Transient UI state is never restored.
-      partialize: ({ activeWorkspace, theme }) => ({ activeWorkspace, theme }),
+      partialize: ({ activeWorkspace, theme, welcomed }) => ({ activeWorkspace, theme, welcomed }),
     },
   ),
 );
