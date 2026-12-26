@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, expect, it, vi } from "vitest";
 import type * as Native from "./native";
 import type { ProcessExit, ProcessOutput } from "./native";
+import type { SavedChat } from "./chats";
 import type * as Session from "../../stores/session";
 
 const disk = new Map<string, { content: string; modifiedMs: number }>();
@@ -51,6 +52,13 @@ vi.mock("./native", async (orig) => ({
 
 vi.mock("../chat/ModelPicker", () => ({ ModelPicker: () => null }));
 
+const kept = new Map<string, SavedChat>();
+vi.mock("./chats", () => ({
+  listChats: vi.fn(async (root: string) => [...kept.values()].filter((c) => c.root === root)),
+  saveChat: vi.fn(async (c: SavedChat) => void kept.set(c.id, structuredClone(c))),
+  removeChat: vi.fn(async (id: string) => void kept.delete(id)),
+}));
+
 const replies: string[] = [];
 const sent: { role: string; content: string }[][] = [];
 vi.mock("../../stores/session", async (orig) => {
@@ -72,6 +80,7 @@ const { sendPrompt, shorten, stopTask, useAgent } = await import("./agent");
 const { Assistant } = await import("./Assistant");
 const { useAssistant } = await import("./assistant-store");
 const { useSession } = await import("../../stores/session");
+const { mentionAt, mentioned } = await import("./mentions");
 const { isCheck, mayEdit } = await import("./permissions");
 const { useStudio } = await import("./store");
 
@@ -83,6 +92,7 @@ const heard = (i: number) => sent[i]!.at(-1)!.content;
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {};
   disk.clear();
+  kept.clear();
   disk.set("a.ts", { content: "one\ntwo\n", modifiedMs: 1 });
   for (const list of [replies, sent, spawned, killed]) list.length = 0;
   for (const k of Object.keys(commands)) delete commands[k];
@@ -178,6 +188,39 @@ it("lets only plain checks and ordinary files through", () => {
   for (const c of ["pnpm test && del x", "pnpm test | more", "npm run deploy", "npm install x", "npx tsc", "git push", "git diff --output=a.ts", "git diff --no-index a b", "git log %USERNAME%", "pytest C:/other", "pytest ../other", "pnpm testing", "go test -exec evil", "pnpm build:deploy", 'pnpm test "x"', "pnpm test\ndel x", "powershell", ""]) expect([c, isCheck(c)]).toEqual([c, false]);
   for (const p of [".git/hooks/pre-commit", ".github/workflows/ci.yml", "x/.vscode/tasks.json", "package.json", "AGENTS.md", ".env"]) expect([p, mayEdit("auto", p)]).toEqual([p, false]);
   expect([mayEdit("edits", "src/a.ts"), mayEdit("ask", "src/a.ts")]).toEqual([true, false]);
+});
+
+it("reads files named with @, and keeps chats per folder", async () => {
+  disk.set("src/my file.ts", { content: "spaced", modifiedMs: 1 });
+  disk.set(".env", { content: "KEY=hunter2", modifiedMs: 1 });
+  useAssistant.setState({ level: "auto" });
+  commands["pnpm test"] = () => ["ok", 0];
+  replies.push(run("pnpm test"));
+  const view = render(<Assistant selection="" />);
+  const box = screen.getByLabelText<HTMLTextAreaElement>("Message the assistant");
+  await waitFor(() => {
+    fireEvent.change(box, { target: { value: "" } });
+    fireEvent.change(box, { target: { value: "Explain @myf" } });
+    screen.getByRole("option", { name: "src/my file.ts" });
+  });
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(box.value).toBe('Explain @"src/my file.ts" ');
+  fireEvent.change(box, { target: { value: `${box.value}and @a.ts, not @.env or me@a.ts` } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(sent).toHaveLength(2));
+  await waitFor(() => expect(useAgent.getState().working).toBe(false));
+  expect(heard(0)).toMatch(/spaced[\s\S]*one\ntwo/);
+  expect(JSON.stringify(sent)).not.toContain("hunter2");
+
+  fireEvent.click(screen.getByRole("button", { name: /New chat/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Explain @/ }));
+  expect(useAssistant.getState().messages[0]!.content).toMatch(/^Explain @/);
+  expect(Object.values(useAssistant.getState().decisions)).toMatchObject([{ state: "ran", runId: null }]);
+  act(() => useStudio.getState().openRoot({ path: "C:/other", name: "other", trusted: true } as never));
+  expect(useAssistant.getState().messages).toEqual([]);
+  view.unmount();
+  expect(mentioned("see @a.ts. and (@b.ts)", ["a.ts", "b.ts"])).toEqual(["a.ts"]);
+  expect([mentionAt("a@b", 3), mentionAt("hi @src/a", 9)]).toEqual([null, { from: 3, query: "src/a" }]);
 });
 
 it("shortens old results first and keeps the latest whole", () => {

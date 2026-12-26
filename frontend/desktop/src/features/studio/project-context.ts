@@ -11,6 +11,8 @@ export interface ProjectContext {
   text: string;
   /** Rule files that were found, for the user to see. */
   rules: string[];
+  /** Every file, without those that hold secrets. */
+  files: string[];
 }
 
 export async function projectContext(root: string): Promise<ProjectContext> {
@@ -30,7 +32,7 @@ export async function projectContext(root: string): Promise<ProjectContext> {
     left -= text.length;
   }
   if (files.length) parts.push(`Files in the project:\n${outline(files)}`);
-  return { text: parts.join("\n\n"), rules };
+  return { text: parts.join("\n\n"), rules, files };
 }
 
 /** Every file of a small project; for a large one, its folders with how much is in them. */

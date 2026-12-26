@@ -15,6 +15,7 @@ import { clientFor, useCode } from "./lsp";
 import { errorMessage, killProcess, listDir, readFile, searchFiles } from "./native";
 import { mayEdit, mayRun } from "./permissions";
 import { parseReply, systemPrompt, type Proposal } from "./proposals";
+import { mentioned } from "./mentions";
 import { projectContext } from "./project-context";
 import { useStudio } from "./store";
 
@@ -71,7 +72,13 @@ async function work(root: { path: string; name: string }, text: string, selectio
     store.push({ id: newId("msg"), role: "user", content, ...(internal ? { internal } : {}) });
     history.push({ role: "user", content });
   };
+  /** Files the user named with @ are read for the model at once. */
+  const attach = async (message: string) => {
+    const paths = mentioned(message, (await projectContext(root.path)).files).slice(0, MAX_LOOKS);
+    if (paths.length) say((await Promise.all(paths.map((path) => look(root.path, { kind: "read", path })))).join("\n\n"), true);
+  };
   say(text);
+  await attach(text);
   let last = "";
   for (let step = 0; step < MAX_STEPS; step++) {
     const { mode, autopilot, level } = useAssistant.getState();
@@ -97,7 +104,10 @@ async function work(root: { path: string; name: string }, text: string, selectio
     const { queue } = useAgent.getState();
     if (queue.length) {
       useAgent.setState({ queue: [] });
-      queue.forEach((q) => say(q));
+      for (const q of queue) {
+        say(q);
+        await attach(q);
+      }
     } else if (!results.length) return;
   }
   useAgent.setState({ note: `It paused after ${MAX_STEPS} steps. Say “continue” to let it go on.` });

@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, Circle, FileCode2, FolderOpen, Play, RotateCcw, Search, Send, Sparkles, Square, Trash2, Wrench, X } from "lucide-react";
+import { Check, Circle, FileCode2, FolderOpen, Play, Plus, RotateCcw, Search, Send, Sparkles, Square, Trash2, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "@pexveth/shared-ui";
 import { useSession } from "../../stores/session";
 import { useLayout } from "../../stores/layout";
 import { Markdown } from "../chat/Markdown";
 import { ModelPicker } from "../chat/ModelPicker";
 import { runCommand, sendPrompt, stopTask, useAgent } from "./agent";
-import { contentOf, useAssistant, type AssistantMessage, type ActivityEntry, type ChangeItem } from "./assistant-store";
+import { contentOf, keepChat, useAssistant, type AssistantMessage, type ActivityEntry, type ChangeItem } from "./assistant-store";
+import { listChats, removeChat, type SavedChat } from "./chats";
 import { buildContext } from "./context";
 import { diffLines, diffStats, withContext } from "./diff";
 import { withLineEndings } from "./edits";
 import { errorCode, errorMessage, gitDiff, readFile } from "./native";
 import { ASSISTANT_MODES, parseReply, type AssistantMode, type PlanStep, type Proposal } from "./proposals";
 import { LEVELS, type Level } from "./permissions";
+import { mention, mentionAt, suggestFiles } from "./mentions";
 import { projectContext, type ProjectContext } from "./project-context";
 import { useStudio } from "./store";
 
@@ -24,11 +26,14 @@ export function Assistant({ selection }: { selection: string }) {
   const { working, waiting, queue, note } = useAgent();
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  /** The @name being typed, and which suggestion is marked. */
+  const [naming, setNaming] = useState<{ from: number; query: string; index: number } | null>(null);
   const tabs = useStudio((s) => s.tabs);
   const activePath = useStudio((s) => s.activePath);
   const context = useMemo(() => buildContext(root.name, tabs, activePath, ""), [root.name, tabs, activePath]);
 
-  const [project, setProject] = useState<ProjectContext>({ text: "", rules: [] });
+  const [project, setProject] = useState<ProjectContext>({ text: "", rules: [], files: [] });
 
   useEffect(() => {
     void useAssistant.getState().hydrateActivity();
@@ -44,11 +49,25 @@ export function Assistant({ selection }: { selection: string }) {
   useEffect(() => void end.current?.scrollIntoView({ block: "end" }), [messages]);
   const plan = useMemo(() => latestPlan(messages), [messages]);
 
+  const suggestions = useMemo(() => (naming ? suggestFiles(project.files, naming.query) : []), [naming, project.files]);
+  const choose = (path: string) => {
+    if (!naming) return;
+    const text = `${draft.slice(0, naming.from)}${mention(path)} `;
+    setDraft(text + draft.slice(naming.from + naming.query.length + 1).replace(/^ /, ""));
+    setNaming(null);
+    // After React has put the text in.
+    requestAnimationFrame(() => {
+      area.current?.focus();
+      area.current?.setSelectionRange(text.length, text.length);
+    });
+  };
+
   const send = async (e?: FormEvent) => {
     e?.preventDefault();
     if (!draft.trim()) return;
     const text = draft;
     setDraft("");
+    setNaming(null);
     await sendPrompt(text, selection);
   };
 
@@ -100,6 +119,7 @@ export function Assistant({ selection }: { selection: string }) {
                 ? "Describe a change. The assistant looks around, makes it step by step and checks its work. You choose above how much it does without asking."
                 : "Ask about the open file or your selection."}
             </p>
+            <EarlierChats root={root.path} />
           </div>
         ) : (
           messages.map((m) => <MessageView key={m.id} message={m} onFixRun={working ? undefined : (cmd, out) => void sendPrompt(`The command \`${cmd}\` failed. Inspect the output below and propose a fix:\n\n\`\`\`\n${out.slice(-4000)}\n\`\`\``)} />)
@@ -137,14 +157,38 @@ export function Assistant({ selection }: { selection: string }) {
             {note}
           </p>
         )}
+        {suggestions.length > 0 && (
+          <ul className="assistant__files" role="listbox" id="assistant-files" aria-label="Files to name">
+            {suggestions.map((f, i) => (
+              <li key={f} id={`assistant-file-${i}`} role="option" aria-selected={i === naming!.index} onMouseDown={(e) => (e.preventDefault(), choose(f))}>
+                {f}
+              </li>
+            ))}
+          </ul>
+        )}
         <textarea
+          ref={area}
+          aria-controls={suggestions.length ? "assistant-files" : undefined}
+          aria-activedescendant={suggestions.length ? `assistant-file-${naming!.index}` : undefined}
           className="input assistant__input"
           rows={3}
           aria-label="Message the assistant"
-          placeholder={waiting ? "Decide above, or tell it something" : working ? "Tell it something while it works" : mode === "agent" ? "e.g. Add input validation to this form" : "e.g. What does this function return?"}
+          placeholder={waiting ? "Decide above, or tell it something" : working ? "Tell it something while it works" : mode === "agent" ? "e.g. Add input validation to @form.tsx" : "e.g. What does this function return?"}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const at = mentionAt(e.target.value, e.target.selectionStart);
+            setNaming(at && { ...at, index: 0 });
+          }}
+          onBlur={() => setNaming(null)}
           onKeyDown={(e) => {
+            if (suggestions.length && naming) {
+              const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+              if (step) setNaming({ ...naming, index: (naming.index + step + suggestions.length) % suggestions.length });
+              else if (e.key === "Enter" || e.key === "Tab") choose(suggestions[naming.index]!);
+              else if (e.key === "Escape") setNaming(null);
+              if (step || e.key === "Enter" || e.key === "Tab" || e.key === "Escape") return e.preventDefault();
+            }
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void send();
@@ -168,6 +212,37 @@ export function Assistant({ selection }: { selection: string }) {
         </div>
       </form>
     </aside>
+  );
+}
+
+/** What was discussed in this folder before, to go on with. */
+function EarlierChats({ root }: { root: string }) {
+  const [chats, setChats] = useState<SavedChat[]>([]);
+  useEffect(() => {
+    let gone = false;
+    void keepChat()
+      .then(() => listChats(root))
+      .then((c) => !gone && setChats(c))
+      .catch(() => {}); // Nothing to show then; starting a new chat still works.
+    return () => {
+      gone = true;
+    };
+  }, [root]);
+  if (!chats.length) return null;
+  return (
+    <ul className="assistant__chats" aria-label="Earlier chats in this folder">
+      {chats.map((c) => (
+        <li key={c.id}>
+          <button type="button" onClick={() => useAssistant.getState().openChat(c)}>
+            <span>{c.title}</span>
+            <span className="muted">{new Date(c.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
+          </button>
+          <IconButton label={`Delete chat: ${c.title}`} onClick={() => void removeChat(c.id).then(() => setChats((all) => all.filter((x) => x.id !== c.id)))}>
+            <Trash2 size={13} strokeWidth={1.6} />
+          </IconButton>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -271,8 +346,8 @@ function AssistantHead() {
       )}
       <span className="assistant__spacer" />
       {hasMessages && !working && (
-        <IconButton label="Clear conversation" onClick={() => useAssistant.getState().clear()}>
-          <Trash2 size={14} strokeWidth={1.6} />
+        <IconButton label="New chat (this one is kept)" onClick={() => useAssistant.getState().clear()}>
+          <Plus size={15} strokeWidth={1.6} />
         </IconButton>
       )}
       <IconButton label="Close assistant" onClick={() => useStudio.getState().setAssistantOpen(false)}>

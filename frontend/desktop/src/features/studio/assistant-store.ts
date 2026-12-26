@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { isNative } from "../../services/native";
 import { notify } from "../../stores/notifications";
+import { saveChat, type SavedChat } from "./chats";
 import { applyHunks, withLineEndings } from "./edits";
 import { errorCode, errorMessage, listCheckpoints, readFile, saveCheckpoint, setCheckpointStatus, writeFile } from "./native";
 import type { Level } from "./permissions";
@@ -42,6 +43,8 @@ export type ChangeItem = { key: string; path: string; content: string | ((before
 export const contentOf = (p: Extract<Proposal, { kind: "file" | "edit" }>): ChangeItem["content"] => (p.kind === "file" ? p.content : (before) => applyHunks(before, p.hunks));
 
 interface AssistantState {
+  /** Which saved chat the messages belong to. */
+  chatId: string;
   mode: AssistantMode;
   autopilot: boolean;
   /** What it may do without asking. Never kept: opening a folder starts at asking again. */
@@ -57,7 +60,9 @@ interface AssistantState {
   hydrateActivity: () => Promise<void>;
   push: (m: AssistantMessage) => void;
   patch: (id: string, patch: Partial<AssistantMessage>) => void;
+  /** Starts an empty chat; the old one stays in the list of earlier chats. */
   clear: () => void;
+  openChat: (chat: SavedChat) => void;
   decide: (key: string, decision: ProposalDecision) => void;
   /** Resolves true when the file was written. */
   applyFile: (key: string, path: string, content: string | ((before: string) => string)) => Promise<boolean>;
@@ -76,6 +81,7 @@ let seq = 0;
 export const newId = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${(seq++).toString(36)}`;
 
 export const useAssistant = create<AssistantState>()((set, get) => ({
+  chatId: newId("chat"),
   mode: "agent",
   autopilot: true,
   level: "ask",
@@ -103,7 +109,8 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   },
   push: (m) => set((s) => ({ messages: [...s.messages, m] })),
   patch: (id, patch) => set((s) => ({ messages: s.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) })),
-  clear: () => set({ messages: [], decisions: {} }),
+  clear: () => set({ chatId: newId("chat"), messages: [], decisions: {} }),
+  openChat: (chat) => set({ chatId: chat.id, messages: chat.messages, decisions: chat.decisions }),
   decide: (key, decision) => set((s) => ({ decisions: { ...s.decisions, [key]: decision } })),
 
   applyFile: async (key, path, change) => {
@@ -222,6 +229,33 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   },
 }));
 
+// ------------------------------------------------------------------ keeping chats
+
+let unsaved: SavedChat | null = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
+/** Writes down what changed, without waiting for the pause. */
+export async function keepChat(): Promise<void> {
+  clearTimeout(timer);
+  const chat = unsaved;
+  unsaved = null;
+  if (chat) await saveChat(chat).catch(() => {}); // Losing the list of earlier chats must not stop the work.
+}
+
+useAssistant.subscribe((s, old) => {
+  const root = useStudio.getState().root?.path;
+  if ((s.messages === old.messages && s.decisions === old.decisions) || s.chatId !== old.chatId || !root || !s.messages.length || s.messages.some((m) => m.streaming)) return;
+  const title = s.messages.find((m) => m.role === "user" && !m.internal)?.content.replace(/\s+/g, " ").slice(0, 80) ?? "Chat";
+  // Commands are numbered anew after a restart, so an old number would point at another command.
+  const decisions = Object.fromEntries(Object.entries(s.decisions).map(([k, d]) => [k, d.state === "ran" ? { ...d, runId: null } : d]));
+  unsaved = { id: s.chatId, root, title, at: Date.now(), messages: s.messages, decisions };
+  clearTimeout(timer);
+  timer = setTimeout(() => void keepChat(), 500);
+});
+
+// Each folder has its own chats, and starts at asking again.
 useStudio.subscribe((s, old) => {
-  if (s.root?.path !== old.root?.path) useAssistant.setState({ level: "ask", allowed: [] });
+  if (s.root?.path === old.root?.path) return;
+  void keepChat();
+  useAssistant.setState({ level: "ask", allowed: [] });
+  useAssistant.getState().clear();
 });

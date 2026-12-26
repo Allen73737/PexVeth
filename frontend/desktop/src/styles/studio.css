@@ -1242,6 +1242,66 @@ button.studio-bar__item:hover,
   background: var(--pv-accent-subtle);
   color: var(--pv-text);
 }
+.assistant__files {
+  overflow-y: auto;
+  max-height: 200px;
+  margin: 0 0 var(--pv-space-1);
+  padding: 4px;
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+  background: var(--pv-surface-3);
+  font-family: var(--pv-font-code);
+  font-size: var(--pv-text-xs);
+  list-style: none;
+}
+.assistant__files li {
+  overflow: hidden;
+  padding: 4px 6px;
+  border-radius: var(--pv-radius-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.assistant__files li[aria-selected="true"],
+.assistant__files li:hover {
+  background: var(--pv-accent-subtle);
+}
+.assistant__chats {
+  width: 100%;
+  margin: var(--pv-space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.assistant__chats li {
+  display: flex;
+  align-items: center;
+}
+.assistant__chats li > button:first-child {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  gap: var(--pv-space-2);
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--pv-radius-sm);
+  background: none;
+  color: var(--pv-text-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.assistant__chats li > button:first-child:hover {
+  background: var(--pv-surface-3);
+}
+.assistant__chats span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.assistant__chats .muted {
+  flex: none;
+}
 .assistant__level {
   width: auto;
   min-width: 0;

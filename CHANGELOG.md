@@ -5,6 +5,11 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (naming files, and earlier chats in Studio)
+- Type `@` and part of a name to point the assistant at a file; it reads it at once, open or not.
+- Studio keeps your last 30 chats with the assistant in each folder, on this PC. Open one to go on with it, with its
+  changes still undoable. Each folder now starts with its own chat.
+
 ### Added (an assistant that finishes the task)
 - In Studio's Agent mode the assistant now carries a task through: it looks around, makes a change, runs the tests,
   reads what failed, fixes it and goes on until it is done. It keeps going while you are elsewhere in PexVeth.
