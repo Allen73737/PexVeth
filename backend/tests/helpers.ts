@@ -14,7 +14,7 @@ export interface TestContext {
 export async function createTestContext(
   env: Record<string, string> = {},
   configure?: (app: FastifyInstance) => void,
-  extra: Pick<AppDeps, "providers" | "routerOptions" | "mcpOptions" | "fetchImpl" | "connectionOptions" | "fetchPage" | "localModelHardware" | "tunnelLocate" | "tunnelLaunch"> = {},
+  extra: Pick<AppDeps, "providers" | "routerOptions" | "mcpOptions" | "fetchImpl" | "connectionOptions" | "browserOptions" | "fetchPage" | "localModelHardware" | "tunnelLocate" | "tunnelLaunch"> = {},
 ): Promise<TestContext> {
   const config = loadConfig({ NODE_ENV: "test", LOG_LEVEL: "silent", PGLITE_DATA_DIR: "memory://", LOCAL_PROVIDERS: "false", ...env });
   const database = await createDatabase(config);

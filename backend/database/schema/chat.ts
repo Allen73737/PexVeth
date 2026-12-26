@@ -40,6 +40,7 @@ export interface StoredToolCall {
   name: string;
   arguments: string;
   needsApproval: boolean;
+  summary?: string | undefined;
 }
 
 export interface RouteTrailEntry {

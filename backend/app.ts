@@ -1,4 +1,6 @@
 import type { ChildProcess } from "node:child_process";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import { REQUEST_ID_HEADER, REQUEST_ID_PATTERN } from "@pexveth/api-contracts";
@@ -48,6 +50,8 @@ import type { Forward } from "./services/tunnel/gateway";
 import { chooseSearch } from "./services/research/search";
 import { SemanticIndex } from "./services/project-management/semantic";
 import { registerGitHubRoutes } from "./api/routes/github";
+import { registerBrowserRoutes } from "./api/routes/browser";
+import { BrowserService, type BrowserOptions } from "./services/browser/service";
 import { registerConnectionRoutes } from "./api/routes/connections";
 import { ConnectionService, type ConnectionOptions } from "./services/connections/service";
 import { AgentService } from "./services/agents/service";
@@ -77,6 +81,8 @@ export interface AppDeps {
   fetchImpl?: typeof fetch;
   /** Tests use a local mail server. */
   connectionOptions?: ConnectionOptions;
+  /** Tests run it without a window. */
+  browserOptions?: Partial<BrowserOptions>;
   /** Tests read pages without the network. */
   fetchPage?: (url: string) => Promise<string>;
   /** Tests: hardware facts for the local model manager instead of reading this PC. */
@@ -87,7 +93,7 @@ export interface AppDeps {
 }
 
 /** Build the Fastify app without listening, so tests can use `app.inject()`. */
-export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl, connectionOptions, fetchPage, localModelHardware, tunnelLocate, tunnelLaunch }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ config, database, providers, routerOptions, mcpOptions, fetchImpl, connectionOptions, fetchPage, browserOptions, localModelHardware, tunnelLocate, tunnelLaunch }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     bodyLimit: config.BODY_LIMIT_BYTES,
     requestIdHeader: false,
@@ -156,7 +162,15 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const connections = new ConnectionService(database.db, vault, mcpEnabled(config), { ...(fetchImpl ? { fetchImpl } : {}), ...connectionOptions });
   registerConnectionRoutes(app, { auth, connections });
   registerGitHubRoutes(app, { auth, connections });
-  const agents = new AgentService(database.db, mcp, connections);
+  const browser = new BrowserService(mcpEnabled(config), {
+    // Beside the database, so it goes with the rest of the app's data.
+    dir: config.PGLITE_DATA_DIR.startsWith("memory://") ? join(tmpdir(), `pexveth-browser-${process.pid}`) : join(dirname(resolve(config.PGLITE_DATA_DIR)), "agent-browser"),
+    path: config.BROWSER_PATH,
+    ...browserOptions,
+  });
+  registerBrowserRoutes(app, { auth, browser });
+  app.addHook("onClose", () => browser.closeAll());
+  const agents = new AgentService(database.db, mcp, connections, browser);
   const search = chooseSearch({ brave: config.BRAVE_SEARCH_API_KEY, tavily: config.TAVILY_API_KEY }, fetchImpl);
   registerConversationRoutes(app, { auth, router, conversations, projects, memories, mcp, agents, search, ...(fetchPage ? { fetchPage } : {}) });
   registerAgentRoutes(app, { auth, agents, router });
@@ -202,7 +216,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
     app.addHook("onClose", async () => clearInterval(every));
   }
   // Automations (D-032). Desktop only: steps call web addresses and send email as the PC's owner.
-  const workflows = new WorkflowService({ db: database.db, vault, router, conversations, connections, images, ...(fetchImpl ? { fetchImpl } : {}), log: app.log }, mcpEnabled(config));
+  const workflows = new WorkflowService({ db: database.db, vault, router, conversations, connections, images, browser, ...(fetchImpl ? { fetchImpl } : {}), log: app.log }, mcpEnabled(config));
   registerWorkflowRoutes(app, { auth, workflows });
   if (config.NODE_ENV !== "test") workflows.startBackground();
   app.addHook("onClose", () => workflows.stop());

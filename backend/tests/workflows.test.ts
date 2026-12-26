@@ -11,6 +11,7 @@ import { ProviderRegistry } from "../providers/registry";
 import { ChatRouter } from "../providers/router";
 import { ConversationService } from "../services/chat/service";
 import { SemanticIndex } from "../services/project-management/semantic";
+import { BrowserService } from "../services/browser/service";
 import { ConnectionService } from "../services/connections/service";
 import { ImageService } from "../services/images/service";
 import { checkGraph, order } from "../services/workflows/graph";
@@ -250,6 +251,7 @@ describe("workflows", () => {
         conversations: new ConversationService(db, new SemanticIndex(db, registry)),
         connections: new ConnectionService(db, vault, true, { plainMail: true }),
         images: new ImageService(loadConfig({ NODE_ENV: "test", LOCAL_PROVIDERS: "false" })),
+        browser: new BrowserService(false, { dir: "" }),
         log: { warn: () => {}, error: () => {} },
         now: () => clock,
       },

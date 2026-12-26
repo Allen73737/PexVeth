@@ -10,6 +10,7 @@ import { useLayout } from "../../stores/layout";
 import { sessionActions, useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
 import { Accounts } from "./Accounts";
+import { AgentBrowser } from "./AgentBrowser";
 
 /** Every connection PexVeth supports, so the page shows what is set up and what could be. */
 const CATALOG: { id: string; name: string; kind: "cloud" | "local"; blurb: string; setup: string }[] = [
@@ -105,6 +106,7 @@ function Dashboard() {
       </header>
 
       <Accounts />
+      <AgentBrowser />
 
       <dl className="stat-row">
         <div className="stat">

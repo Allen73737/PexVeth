@@ -18,6 +18,7 @@ import { AppError } from "../../core/errors";
 import type { Database } from "../../database/client";
 import { agentMemories, agents } from "../../database/schema";
 import { CHAT_TOOLS, ToolInputError, type ChatTool } from "../chat/tools";
+import type { BrowserService } from "../browser/service";
 import type { ConnectionService } from "../connections/service";
 import type { McpService } from "../extensions/mcp/service";
 import type { ChatRouter } from "../../providers/router";
@@ -91,6 +92,7 @@ export class AgentService {
     private readonly db: Database,
     private readonly mcp: McpService,
     private readonly connections: ConnectionService,
+    private readonly browser: BrowserService,
   ) {
     this.desk = new AgentDesk(db);
   }
@@ -174,6 +176,7 @@ export class AgentService {
       ...(team.length && has("team") ? [teamTool(this.db, team, use.router, use.allowPaid)] : []),
       ...(team.length && (has("delegate_team") || has("team")) ? [delegateTeamTool(this.db, team, use.router, use.allowPaid)] : []),
       ...(has("computer") && use.computer ? [computerTool(use.sees ?? false)] : []),
+      ...(has("browser") ? await this.browser.tools(agent.ownerId) : []),
       ...(has("mcp") ? await this.mcp.chatTools(agent.ownerId) : []),
     ];
   }

@@ -14,7 +14,10 @@ import type { ConversationService } from "./service";
  */
 export interface ChatTool {
   definition: ToolDefinition;
-  approval: boolean;
+  /** A function decides from the arguments, for tools where only some calls reach further. */
+  approval: boolean | ((args: Record<string, unknown>) => boolean);
+  /** The arguments alone don't say what would happen: show `describe` on the approval card. */
+  explain?: boolean;
   /** Carried out by the desktop app, which sends the result with the approval. */
   client?: boolean;
   /** One line for the approval card, from the arguments. */
@@ -29,6 +32,8 @@ export interface ToolContext {
   search?: Search;
   now?: () => Date;
   fetchImpl?: typeof fetch;
+  /** The user approved this very call. */
+  approved?: boolean;
   /** Aborted when the reply is stopped. */
   signal?: AbortSignal;
 }

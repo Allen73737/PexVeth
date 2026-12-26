@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2, X } from "lucide-react";
-import { AgentListResponseSchema, API_PATHS, ConnectionListResponseSchema, type WorkflowEdge, type WorkflowGraph, type WorkflowNode } from "@pexveth/api-contracts";
+import { AgentListResponseSchema, API_PATHS, type BrowserAction, ConnectionListResponseSchema, type WorkflowEdge, type WorkflowGraph, type WorkflowNode } from "@pexveth/api-contracts";
 import { Button, IconButton } from "@pexveth/shared-ui";
 import { sessionActions } from "../../stores/session";
 import { chatKeys, listModels } from "../chat/api";
 import { usePictureMakers } from "../chat/Picture";
+import { WebsiteSteps } from "./WebsiteSteps";
 import { CodeField } from "./CodeField";
 import { isTriggerType, keyFor, kindOf, wayLabel, WAYS, type Branch } from "./catalog";
 
@@ -44,6 +45,7 @@ const HINT: Partial<Record<WorkflowNode["type"], string>> = {
   set: "Gives {{key.<field>}} for each field.",
   each: "Inside, {{key.item}} is the item and {{key.index}} its place from 0. Afterwards, {{key.results}} has each item's last result.",
   code: "Gives {{key.result}}: what the code returns.",
+  browser: "Gives {{key.<name>}} for each text it reads.",
   "email.list": "Gives {{key.messages}} and {{key.count}}.",
   "email.send": "Gives {{key.sent}}.",
   "chat.post": "Gives {{key.conversationId}}.",
@@ -295,6 +297,8 @@ function Config({ node, cfg, set, text, id, earlier }: { earlier: string[]; node
           {text("prompt", "Ask", { area: true })}
         </>
       );
+    case "browser":
+      return <WebsiteSteps actions={(cfg.actions as BrowserAction[]) ?? []} onChange={(actions) => set({ actions })} />;
     case "http": {
       const headers = (cfg.headers as { name: string; value?: string; keep?: boolean }[]) ?? [];
       return (

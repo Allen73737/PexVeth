@@ -101,7 +101,7 @@ export function useReply() {
                 s.patchStream({
                   tools: [
                     ...(s.streaming?.tools ?? []),
-                    { id: event.id, name: event.name, arguments: event.arguments, needsApproval: event.needsApproval, state: event.needsApproval ? "waiting" : "running" },
+                    { id: event.id, name: event.name, arguments: event.arguments, needsApproval: event.needsApproval, summary: event.summary, state: event.needsApproval ? "waiting" : "running" },
                   ],
                 });
                 break;

@@ -78,6 +78,8 @@ const ConfigSchema = z
     TAVILY_API_KEY: z.string().min(1).optional(),
     /** Its image model, if it has /images/generations. */
     OPENAI_COMPATIBLE_IMAGE_MODEL: z.string().min(1).max(200).optional(),
+    /** The browser agents use, when it isn't where Edge or Chrome usually are. Any Chromium works. */
+    BROWSER_PATH: z.string().min(1).optional(),
     /** A Stable Diffusion WebUI on this PC, started with --api. Looked for only when LOCAL_PROVIDERS is on. */
     SD_WEBUI_BASE_URL: z.string().url().default("http://127.0.0.1:7860"),
     OPENAI_COMPATIBLE_NAME: z.string().min(1).max(40).default("Custom endpoint"),

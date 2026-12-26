@@ -5,6 +5,15 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (a browser for agents, and teaching by showing)
+- Agents can have a **Browser** tool: a separate Edge or Chrome window with a profile of its own, where they
+  read pages, follow links, search and fill in forms. They ask before each new site and before every button,
+  and the approval card says what would be pressed. Passwords, card details and codes are left to you.
+- Integrations shows that browser: open it to sign in yourself, see which sites agents may use, and forget
+  everything it knows.
+- Workflows can **Use a website**: press Record, do the task once, and PexVeth notes the steps so you can edit
+  them, put earlier results into them, and read text off the page for later steps.
+
 ### Added (GitHub issues and pull requests)
 - Connect GitHub in Integrations with a token limited to the repositories you choose. In Studio, **Agents side
   by side** can then start from an open issue, and **Pull request** pushes the copy's branch and opens a draft

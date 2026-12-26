@@ -1,4 +1,5 @@
 import {
+  AppWindow,
   Bot,
   Braces,
   CalendarClock,
@@ -45,6 +46,7 @@ export const STEP_KINDS: StepKind[] = [
   { type: "wait", label: "Wait", about: "Pause for some minutes", icon: Timer, group: "Logic", config: () => ({ minutes: 10 }) },
   { type: "approval", label: "Ask me first", about: "Pauses until you approve", icon: Hand, group: "Logic", config: () => ({ message: "" }) },
   { type: "http", label: "Web request", about: "Call any web address or API", icon: Globe, group: "Act", config: () => ({ method: "GET", url: "", headers: [] }) },
+  { type: "browser", label: "Use a website", about: "Does on a website what you show it once", icon: AppWindow, group: "Act", config: () => ({ actions: [] }) },
   { type: "email.list", label: "Read inbox", about: "Lists recent messages", icon: MailOpen, group: "Act", config: () => ({ unread: false, days: 1, limit: 10 }) },
   { type: "email.send", label: "Send email", about: "Asks you first unless the address is pre-approved", icon: Mail, group: "Act", config: () => ({ to: "", subject: "", body: "", sendWithoutAsking: [] }) },
   { type: "picture", label: "Make a picture", about: "Draws what you describe and puts it in a new chat", icon: Palette, group: "Act", config: () => ({ prompt: "", maker: "", shape: "square", title: "" }) },

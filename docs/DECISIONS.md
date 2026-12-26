@@ -466,3 +466,24 @@ the agent can only write files in its copy. The approval is one form, reachable 
 screen, that names the repository and says who will see it. It then commits, pushes with the Git sign-in the
 PC already has, and opens a draft by API with the user's token, which is sealed like other sign-ins (D-026).
 The app has no code that merges, closes, comments or force-pushes.
+
+### D-049 · 2026-12-26 · Accepted: Agents browse in a window of their own
+The engine drives the Edge or Chrome already on the PC over the DevTools protocol, with no new dependency.
+- **Pipe, not a port.** A debugging port would let any local program take over the browser and its sign-ins.
+- **Own profile**, beside the database. Agents have only the sign-ins the user makes in that window.
+- **Sites.** The first visit to each site (exact host, ignoring `www.`) waits for approval and lasts until the
+  window closes. While an agent acts, page navigations to any other site are stopped before the request is
+  sent, redirects included. Pages the user opens there themselves aren't read until allowed.
+- **Actions.** Links, GET searches, filling in fields and boxes inside forms run freely. Everything else that is
+  pressed asks each time, and the card names the thing and the site from what the page said, not from the
+  model. The press is refused if that number no longer stands for the same thing. By web convention links
+  don't change anything; a site that breaks it (a "delete" link) isn't caught.
+- **Never:** passwords, card fields, one-time codes, file pickers, downloads. Questions from a page are
+  answered Cancel. Page text is given to the model as data.
+Our script runs in an isolated world, which pages can't see or change. Frames inside pages aren't read.
+
+### D-050 · 2026-12-26 · Accepted: Teaching a workflow by showing
+Recording happens in the same window: real clicks and typing only, never a password field. Each target keeps its
+place and what it says; on replay the place must still say the same, or exactly one other thing must, else the
+step fails and names what it couldn't find. Pressing the wrong button is worse than stopping. A recorded
+workflow runs without asking, as its other steps do, but only on the sites its own Open steps name.

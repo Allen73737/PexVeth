@@ -10,6 +10,8 @@ import { personaOf } from "../agents/persona";
 import type { ConversationService } from "../chat/service";
 import { ToolInputError } from "../chat/tools";
 import type { ConnectionService } from "../connections/service";
+import type { BrowserService } from "../browser/service";
+import { BrowserError } from "../browser/session";
 import type { ImageService } from "../images/service";
 import { AppError } from "../../core/errors";
 import { runCode } from "./sandbox";
@@ -28,6 +30,7 @@ export interface StepDeps {
   conversations: ConversationService;
   connections: ConnectionService;
   images: ImageService;
+  browser: BrowserService;
   fetchImpl: typeof fetch;
   /** Opens a sealed HTTP header value. */
   openHeader: (sealed: string) => string | null;
@@ -253,6 +256,14 @@ export async function runStep(node: WorkflowNode, ctx: TemplateContext, deps: St
       const chat = await deps.conversations.create(deps.ownerId, { title: r(node.config.title).slice(0, 120) || deps.workflowName });
       await deps.conversations.addPicture(deps.ownerId, chat.id, { prompt, image: made.image, modelRef: made.maker.id, latencyMs: made.latencyMs });
       return { kind: "done", output: { conversationId: chat.id, prompt } };
+    }
+    case "browser": {
+      const actions = node.config.actions.map((a) => (a.do === "open" ? { ...a, url: r(a.url) } : a.do === "type" ? { ...a, text: r(a.text) } : a.do === "choose" ? { ...a, option: r(a.option) } : a));
+      try {
+        return { kind: "done", output: await deps.browser.replay(deps.ownerId, actions, deps.signal) };
+      } catch (err) {
+        throw err instanceof BrowserError ? new StepError(err.message) : err;
+      }
     }
     case "chat.post": {
       const title = r(node.config.title).slice(0, 120) || deps.workflowName;
