@@ -5,6 +5,7 @@ import { Button, IconButton, Spinner } from "@pexveth/shared-ui";
 import { notify } from "../../stores/notifications";
 import { errorCode, errorMessage, gitBranches, gitCommit, gitDiff, gitStage, gitStatus, gitSwitch, gitUnstage, type GitStatus } from "./native";
 import { GitHistory } from "./GitHistory";
+import { RemoteBar } from "./RemoteBar";
 import { ReviewLoop } from "./ReviewLoop";
 import { useStudio } from "./store";
 import { TrustPrompt } from "./TrustPrompt";
@@ -130,6 +131,7 @@ export function GitPanel() {
       ) : (
         <>
           <BranchSwitcher root={root.path} current={status.data.branch} onSwitched={() => void refresh()} />
+          <RemoteBar root={root.path} branch={status.data.branch} revision={revision} />
           <ReviewLoop root={root.path} changes={status.data.changes} onMessage={setMessage} />
           <div className="git__commit">
             <textarea

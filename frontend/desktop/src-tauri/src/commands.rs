@@ -13,6 +13,7 @@ use crate::companion::{self, Companion, Look};
 use crate::computer::{Action, Computer, ComputerError, GRANT_MINUTES};
 use crate::credentials::{self, CredentialError, PROVIDER_FIELDS};
 use crate::engine::{Engine, EngineError, EngineStatus};
+use crate::git_sync::{self, GitRemote, Worktree};
 use crate::local_db::{DbError, LocalDb, StudioCheckpoint};
 use crate::pty::{self, Terminals};
 use crate::runner::{self, GitStatus, Runner, RunnerError};
@@ -546,6 +547,76 @@ pub async fn git_show(app: AppHandle, root: String, hash: String) -> Result<Stri
     blocking(app, move |state| {
         let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
         Ok(runner::git_show(&cwd, &hash)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_remote(app: AppHandle, root: String) -> Result<GitRemote, CommandError> {
+    in_trusted(app, root, |cwd| Ok(git_sync::git_remote(cwd)?)).await
+}
+
+#[tauri::command]
+pub async fn git_fetch(app: AppHandle, root: String) -> Result<(), CommandError> {
+    in_trusted(app, root, |cwd| Ok(git_sync::git_fetch(cwd)?)).await
+}
+
+#[tauri::command]
+pub async fn git_pull(app: AppHandle, root: String, merge: bool) -> Result<(), CommandError> {
+    in_trusted(app, root, move |cwd| Ok(git_sync::git_pull(cwd, merge)?)).await
+}
+
+#[tauri::command]
+pub async fn git_push(app: AppHandle, root: String) -> Result<(), CommandError> {
+    in_trusted(app, root, |cwd| Ok(git_sync::git_push(cwd)?)).await
+}
+
+/// Runs `f` in a trusted folder. The database lock is let go first, so a slow network can't hold up the app.
+async fn in_trusted<T: Send + 'static>(app: AppHandle, root: String, f: impl FnOnce(&std::path::Path) -> Result<T, CommandError> + Send + 'static) -> Result<T, CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        f(&cwd)
+    })
+    .await
+}
+
+/// A copy of the project for one coding agent. It is as trusted as the folder it was made from.
+#[tauri::command]
+pub async fn worktree_add(app: AppHandle, root: String, name: String) -> Result<WorkspaceRoot, CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        let path = git_sync::worktree_add(&cwd, &name)?;
+        let db = db_lock(state)?;
+        let copy = workspace::grant(&db, &path)?;
+        workspace::set_trusted(&db, &copy.path, true)?;
+        // Granting puts it first in the recent list; the project itself belongs there.
+        workspace::grant(&db, &cwd)?;
+        Ok(WorkspaceRoot { trusted: true, ..copy })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn worktree_list(app: AppHandle, root: String) -> Result<Vec<Worktree>, CommandError> {
+    in_trusted(app, root, |cwd| Ok(git_sync::worktree_list(cwd)?)).await
+}
+
+#[tauri::command]
+pub async fn worktree_diff(app: AppHandle, root: String, path: String) -> Result<String, CommandError> {
+    in_trusted(app, root, move |cwd| Ok(git_sync::worktree_diff(cwd, &path)?)).await
+}
+
+#[tauri::command]
+pub async fn worktree_merge(app: AppHandle, root: String, path: String, message: String) -> Result<(), CommandError> {
+    in_trusted(app, root, move |cwd| Ok(git_sync::worktree_merge(cwd, &path, &message)?)).await
+}
+
+#[tauri::command]
+pub async fn worktree_remove(app: AppHandle, root: String, path: String) -> Result<(), CommandError> {
+    blocking(app, move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        git_sync::worktree_remove(&cwd, &path)?;
+        Ok(workspace::forget(&*db_lock(state)?, &path)?)
     })
     .await
 }

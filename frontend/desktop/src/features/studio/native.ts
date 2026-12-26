@@ -83,6 +83,34 @@ export const GIT_LOG_PAGE = 50;
 export const gitLog = (root: string, skip: number, path: string | null) => invoke<GitCommitInfo[]>("git_log", { root, skip, path });
 export const gitShow = (root: string, hash: string) => invoke<string>("git_show", { root, hash });
 
+export interface GitRemote {
+  /** Null when the repository has no remote. */
+  name: string | null;
+  url: string | null;
+  /** The branch this one follows; null until it is first pushed. */
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+}
+export const gitRemote = (root: string) => invoke<GitRemote>("git_remote", { root });
+export const gitFetch = (root: string) => invoke<void>("git_fetch", { root });
+/** `merge`: allow a merge commit when both sides have new commits. A conflicting merge is undone. */
+export const gitPull = (root: string, merge: boolean) => invoke<void>("git_pull", { root, merge });
+export const gitPush = (root: string) => invoke<void>("git_push", { root });
+
+/** One coding agent's own copy of the project (git_sync.rs). */
+export interface Worktree {
+  path: string;
+  name: string;
+  branch: string;
+  files: number;
+}
+export const addWorktree = (root: string, name: string) => invoke<WorkspaceRoot>("worktree_add", { root, name });
+export const listWorktrees = (root: string) => invoke<Worktree[]>("worktree_list", { root });
+export const diffWorktree = (root: string, path: string) => invoke<string>("worktree_diff", { root, path });
+export const mergeWorktree = (root: string, path: string, message: string) => invoke<void>("worktree_merge", { root, path, message });
+export const removeWorktree = (root: string, path: string) => invoke<void>("worktree_remove", { root, path });
+
 export interface StudioCheckpoint {
   id: string;
   at: number;

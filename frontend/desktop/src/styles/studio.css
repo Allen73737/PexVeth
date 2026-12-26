@@ -1387,3 +1387,53 @@ button.studio-bar__item:hover,
   border: 1px solid var(--pv-border-strong);
   border-radius: var(--pv-radius-md);
 }
+
+/* Fetch, pull and push */
+.git__remote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+.git__remote-state {
+  flex: 1 1 100px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--pv-text-);
+}
+
+/* Agents side by side */
+.race__form {
+  display: grid;
+  gap: 10px;
+}
+.race__list {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.race__card {
+  padding: 10px;
+  border: 1px solid var(--pv-border);
+  border-radius: 8px;
+}
+.race__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.race__state {
+  font-size: 12px;
+  color: var(--pv-text-);
+}
+.race__state[data-state="failed"] {
+  color: var(--pv-danger);
+}
+.race__note {
+  margin: 4px 0;
+  font-size: 13px;
+  white-space: pre-wrap;
+}

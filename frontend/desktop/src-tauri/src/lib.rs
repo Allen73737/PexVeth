@@ -4,6 +4,7 @@ mod companion;
 mod computer;
 mod credentials;
 mod engine;
+mod git_sync;
 mod local_db;
 mod picture;
 mod pty;
@@ -104,6 +105,15 @@ pub fn run() {
             commands::git_switch,
             commands::git_log,
             commands::git_show,
+            commands::git_remote,
+            commands::git_fetch,
+            commands::git_pull,
+            commands::git_push,
+            commands::worktree_add,
+            commands::worktree_list,
+            commands::worktree_diff,
+            commands::worktree_merge,
+            commands::worktree_remove,
             commands::pty_tools,
             commands::pty_open,
             commands::pty_write,
