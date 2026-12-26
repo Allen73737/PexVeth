@@ -492,6 +492,8 @@ impl Worker {
     }
 
     fn ask(&self, what: &str) -> Res<()> {
+        // Once stopped, no more questions.
+        self.check()?;
         if !(self.hooks.confirm)(what) {
             return Err(Refused(format!("the user said no to: {what}. Do not try it again")));
         }
