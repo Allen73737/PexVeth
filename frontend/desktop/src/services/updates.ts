@@ -1,12 +1,25 @@
 /**
- * Update checks against the project's GitHub releases (read-only, anonymous). Installing stays a
- * user action: we link to the release page; signed in-app updates need signing keys (KI-014).
+ * Update checks against the project's GitHub releases (read-only, anonymous). A release build can also
+ * install a signed update itself (D-043); any other build links to the release page.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { isNative } from "./native";
 
 export const RELEASES_PAGE = "https://github.com/Allen73737/PexVeth/releases";
 const LATEST_API = "https://api.github.com/repos/Allen73737/PexVeth/releases/latest";
+
+/** Whether this build can update itself, and the version ready to install. */
+export const checkSigned = () => invoke<{ supported: boolean; version: string | null }>("update_check");
+/** Downloads, checks the signature and runs the installer, which closes PexVeth and opens it again. */
+export async function installUpdate(onProgress: (percent: number) => void): Promise<void> {
+  const { listen } = await import("@tauri-apps/api/event");
+  const off = await listen<number>("update-progress", (e) => onProgress(e.payload));
+  try {
+    await invoke("update_install");
+  } finally {
+    off();
+  }
+}
 
 export interface ReleaseInfo {
   version: string;

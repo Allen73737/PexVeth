@@ -1,13 +1,10 @@
 import { Activity, Brain, DatabaseBackup, HardDrive, Laptop, CloudDownload, Cpu, Keyboard, Monitor, Moon, MoonStar, MousePointerClick, Palette, Sun, UserRound } from "lucide-react";
 import type { ThemePreference } from "@pexveth/shared-types";
-import { Spinner, StatusDot } from "@pexveth/shared-ui";
-import { BACKEND_URL } from "../../services/backend";
-import { isNative } from "../../services/native";
-import { useAppInfo, useBackendHealth } from "../../hooks/useStatus";
 import { useLayout, type SettingsSectionId } from "../../stores/layout";
 import { AccountSettings } from "../account/AccountSettings";
 import { BackupSettings } from "./BackupSettings";
 import { BackgroundSettings } from "./BackgroundSettings";
+import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { ComputerSettings } from "./ComputerSettings";
 import { MemorySettings } from "./MemorySettings";
 import { ProvidersSettings } from "./ProvidersSettings";
@@ -108,55 +105,6 @@ function AppearanceSettings() {
           ))}
         </div>
       </fieldset>
-    </section>
-  );
-}
-
-function DiagnosticsSettings() {
-  const health = useBackendHealth();
-  const appInfo = useAppInfo();
-  return (
-    <section>
-      <h2 className="settings__title">Diagnostics</h2>
-      <dl className="kv pv-selectable">
-        <dt>Backend URL</dt>
-        <dd>
-          <code>{BACKEND_URL}</code>
-        </dd>
-        <dt>Backend</dt>
-        <dd>
-          {health.isPending ? (
-            <Spinner label="Checking backend" />
-          ) : health.isError ? (
-            <span className="kv__inline">
-              <StatusDot tone="error" label="offline" /> Unreachable: {health.error.message}. Start it with <code>pnpm dev:backend</code>.
-            </span>
-          ) : (
-            <span className="kv__inline">
-              <StatusDot tone={health.data.status === "ok" ? "ok" : "warning"} label={health.data.status} />
-              {health.data.status} · v{health.data.version} · up {health.data.uptimeSeconds}s
-            </span>
-          )}
-        </dd>
-        <dt>Database</dt>
-        <dd>
-          {health.data
-            ? `${health.data.database.driver}: ${health.data.database.status}${health.data.database.latencyMs != null ? ` (${health.data.database.latencyMs} ms)` : ""}`
-            : "n/a"}
-        </dd>
-        <dt>Native runtime</dt>
-        <dd>
-          {!isNative()
-            ? "Not running inside the desktop shell (browser preview)"
-            : appInfo.data
-              ? `PexVeth ${appInfo.data.version} · Tauri ${appInfo.data.tauriVersion} · ${appInfo.data.os}/${appInfo.data.arch}`
-              : appInfo.isError
-                ? `Error: ${String((appInfo.error as { message?: string }).message ?? appInfo.error)}`
-                : "Loading…"}
-        </dd>
-        <dt>Local database</dt>
-        <dd>{appInfo.data ? `SQLite schema v${appInfo.data.localDbSchemaVersion}` : "n/a"}</dd>
-      </dl>
     </section>
   );
 }

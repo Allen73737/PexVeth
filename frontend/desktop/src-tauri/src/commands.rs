@@ -15,6 +15,7 @@ use crate::computer_rules::Limits;
 use crate::credentials::{self, CredentialError, PROVIDER_FIELDS};
 use crate::engine::{Engine, EngineError, EngineStatus};
 use crate::git_sync::{self, GitRemote, Worktree};
+use crate::logs::Logs;
 use crate::local_db::{DbError, LocalDb, StudioCheckpoint};
 use crate::pty::{self, Terminals};
 use crate::runner::{self, GitStatus, Runner, RunnerError};
@@ -33,8 +34,8 @@ const RESERVED_SETTING_PREFIX: &str = "runtime.";
 /// Serialized to the frontend as `{ code, message }`. Never includes paths or secrets.
 #[derive(Debug, Serialize)]
 pub struct CommandError {
-    code: &'static str,
-    message: String,
+    pub code: &'static str,
+    pub message: String,
 }
 
 impl From<DbError> for CommandError {
@@ -819,12 +820,46 @@ const RELEASES_URL: &str = "https://github.com/Allen73737/PexVeth/releases";
 
 /// The URL if it is this project's GitHub releases page (or a page under it) and plainly formed.
 fn release_url(url: &str) -> Option<&str> {
+    if url == ISSUE_URL {
+        return Some(url);
+    }
     let rest = url.strip_prefix(RELEASES_URL)?;
     let ok = (rest.is_empty() || rest.starts_with('/'))
         && !rest.contains("..")
         && rest.len() <= 200
         && rest.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c));
     ok.then_some(url)
+}
+
+/// Where a problem report can be posted by hand.
+const ISSUE_URL: &str = "https://github.com/Allen73737/PexVeth/issues/new";
+
+/// What the user sees in Settings → Diagnostics.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogView {
+    app: String,
+    engine: String,
+    /// The last run ended without closing properly.
+    crashed: bool,
+}
+
+/// The page's own errors, kept on this PC.
+#[tauri::command]
+pub fn log_write(logs: State<'_, Logs>, level: String, message: String) {
+    logs.write(&level, &message);
+}
+
+#[tauri::command]
+pub fn logs_read(logs: State<'_, Logs>) -> Result<LogView, CommandError> {
+    let tail = |name| logs.tail(name).map_err(|e| internal(&e.to_string()));
+    Ok(LogView { app: tail("app")?, engine: tail("engine")?, crashed: logs.crashed })
+}
+
+#[tauri::command]
+pub fn logs_open_folder(logs: State<'_, Logs>) -> Result<(), CommandError> {
+    let program = if cfg!(windows) { "explorer.exe" } else { "xdg-open" };
+    std::process::Command::new(program).arg(logs.dir()).spawn().map(|_| ()).map_err(|e| internal(&e.to_string()))
 }
 
 /// Open a PexVeth release page in the user's default browser.
@@ -857,6 +892,8 @@ mod tests {
     fn only_project_release_pages_can_be_opened() {
         use super::release_url;
         assert!(release_url("https://github.com/Allen73737/PexVeth/releases").is_some());
+        assert!(release_url("https://github.com/Allen73737/PexVeth/issues/new").is_some());
+        assert!(release_url("https://github.com/Allen73737/PexVeth/issues/new?body=x").is_none());
         assert!(release_url("https://github.com/Allen73737/PexVeth/releases/tag/v0.2.0").is_some());
         for bad in [
             "https://github.com/Allen73737/PexVeth/releasesX",

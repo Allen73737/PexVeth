@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { Button, EmptyState } from "@pexveth/shared-ui";
+import { logError } from "../services/errors";
 
 interface State {
   error: Error | null;
@@ -14,7 +15,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
-    // Structured file logging arrives in M1; console reaches the WebView devtools meanwhile.
+    logError("workspace", error, info.componentStack ?? "");
     console.error("[PexVeth] workspace crashed", error, info.componentStack);
   }
 

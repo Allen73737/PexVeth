@@ -7,9 +7,11 @@ mod credentials;
 mod engine;
 mod git_sync;
 mod local_db;
+mod logs;
 mod picture;
 mod pty;
 mod runner;
+mod update;
 mod win;
 mod workspace;
 
@@ -22,11 +24,29 @@ use commands::AppState;
 use engine::Engine;
 use local_db::LocalDb;
 
+/// Writes a crash to app.log before the process ends.
+fn keep_crashes(app: tauri::AppHandle) {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(logs) = app.try_state::<logs::Logs>() {
+            logs.write("crash", &format!("{info}\n{}", std::backtrace::Backtrace::force_capture()));
+        }
+        default(info);
+    }));
+}
+
 pub fn run() {
     let app = tauri::Builder::default()
         // First, so a second copy stops before it opens a database or starts an engine.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| background::show_main(app)))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            let logs = logs::Logs::open(app.path().app_log_dir()?);
+            if logs.crashed {
+                logs.write("warn", "The last run ended without closing properly.");
+            }
+            app.manage(logs);
+            keep_crashes(app.handle().clone());
             // %APPDATA%\com.pexveth.desktop\local.db on Windows
             let data_dir = app.path().app_data_dir()?;
             let db = LocalDb::open(&data_dir.join("local.db"))?;
@@ -122,6 +142,11 @@ pub fn run() {
             commands::pty_close,
             commands::pty_close_all,
             commands::open_release_page,
+            commands::log_write,
+            commands::logs_read,
+            commands::logs_open_folder,
+            update::update_check,
+            update::update_install,
             commands::background_get,
             commands::background_set,
             commands::companion_show,
@@ -154,6 +179,7 @@ pub fn run() {
             state.runner.kill_all();
             state.terminals.close_all();
             state.engine.stop();
+            handle.state::<logs::Logs>().closed();
         }
         _ => {}
     });
