@@ -29,7 +29,8 @@ vi.mock("./native", async (orig) => {
 });
 
 vi.mock("../chat/ModelPicker", () => ({ ModelPicker: () => null }));
-const { Assistant, buildContext, ChangeSet } = await import("./Assistant");
+const { Assistant, ChangeSet } = await import("./Assistant");
+const { buildContext } = await import("./context");
 const { parseReply } = await import("./proposals");
 const { useAssistant } = await import("./assistant-store");
 const { useStudio } = await import("./store");

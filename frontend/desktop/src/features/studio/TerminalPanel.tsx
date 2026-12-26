@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, CornerDownLeft, Eraser, Plus, Square, X } from "lucide-react";
 import { Button, IconButton } from "@pexveth/shared-ui";
-import { killProcess, onProcessEvents } from "./native";
+import { killProcess } from "./native";
 import { joinRoot, useStudio, type TerminalRun } from "./store";
 import { closeTerminal, listTools, openTerminal, screenOf, useTerminals } from "./terminals";
 import { TrustPrompt } from "./TrustPrompt";
@@ -27,19 +27,6 @@ export function TerminalPanel() {
   const shown = sessions.find((t) => t.id === shownId)?.id ?? null;
   const show = (id: number | null) => useTerminals.setState({ shown: id });
   const tools = useQuery({ queryKey: ["studio", "terminal-tools"], queryFn: listTools, enabled: root.trusted, retry: false });
-
-  useEffect(() => {
-    let off: (() => void) | undefined;
-    let disposed = false;
-    void onProcessEvents(
-      (e) => useStudio.getState().appendOutput(e.id, e.data),
-      (e) => useStudio.getState().finishRun(e.id, e.code),
-    ).then((unlisten) => (disposed ? unlisten() : (off = unlisten)));
-    return () => {
-      disposed = true;
-      off?.();
-    };
-  }, []);
 
   useEffect(() => {
     const el = log.current;

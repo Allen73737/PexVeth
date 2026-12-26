@@ -504,3 +504,12 @@ Meetings are cut at pauses in the page and sent piece by piece, so the text grow
 loses seconds. Pieces wait in memory while Whisper can't be reached. The PC's sound comes from Windows' own screen
 sharing, whose picture is switched off and not used. "Me" and "Others" are the two sound sources, not recognised
 voices. Notes are made only when asked, with the model chosen in Chat; long transcripts are condensed in parts.
+
+### D-053 · 2026-12-26 · Accepted: The assistant carries tasks through, with the user deciding how far
+Studio's assistant works in steps: a reply's blocks are carried out, the results go back, until a reply has none (at
+most 40 steps; a reply that repeats itself ends it). The loop lives outside the page, tied to the open folder. Blocks
+stay plain text rather than tool calls, so every model works, free ones included. Three levels say what needs no
+click: nothing (the start for each folder, never remembered), edits, or edits and plain checks. A command is a check
+only if it is on a short list and has nothing for cmd.exe to interpret; anything else asks. Edits are find-and-replace
+that must match exactly once: guessing where a change belongs is worse than asking again. What the user says while it
+works is handed over at the next step. Commands still running after five minutes are left running and reported so.

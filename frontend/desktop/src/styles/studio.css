@@ -1242,6 +1242,54 @@ button.studio-bar__item:hover,
   background: var(--pv-accent-subtle);
   color: var(--pv-text);
 }
+.assistant__level {
+  width: auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 4px;
+  font-size: var(--pv-text-xs);
+}
+.assistant__task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pv-space-2);
+  margin-bottom: var(--pv-space-2);
+  color: var(--pv-text-2);
+  font-size: var(--pv-text-xs);
+}
+.assistant__task [data-waiting] {
+  color: var(--pv-warning);
+}
+.assistant__plan {
+  overflow-y: auto;
+  max-height: 180px;
+  margin-bottom: var(--pv-space-2);
+  color: var(--pv-text-2);
+  font-size: var(--pv-text-xs);
+}
+.assistant__plan summary {
+  cursor: pointer;
+}
+.assistant__plan ol {
+  margin: var(--pv-space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.assistant__plan li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pv-space-2);
+  padding: 2px 0;
+}
+.assistant__plan li svg {
+  flex: none;
+  align-self: center;
+}
+.assistant__plan li[data-done] {
+  color: var(--pv-text-3);
+  text-decoration: line-through;
+}
 .assistant__quick {
   display: flex;
   flex-wrap: wrap;

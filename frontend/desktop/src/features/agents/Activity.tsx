@@ -27,8 +27,8 @@ export function StudioActivity() {
     <div className="hub agents">
       <h1 className="hub__title">Studio activity</h1>
       <p className="hub__lede">
-        What the Studio assistant did, and the terminals and AI tools you started. The assistant's edits were each reviewed
-        as a diff and applied with a click, and its commands were run with a click in a folder you trust.
+        What the Studio assistant did, and the terminals and AI tools you started. It asks before each edit and
+        command unless you chose otherwise in Studio, runs commands only in folders you trust, and every edit can be undone.
       </p>
 
       <section className="hub__panel" aria-labelledby="agents-running">

@@ -3,6 +3,7 @@ import { isNative } from "../../services/native";
 import { notify } from "../../stores/notifications";
 import { applyHunks, withLineEndings } from "./edits";
 import { errorCode, errorMessage, listCheckpoints, readFile, saveCheckpoint, setCheckpointStatus, writeFile } from "./native";
+import type { Level } from "./permissions";
 import type { AssistantMode, Proposal } from "./proposals";
 import { useStudio } from "./store";
 
@@ -34,7 +35,7 @@ export interface ActivityEntry {
 }
 
 /** `${messageId}:${index}` → what the user decided about that proposal. */
-export type ProposalDecision = { state: "applied"; activityId: string } | { state: "discarded" } | { state: "ran"; activityId: string };
+export type ProposalDecision = { state: "applied"; activityId: string } | { state: "discarded" } | { state: "ran"; activityId: string; runId: number | null };
 
 export type ChangeItem = { key: string; path: string; content: string | ((before: string) => string) };
 /** How a proposed change turns the file as it is now into the new one. */
@@ -43,6 +44,10 @@ export const contentOf = (p: Extract<Proposal, { kind: "file" | "edit" }>): Chan
 interface AssistantState {
   mode: AssistantMode;
   autopilot: boolean;
+  /** What it may do without asking. Never kept: opening a folder starts at asking again. */
+  level: Level;
+  /** Exact commands the user said it may run from now on, in this folder. */
+  allowed: string[];
   messages: AssistantMessage[];
   decisions: Record<string, ProposalDecision>;
   activity: ActivityEntry[];
@@ -56,13 +61,15 @@ interface AssistantState {
   decide: (key: string, decision: ProposalDecision) => void;
   /** Resolves true when the file was written. */
   applyFile: (key: string, path: string, content: string | ((before: string) => string)) => Promise<boolean>;
+  /** The same without notices; resolves to what went wrong, or null. */
+  tryApply: (key: string, path: string, content: ChangeItem["content"]) => Promise<string | null>;
   /** Applies several proposals in order and stops at the first one that fails. Returns how many were applied. */
   applyAll: (items: ChangeItem[]) => Promise<number>;
   /** Resolves true when the change was undone. */
   undo: (activityId: string) => Promise<boolean>;
   /** Undoes several changes, newest first, and stops at the first one that can't be undone. */
   undoAll: (activityIds: string[]) => Promise<number>;
-  recordRun: (key: string | null, command: string, ok: boolean, detail?: string) => string;
+  recordRun: (key: string | null, command: string, ok: boolean, detail?: string, runId?: number | null) => string;
 }
 
 let seq = 0;
@@ -71,6 +78,8 @@ export const newId = (prefix: string) => `${prefix}_${Date.now().toString(36)}_$
 export const useAssistant = create<AssistantState>()((set, get) => ({
   mode: "agent",
   autopilot: true,
+  level: "ask",
+  allowed: [],
   messages: [],
   decisions: {},
   activity: [],
@@ -98,9 +107,16 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   decide: (key, decision) => set((s) => ({ decisions: { ...s.decisions, [key]: decision } })),
 
   applyFile: async (key, path, change) => {
+    const failed = await get().tryApply(key, path, change);
+    if (failed === null) notify({ tone: "success", title: `Applied changes to ${path}` });
+    else notify({ tone: "error", title: `Could not apply changes to ${path}`, description: failed });
+    return failed === null;
+  },
+
+  tryApply: async (key, path, change) => {
     const studio = useStudio.getState();
     const root = studio.root;
-    if (!root) return false;
+    if (!root) return "No folder is open.";
     try {
       // Read the current disk state so the checkpoint is exact and the write is conflict-checked.
       let before: string | null = null;
@@ -135,11 +151,9 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
         }));
       }
       studio.touch();
-      notify({ tone: "success", title: `Applied changes to ${path}` });
-      return true;
+      return null;
     } catch (err) {
-      notify({ tone: "error", title: `Could not apply changes to ${path}`, description: errorMessage(err) });
-      return false;
+      return errorMessage(err);
     }
   },
 
@@ -195,15 +209,19 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
     }
   },
 
-  recordRun: (key, command, ok, detail) => {
+  recordRun: (key, command, ok, detail, runId = null) => {
     const activityId = newId("act");
     const workspace = useStudio.getState().root?.name ?? "";
     const entry: ActivityEntry = { id: activityId, at: Date.now(), workspace, kind: "run", target: command, status: ok ? "ran" : "failed", ...(detail !== undefined ? { detail } : {}) };
     set((s) => ({
       activity: [entry, ...s.activity].slice(0, 200),
-      decisions: key && ok ? { ...s.decisions, [key]: { state: "ran", activityId } } : s.decisions,
+      decisions: key && ok ? { ...s.decisions, [key]: { state: "ran", activityId, runId } } : s.decisions,
     }));
     if (isNative()) void saveCheckpoint(entry).catch(() => {});
     return activityId;
   },
 }));
+
+useStudio.subscribe((s, old) => {
+  if (s.root?.path !== old.root?.path) useAssistant.setState({ level: "ask", allowed: [] });
+});

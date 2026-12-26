@@ -6,6 +6,7 @@ import {
   errorCode,
   errorMessage,
   listDir,
+  onProcessEvents,
   readFile,
   spawnProcess,
   writeFile,
@@ -52,6 +53,21 @@ export interface TerminalRun {
   /** The user can type input into it (user commands, until input is closed). */
   acceptsInput: boolean;
 }
+
+/** Output is collected from the first command on, whichever parts of Studio are showing. */
+let listening: Promise<unknown> | null = null;
+function listen(): Promise<unknown> {
+  listening ??= onProcessEvents(
+    (e) => useStudio.getState().appendOutput(e.id, e.data),
+    (e) => useStudio.getState().finishRun(e.id, e.code),
+  ).catch((err: unknown) => {
+    listening = null;
+    throw err;
+  });
+  return listening;
+}
+/** A quick command can end before the app has told us its number. */
+let early: ({ id: number } & ({ data: string } | { code: number | null }))[] = [];
 
 export type SidebarView = "files" | "search" | "git" | "race";
 
@@ -240,6 +256,7 @@ export const useStudio = create<StudioState>()(
             return null;
           }
           try {
+            await listen();
             const id = await spawnProcess(root.path, command, dir, user);
             set((s) => ({
               runs: [
@@ -247,6 +264,12 @@ export const useStudio = create<StudioState>()(
                 { id, command, origin, output: "", exitCode: null, running: true, startedAt: Date.now(), dir, acceptsInput: user },
               ],
             }));
+            const missed = early.filter((e) => e.id === id);
+            early = [];
+            for (const e of missed) {
+              if ("data" in e) get().appendOutput(id, e.data);
+              else get().finishRun(id, e.code);
+            }
             return id;
           } catch (err) {
             notify({ tone: "error", title: "Command did not start", description: errorMessage(err) });
@@ -254,16 +277,20 @@ export const useStudio = create<StudioState>()(
           }
         },
 
-        appendOutput: (id, data) =>
-          set((s) => ({
+        appendOutput: (id, data) => {
+          if (!get().runs.some((r) => r.id === id)) early = [...early.slice(-200), { id, data }];
+          else set((s) => ({
             runs: s.runs.map((r) => (r.id === id ? { ...r, output: (r.output + data).slice(-MAX_OUTPUT_CHARS) } : r)),
-          })),
+          }));
+        },
 
-        finishRun: (id, exitCode) =>
+        finishRun: (id, exitCode) => {
+          if (!get().runs.some((r) => r.id === id)) early = [...early.slice(-200), { id, code: exitCode }];
           set((s) => ({
             runs: s.runs.map((r) => (r.id === id ? { ...r, exitCode, running: false, acceptsInput: false } : r)),
             revision: s.revision + 1,
-          })),
+          }));
+        },
 
         sendInput: async (id, line) => {
           try {

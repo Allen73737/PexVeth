@@ -1,122 +1,29 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Check, FileCode2, FolderOpen, Play, RotateCcw, Search, Send, Sparkles, Square, Trash2, Wrench, X } from "lucide-react";
-import { API_PATHS, type ChatTurn } from "@pexveth/api-contracts";
+import { Check, Circle, FileCode2, FolderOpen, Play, RotateCcw, Search, Send, Sparkles, Square, Trash2, Wrench, X } from "lucide-react";
 import { Button, IconButton } from "@pexveth/shared-ui";
-import { sessionActions, useSession } from "../../stores/session";
+import { useSession } from "../../stores/session";
 import { useLayout } from "../../stores/layout";
-import { readEvents } from "../chat/api";
 import { Markdown } from "../chat/Markdown";
 import { ModelPicker } from "../chat/ModelPicker";
-import { useChat } from "../chat/store";
-import { contentOf, newId, useAssistant, type AssistantMessage, type ActivityEntry, type ChangeItem } from "./assistant-store";
-import { isSecretFile } from "./completion";
+import { runCommand, sendPrompt, stopTask, useAgent } from "./agent";
+import { contentOf, useAssistant, type AssistantMessage, type ActivityEntry, type ChangeItem } from "./assistant-store";
+import { buildContext } from "./context";
 import { diffLines, diffStats, withContext } from "./diff";
 import { withLineEndings } from "./edits";
-import { errorCode, errorMessage, gitDiff, listDir, readFile, searchFiles } from "./native";
-import { ASSISTANT_MODES, parseReply, systemPrompt, type AssistantMode, type Proposal } from "./proposals";
+import { errorCode, errorMessage, gitDiff, readFile } from "./native";
+import { ASSISTANT_MODES, parseReply, type AssistantMode, type PlanStep, type Proposal } from "./proposals";
+import { LEVELS, type Level } from "./permissions";
 import { projectContext, type ProjectContext } from "./project-context";
 import { useStudio } from "./store";
-
-const MAX_AUTOPILOT_TURNS = 6;
-const MAX_READ_CHARS = 18_000;
-
-const MAX_SELECTION_CONTEXT = 8_000;
-const HISTORY_TURNS = 12;
-
-export const CONTEXT_LIMITS = { active: 30_000, other: 12_000, total: 60_000 } as const;
-
-export interface ContextResult {
-  text: string;
-  /** Files whose text was sent (active first). */
-  included: string[];
-  /** Open files left out because the budget ran out; only their names were sent. */
-  omitted: string[];
-}
-
-type ContextTab = { path: string; content: string; status: string; binary: boolean };
-
-/**
- * Builds the context from what the user has open: the active file, then other open text files,
- * within a size budget. Only files the user opened are ever sent.
- */
-export function buildContext(
-  projectName: string,
-  tabs: ContextTab[],
-  activePath: string | null,
-  selection: string,
-  limits: { active: number; other: number; total: number } = CONTEXT_LIMITS,
-): ContextResult {
-  // Keys and passwords stay here even when their file is open.
-  const readable = tabs.filter((t) => t.status === "ready" && !t.binary && !isSecretFile(t.path));
-  const ordered = [...readable.filter((t) => t.path === activePath), ...readable.filter((t) => t.path !== activePath)];
-  const parts = [`Project: ${projectName}`];
-  const included: string[] = [];
-  const omitted: string[] = [];
-  let used = 0;
-  for (const tab of ordered) {
-    const active = tab.path === activePath;
-    const cap = active ? limits.active : limits.other;
-    const body = tab.content.length > cap ? `${tab.content.slice(0, cap)}\n… (truncated)` : tab.content;
-    if (used + body.length > limits.total && included.length > 0) {
-      omitted.push(tab.path);
-      continue;
-    }
-    used += body.length;
-    included.push(tab.path);
-    parts.push(`${active ? "Active file" : "Open file"}: ${tab.path}\n\`\`\`\n${body}\n\`\`\``);
-  }
-  const unread = tabs.filter((t) => !readable.includes(t)).map((t) => t.path);
-  const named = [...omitted, ...unread];
-  if (named.length) parts.push(`Also open (contents not included): ${named.slice(0, 20).join(", ")}`);
-  if (selection.trim()) parts.push(`Selected text:\n\`\`\`\n${selection.slice(0, MAX_SELECTION_CONTEXT)}\n\`\`\``);
-  return { text: parts.join("\n\n"), included, omitted };
-}
-
-function currentContext(selection: string): ContextResult {
-  const { root, tabs, activePath } = useStudio.getState();
-  return buildContext(root?.name ?? "unknown", tabs, activePath, selection);
-}
-
-async function runWorkspaceRead(rootPath: string, proposal: Extract<Proposal, { kind: "read" | "search" | "list" }>): Promise<string> {
-  try {
-    if (proposal.kind === "read") {
-      if (isSecretFile(proposal.path)) return `[pexveth-read ${proposal.path}] This file usually holds passwords or keys, so it is not shown. Carry on without it.`;
-      const file = await readFile(rootPath, proposal.path);
-      if (file.binary) return `[pexveth-read ${proposal.path}] Binary file (${file.size} bytes).`;
-      const body = file.content.length > MAX_READ_CHARS ? `${file.content.slice(0, MAX_READ_CHARS)}\n… (truncated)` : file.content;
-      return `[pexveth-read ${proposal.path}]\n\`\`\`\n${body}\n\`\`\``;
-    }
-    if (proposal.kind === "search") {
-      const hits = (await searchFiles(rootPath, proposal.query)).filter((h) => !isSecretFile(h.path));
-      if (!hits.length) return `[pexveth-search "${proposal.query}"] No matches found.`;
-      return `[pexveth-search "${proposal.query}"] (${hits.length} matches, showing up to 30):\n${hits
-        .slice(0, 30)
-        .map((h) => `${h.path}:${h.line}: ${h.text}`)
-        .join("\n")}`;
-    }
-    const entries = await listDir(rootPath, proposal.dir);
-    if (!entries.length) return `[pexveth-list "${proposal.dir || "."}"] Empty directory.`;
-    return `[pexveth-list "${proposal.dir || "."}"]\n${entries
-      .slice(0, 100)
-      .map((e) => `${e.kind === "dir" ? "dir " : "file"} ${e.path}`)
-      .join("\n")}`;
-  } catch (err) {
-    return `[${proposal.kind} error] ${errorMessage(err)}`;
-  }
-}
 
 export function Assistant({ selection }: { selection: string }) {
   const status = useSession((s) => s.status);
   const root = useStudio((s) => s.root)!;
   const mode = useAssistant((s) => s.mode);
-  const autopilot = useAssistant((s) => s.autopilot);
   const messages = useAssistant((s) => s.messages);
-  const modelRef = useChat((s) => s.modelRef);
-  const allowPaid = useChat((s) => s.allowPaid);
+  const { working, waiting, queue, note } = useAgent();
   const [draft, setDraft] = useState("");
-  const abort = useRef<AbortController | null>(null);
   const end = useRef<HTMLDivElement>(null);
-  const streaming = messages.some((m) => m.streaming);
   const tabs = useStudio((s) => s.tabs);
   const activePath = useStudio((s) => s.activePath);
   const context = useMemo(() => buildContext(root.name, tabs, activePath, ""), [root.name, tabs, activePath]);
@@ -135,101 +42,33 @@ export function Assistant({ selection }: { selection: string }) {
   }, [root.path]);
   // Newer browser engines answer with a promise, which React would take for a clean-up function.
   useEffect(() => void end.current?.scrollIntoView({ block: "end" }), [messages]);
-  useEffect(() => () => abort.current?.abort(), []);
-
-  const sendPrompt = async (promptText: string) => {
-    const text = promptText.trim();
-    if (!text || streaming) return;
-    const store = useAssistant.getState();
-    const history: ChatTurn[] = store.messages
-      .filter((m) => !m.error && m.content)
-      .slice(-HISTORY_TURNS)
-      .map((m) => ({ role: m.role, content: m.content }));
-    const userMsg: AssistantMessage = { id: newId("msg"), role: "user", content: text };
-    store.push(userMsg);
-    setDraft("");
-
-    const controller = new AbortController();
-    abort.current = controller;
-    const loopHistory: ChatTurn[] = [...history, { role: "user", content: text }];
-    const useAutopilot = mode === "agent" && autopilot;
-    // Read again each time: rules and files change while working.
-    const about = await projectContext(root.path);
-    setProject(about);
-    const maxTurns = useAutopilot ? MAX_AUTOPILOT_TURNS : 1;
-
-    try {
-      for (let turn = 0; turn < maxTurns; turn++) {
-        if (controller.signal.aborted) break;
-        const reply: AssistantMessage = { id: newId("msg"), role: "assistant", content: "", streaming: true };
-        store.push(reply);
-        const messagesOut: ChatTurn[] = [
-          { role: "system", content: `${systemPrompt(mode, root.name, useAutopilot)}\n\n${about.text}\n\n${currentContext(selection).text}` },
-          ...loopHistory,
-        ];
-        let content = "";
-        let failed = false;
-        try {
-          const res = await sessionActions.fetchStream(API_PATHS.chatStream, { model: modelRef, messages: messagesOut, allowPaid, allowFallback: true }, controller.signal);
-          if (!res.body) throw new Error("The service returned an empty response.");
-          for await (const event of readEvents(res.body)) {
-            if (event.type === "route") store.patch(reply.id, { model: event.model });
-            else if (event.type === "delta") {
-              content += event.text;
-              store.patch(reply.id, { content });
-            } else if (event.type === "error") {
-              failed = true;
-              store.patch(reply.id, { error: event.message });
-            }
-          }
-        } catch (err) {
-          failed = true;
-          if (!controller.signal.aborted) store.patch(reply.id, { error: errorMessage(err) });
-        } finally {
-          store.patch(reply.id, { streaming: false });
-        }
-        if (failed || controller.signal.aborted || !useAutopilot) break;
-
-        const readCalls = parseReply(content)
-          .filter((p): p is { kind: "proposal"; proposal: Extract<Proposal, { kind: "read" | "search" | "list" }>; complete: boolean } =>
-            p.kind === "proposal" && p.complete && (p.proposal.kind === "read" || p.proposal.kind === "search" || p.proposal.kind === "list"),
-          )
-          .slice(0, 4);
-        if (readCalls.length === 0) break;
-
-        const results = await Promise.all(readCalls.map((c) => runWorkspaceRead(root.path, c.proposal)));
-        const feedback = `Workspace tool results:\n\n${results.join("\n\n")}`;
-        store.push({ id: newId("msg"), role: "user", content: feedback, internal: true });
-        loopHistory.push({ role: "assistant", content }, { role: "user", content: feedback });
-      }
-    } finally {
-      abort.current = null;
-    }
-  };
+  const plan = useMemo(() => latestPlan(messages), [messages]);
 
   const send = async (e?: FormEvent) => {
     e?.preventDefault();
-    await sendPrompt(draft);
+    if (!draft.trim()) return;
+    const text = draft;
+    setDraft("");
+    await sendPrompt(text, selection);
   };
 
   const runQuickAction = async (kind: "explain" | "diff" | "tests" | "refactor") => {
-    if (streaming) return;
     if (kind === "explain") {
-      await sendPrompt(selection.trim() ? "Explain this selected code step by step, including edge cases and invariants." : `Explain ${activePath ?? "the active file"} and how its main pieces fit together.`);
+      await sendPrompt(selection.trim() ? "Explain this selected code step by step, including edge cases and invariants." : `Explain ${activePath ?? "the active file"} and how its main pieces fit together.`, selection);
     } else if (kind === "tests") {
-      await sendPrompt(`Write thorough unit tests for ${selection.trim() ? "the selected code" : (activePath ?? "this module")}, matching the project's existing test style.`);
+      await sendPrompt(`Write thorough unit tests for ${selection.trim() ? "the selected code" : (activePath ?? "this module")}, matching the project's existing test style.`, selection);
     } else if (kind === "refactor") {
-      await sendPrompt(`Refactor ${selection.trim() ? "this selected code" : (activePath ?? "this file")} to be cleaner, safer, and easier to read without changing behavior.`);
+      await sendPrompt(`Refactor ${selection.trim() ? "this selected code" : (activePath ?? "this file")} to be cleaner, safer, and easier to read without changing behavior.`, selection);
     } else {
       try {
         const diff = await gitDiff(root.path, "");
         if (!diff.trim()) {
-          await sendPrompt("Check the current files for potential bugs, edge cases, and improvements.");
+          await sendPrompt("Check the current files for potential bugs, edge cases, and improvements.", selection);
         } else {
-          await sendPrompt(`Review these uncommitted Git changes for bugs, security issues, and edge cases:\n\n\`\`\`diff\n${diff.slice(0, 14_000)}\n\`\`\``);
+          await sendPrompt(`Review these uncommitted Git changes for bugs, security issues, and edge cases:\n\n\`\`\`diff\n${diff.slice(0, 14_000)}\n\`\`\``, selection);
         }
       } catch {
-        await sendPrompt("Review the current open files for bugs, security issues, and edge cases.");
+        await sendPrompt("Review the current open files for bugs, security issues, and edge cases.", selection);
       }
     }
   };
@@ -258,27 +97,27 @@ export function Assistant({ selection }: { selection: string }) {
             <Sparkles size={20} strokeWidth={1.5} aria-hidden />
             <p>
               {mode === "agent"
-                ? "Describe a change. The assistant proposes edits and commands; you review each one before anything happens."
+                ? "Describe a change. The assistant looks around, makes it step by step and checks its work. You choose above how much it does without asking."
                 : "Ask about the open file or your selection."}
             </p>
           </div>
         ) : (
-          messages.map((m) => <MessageView key={m.id} message={m} onFixRun={(cmd, out) => void sendPrompt(`The command \`${cmd}\` failed. Inspect the output below and propose a fix:\n\n\`\`\`\n${out.slice(-4000)}\n\`\`\``)} />)
+          messages.map((m) => <MessageView key={m.id} message={m} onFixRun={working ? undefined : (cmd, out) => void sendPrompt(`The command \`${cmd}\` failed. Inspect the output below and propose a fix:\n\n\`\`\`\n${out.slice(-4000)}\n\`\`\``)} />)
         )}
         <div ref={end} />
       </div>
       <form className="assistant__composer" onSubmit={(e) => void send(e)}>
         <div className="assistant__quick" role="group" aria-label="Quick actions">
-          <button type="button" className="assistant__chip" disabled={streaming} onClick={() => void runQuickAction("explain")}>
+          <button type="button" className="assistant__chip" disabled={working} onClick={() => void runQuickAction("explain")}>
             Explain
           </button>
-          <button type="button" className="assistant__chip" disabled={streaming} onClick={() => void runQuickAction("diff")}>
+          <button type="button" className="assistant__chip" disabled={working} onClick={() => void runQuickAction("diff")}>
             Review diff
           </button>
-          <button type="button" className="assistant__chip" disabled={streaming} onClick={() => void runQuickAction("tests")}>
+          <button type="button" className="assistant__chip" disabled={working} onClick={() => void runQuickAction("tests")}>
             Write tests
           </button>
-          <button type="button" className="assistant__chip" disabled={streaming} onClick={() => void runQuickAction("refactor")}>
+          <button type="button" className="assistant__chip" disabled={working} onClick={() => void runQuickAction("refactor")}>
             Refactor
           </button>
         </div>
@@ -290,11 +129,19 @@ export function Assistant({ selection }: { selection: string }) {
           </p>
         )}
         {project.rules.length > 0 && <p className="assistant__context">Follows {project.rules.join(", ")}</p>}
+        {plan && <PlanView steps={plan} />}
+        <TaskLine />
+        {queue.length > 0 && <p className="assistant__context">It will read next: {queue.join(" · ")}</p>}
+        {note && !working && (
+          <p className="callout" role="status">
+            {note}
+          </p>
+        )}
         <textarea
           className="input assistant__input"
           rows={3}
           aria-label="Message the assistant"
-          placeholder={mode === "agent" ? "e.g. Add input validation to this form" : "e.g. What does this function return?"}
+          placeholder={waiting ? "Decide above, or tell it something" : working ? "Tell it something while it works" : mode === "agent" ? "e.g. Add input validation to this form" : "e.g. What does this function return?"}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -306,25 +153,95 @@ export function Assistant({ selection }: { selection: string }) {
         />
         <div className="assistant__bar">
           <ModelPicker />
-          {streaming ? (
-            <Button size="sm" icon={<Square size={12} />} onClick={() => abort.current?.abort()}>
-              Stop
-            </Button>
-          ) : (
-            <Button size="sm" variant="primary" type="submit" icon={<Send size={13} />} disabled={!draft.trim()}>
-              Send
-            </Button>
-          )}
+          <span className="button-row">
+            {working && (
+              <Button size="sm" icon={<Square size={12} />} onClick={stopTask}>
+                Stop
+              </Button>
+            )}
+            {(!working || draft.trim()) && (
+              <Button size="sm" variant="primary" type="submit" icon={<Send size={13} />} disabled={!draft.trim()}>
+                Send
+              </Button>
+            )}
+          </span>
         </div>
       </form>
     </aside>
   );
 }
 
+/** The steps the assistant last wrote down for its task. */
+export function latestPlan(messages: AssistantMessage[]): PlanStep[] | null {
+  for (const m of [...messages].reverse()) {
+    if (m.role === "user" && !m.internal) return null;
+    if (m.role !== "assistant") continue;
+    for (const p of parseReply(m.content).reverse()) if (p.kind === "proposal" && p.proposal.kind === "plan" && p.proposal.steps.length) return p.proposal.steps;
+  }
+  return null;
+}
+
+function PlanView({ steps }: { steps: PlanStep[] }) {
+  const done = steps.filter((s) => s.done).length;
+  return (
+    <details className="assistant__plan" open>
+      <summary>
+        Plan · {done} of {steps.length} done
+      </summary>
+      <ol>
+        {steps.map((s, i) => (
+          <li key={i} data-done={s.done || undefined}>
+            {s.done ? <Check size={12} aria-label="done" /> : <Circle size={12} aria-label="to do" />}
+            {s.text}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+/** What the task is doing or has changed, with one way back. */
+function TaskLine() {
+  const { working, waiting, replies } = useAgent();
+  const decisions = useAssistant((s) => s.decisions);
+  const activity = useAssistant((s) => s.activity);
+  const [busy, setBusy] = useState(false);
+  const mine = new Set(Object.entries(decisions).flatMap(([key, d]) => (d.state === "applied" && replies.includes(key.slice(0, key.lastIndexOf(":"))) ? [d.activityId] : [])));
+  // The log is newest first; undoing goes through the list backwards.
+  const applied = activity.filter((a) => mine.has(a.id) && a.status === "applied").reverse();
+  const files = new Set(applied.map((a) => a.target)).size;
+  if (!working && !files) return null;
+  return (
+    <div className="assistant__task" role="status">
+      <span data-waiting={!!waiting || undefined}>
+        {waiting ? `Waiting for you. ${waiting}` : working ? "Working…" : "Done."}
+        {files > 0 && ` ${files} file${files === 1 ? "" : "s"} changed.`}
+      </span>
+      {!working && applied.length > 1 && (
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<RotateCcw size={12} />}
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await useAssistant.getState().undoAll(applied.map((a) => a.id));
+            setBusy(false);
+          }}
+        >
+          Undo the whole task
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function AssistantHead() {
   const mode = useAssistant((s) => s.mode);
   const autopilot = useAssistant((s) => s.autopilot);
+  const level = useAssistant((s) => s.level);
   const hasMessages = useAssistant((s) => s.messages.length > 0);
+  const working = useAgent((s) => s.working);
   return (
     <div className="assistant__head">
       <div className="segmented" role="radiogroup" aria-label="Assistant mode">
@@ -334,19 +251,26 @@ function AssistantHead() {
           </button>
         ))}
       </div>
-      {mode === "agent" && (
-        <button
+      <button
           type="button"
           className="assistant__autopilot"
           aria-pressed={autopilot}
-          title={autopilot ? "Autopilot on: assistant can read files and search the workspace before proposing edits" : "Turn on Autopilot workspace reading"}
+          title={autopilot ? "On: reads and searches files in this folder, and goes on by itself until the task is done" : "Off: sees only open files, and answers once"}
           onClick={() => useAssistant.getState().setAutopilot(!autopilot)}
         >
           Autopilot
         </button>
+      {mode === "agent" && autopilot && (
+        <select className="input assistant__level" aria-label="What it may do without asking" title={LEVELS[level].hint} value={level} onChange={(e) => useAssistant.setState({ level: e.target.value as Level })}>
+          {(Object.keys(LEVELS) as Level[]).map((l) => (
+            <option key={l} value={l}>
+              {LEVELS[l].label}
+            </option>
+          ))}
+        </select>
       )}
       <span className="assistant__spacer" />
-      {hasMessages && (
+      {hasMessages && !working && (
         <IconButton label="Clear conversation" onClick={() => useAssistant.getState().clear()}>
           <Trash2 size={14} strokeWidth={1.6} />
         </IconButton>
@@ -364,7 +288,7 @@ function MessageView({ message, onFixRun }: { message: AssistantMessage; onFixRu
     if (message.internal) {
       return (
         <details className="assistant__msg assistant__msg--internal">
-          <summary>Workspace context read automatically</summary>
+          <summary>What it saw</summary>
           <pre className="pv-selectable">{message.content.slice(0, 3_000)}</pre>
         </details>
       );
@@ -467,8 +391,11 @@ function ProposalCard({
   const activity = useAssistant((s) => (decision && "activityId" in decision ? s.activity.find((a) => a.id === decision.activityId) : undefined));
   const root = useStudio((s) => s.root)!;
   const runs = useStudio((s) => s.runs);
-  const [runId, setRunId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+
+  if (proposal.kind === "plan") {
+    return complete ? <p className="muted">Updated its plan ({proposal.steps.filter((s) => s.done).length} of {proposal.steps.length} done).</p> : null;
+  }
 
   if (proposal.kind === "read" || proposal.kind === "search" || proposal.kind === "list") {
     const Icon = proposal.kind === "search" ? Search : proposal.kind === "list" ? FolderOpen : FileCode2;
@@ -487,12 +414,11 @@ function ProposalCard({
   }
 
   if (proposal.kind === "run") {
-    const matchedRun = runId !== null ? runs.find((r) => r.id === runId) : undefined;
-    const run = async () => {
+    const matchedRun = decision?.state === "ran" ? runs.find((r) => r.id === decision.runId) : undefined;
+    const run = async (always = false) => {
       setBusy(true);
-      const id = await useStudio.getState().run(proposal.command, "assistant");
-      setRunId(id);
-      useAssistant.getState().recordRun(proposalKey, proposal.command, id !== null);
+      if (always) useAssistant.setState((s) => ({ allowed: [...s.allowed, proposal.command] }));
+      await runCommand(proposalKey, proposal.command);
       setBusy(false);
     };
     return (
@@ -515,9 +441,14 @@ function ProposalCard({
         {complete && !decision && (
           <div className="button-row">
             {root.trusted ? (
-              <Button size="sm" variant="primary" disabled={busy} onClick={() => void run()}>
-                Run
-              </Button>
+              <>
+                <Button size="sm" variant="primary" disabled={busy} onClick={() => void run()}>
+                  Run
+                </Button>
+                <Button size="sm" variant="ghost" disabled={busy} title="Runs this exact command without asking until you open another folder or close PexVeth" onClick={() => void run(true)}>
+                  Run, and don't ask again
+                </Button>
+              </>
             ) : (
               <span className="muted">Allow commands for this folder (Source control panel) to run this.</span>
             )}
@@ -551,6 +482,8 @@ function FileProposal({
   activity?: ActivityEntry;
 }) {
   const root = useStudio((s) => s.root)!;
+  // Another change to the same file moves the lines this one looks for.
+  const revision = useStudio((s) => s.revision);
   const [current, setCurrent] = useState<{ text: string; exists: boolean } | { error: string } | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -560,11 +493,11 @@ function FileProposal({
     let cancelled = false;
     readFile(root.path, path)
       .then((f) => !cancelled && setCurrent(f.binary ? { error: "Binary file" } : { text: f.content, exists: true }))
-      .catch((err) => !cancelled && setCurrent(errorCode(err) === "not_found" ? { text: "", exists: false } : { error: errorMessage(err) }));
+      .catch((err: unknown) => !cancelled && setCurrent(errorCode(err) === "not_found" ? { text: "", exists: false } : { error: errorMessage(err) }));
     return () => {
       cancelled = true;
     };
-  }, [complete, root.path, path]);
+  }, [complete, root.path, path, revision]);
 
   // Once applied, the change is shown as it was made, not against the file it produced.
   const made = useMemo((): { before: string; after: string } | { error: string } | null => {

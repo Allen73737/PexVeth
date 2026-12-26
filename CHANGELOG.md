@@ -5,6 +5,19 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (an assistant that finishes the task)
+- In Studio's Agent mode the assistant now carries a task through: it looks around, makes a change, runs the tests,
+  reads what failed, fixes it and goes on until it is done. It keeps going while you are elsewhere in PexVeth.
+- You choose how much it does without asking: **Ask each time** (as before, and the start for every folder), **Edit
+  freely**, or **Edit and test**. Other commands always ask, unless you allow that exact command.
+- It writes down a plan and ticks off the steps; you can tell it something while it works; Stop ends it and its
+  command; and one button undoes the whole task.
+- It hears about errors the code checker sees in files it changed, if a language server is installed.
+- Ask mode can look through the folder too, but never changes anything.
+
+### Fixed (commands in Studio)
+- The output of a very quick command, or of one running while the terminal panel was closed, could get lost.
+
 ### Fixed (Studio with the newest Edge engine)
 - Studio could close with “This workspace hit an error” on the newest versions of the Windows web engine as soon as
   the assistant had something to show.
