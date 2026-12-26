@@ -682,7 +682,7 @@ export function toolCardsFor(message: StoredMessage, results: Map<string, Stored
         : r.errorCode
           ? "error"
           : "done";
-    return { id: c.id, name: c.name, arguments: c.arguments, needsApproval: c.needsApproval, state, ...(r ? { result: r.content } : {}) };
+    return { id: c.id, name: c.name, arguments: c.arguments, needsApproval: c.needsApproval, summary: c.summary, state, ...(r ? { result: r.content } : {}) };
   });
 }
 

@@ -952,6 +952,10 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+.tools__summary {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .tools__approval {
   padding: 0 var(--pv-space-3) var(--pv-space-3);
 }

@@ -32,6 +32,7 @@ const TOOLS: { id: AgentTool; label: string; hint: string }[] = [
   { id: "calculate", label: "Calculator", hint: "Exact arithmetic" },
   { id: "current_time", label: "Clock", hint: "Knows today's date and time" },
   { id: "computer", label: "This computer", hint: "Opens apps, clicks and types. Windows asks you first; Esc stops it" },
+  { id: "browser", label: "Browser", hint: "Uses websites in its own window; asks before each new site and each button" },
   { id: "mcp", label: "MCP servers", hint: "Every server you turned on; asks before each call" },
 ];
 const EVERY = [

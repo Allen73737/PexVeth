@@ -290,6 +290,13 @@ Desktop engine only, with a token from `POST /v1/connections { kind: "github", t
 `GET /v1/github/issues/:number?repo=…` (with comments), `POST /v1/github/pulls { repo, head, title, body?, draft? }` for a
 branch that is already pushed; the base is the repository's default branch.
 
+### Agents' browser (D-049, D-050)
+
+Desktop engine only. `GET /v1/browser` gives its state; `POST /v1/browser { url?, record? }` opens it; `DELETE /v1/browser`
+closes it, and `?data=true` also deletes its profile. While recording, `POST /v1/browser/pick` makes the next click
+choose text to read, and `POST /v1/browser/recorded` ends it and returns `{ actions }` for a workflow's `browser` step.
+`BROWSER_PATH` names another Chromium. A tool call that waits for approval may carry a `summary` in words.
+
 ### Computer use (D-019) and voice (D-020)
 
 An agent whose `tools` include `computer` is offered `use_computer` when the reply request has

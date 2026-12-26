@@ -7,6 +7,7 @@ import { RoutineRunner } from "../services/agents/routines";
 import { AgentService, nextRun, parseDraft } from "../services/agents/service";
 import { ConversationService } from "../services/chat/service";
 import { Vault } from "../core/vault";
+import { BrowserService } from "../services/browser/service";
 import { ConnectionService } from "../services/connections/service";
 import { McpService } from "../services/extensions/mcp/service";
 import { ProjectService } from "../services/project-management/service";
@@ -199,7 +200,7 @@ describe("routines", () => {
 
   it("runs a due agent once as a normal chat, never on a paid model", async () => {
     const db = ctx.database.db;
-    const agents = new AgentService(db, new McpService(db, false, new Vault({})), new ConnectionService(db, new Vault({}), false));
+    const agents = new AgentService(db, new McpService(db, false, new Vault({})), new ConnectionService(db, new Vault({}), false), new BrowserService(false, { dir: "" }));
     const conversations = new ConversationService(db);
     const runner = new RoutineRunner({
       agents,

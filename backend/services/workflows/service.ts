@@ -9,6 +9,7 @@ import { workflowRuns, workflows } from "../../database/schema";
 import type { ChatRouter } from "../../providers/router";
 import type { ConversationService } from "../chat/service";
 import type { ConnectionService } from "../connections/service";
+import type { BrowserService } from "../browser/service";
 import type { ImageService } from "../images/service";
 import { bodyOf, checkGraph, edgesInto, isTrigger, order, triggerOf, triggerType } from "./graph";
 import { itemsOf, runStep, sendLetter, StepError, type Letter, type StepDeps } from "./steps";
@@ -34,6 +35,7 @@ export interface WorkflowDeps {
   conversations: ConversationService;
   connections: ConnectionService;
   images: ImageService;
+  browser: BrowserService;
   fetchImpl?: typeof fetch;
   log: { warn: (o: object, m: string) => void; error: (o: object, m: string) => void };
   now?: () => Date;
@@ -355,6 +357,7 @@ export class WorkflowService {
       conversations: this.deps.conversations,
       connections: this.deps.connections,
       images: this.deps.images,
+      browser: this.deps.browser,
       fetchImpl: this.deps.fetchImpl ?? fetch,
       openHeader: (sealed) => this.deps.vault.open(sealed, run.workflowId),
       ownerId: run.ownerId,

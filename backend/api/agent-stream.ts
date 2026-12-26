@@ -56,18 +56,31 @@ function summary(call: { name: string; arguments: string }, toolset: readonly Ch
   }
 }
 
+function asks(call: { name: string; arguments: string }, toolset: readonly ChatTool[]): boolean {
+  const approval = findTool(call.name, toolset)?.approval ?? false;
+  if (typeof approval === "boolean") return approval;
+  try {
+    return approval(parseToolArguments(call.arguments));
+  } catch {
+    // Arguments that can't be read run nothing: the tool refuses them.
+    return false;
+  }
+}
+
 async function answerCall(
   run: AgentRun,
   channel: SseChannel,
   call: { id: string; name: string; arguments: string },
   approved: boolean,
   clientOutput?: string,
+  /** The user was asked about this call. */
+  asked = false,
 ): Promise<ChatMessage> {
   const toolset = run.toolset ?? CHAT_TOOLS;
   const result = approved
     ? clientOutput !== undefined && findTool(call.name, toolset)?.client
       ? { ok: !clientOutput.startsWith("Error:"), content: clientOutput }
-      : await runTool(call.name, call.arguments, { ...run.tools, signal: channel.signal }, toolset)
+      : await runTool(call.name, call.arguments, { ...run.tools, signal: channel.signal, approved: asked && approved }, toolset)
     : { ok: false, content: "The user declined this tool call. Do not try it again; answer without it or ask the user." };
   await run.conversations.saveToolResult(run.conversationId, { toolCallId: call.id, toolName: call.name, ...result });
   channel.send({
@@ -114,7 +127,7 @@ export async function runAgentLoop(request: TurnContext, channel: SseChannel, ru
       for (const call of run.resume.open) {
         if (channel.signal.aborted) return;
         const decision = run.resume.decisions.get(call.id);
-        await answerCall(run, channel, call, decision?.approve === true, decision?.output);
+        await answerCall(run, channel, call, decision?.approve === true, decision?.output, call.needsApproval);
       }
       await run.conversations.setMessageStatus(run.resume.messageId, "complete");
     }
@@ -143,10 +156,13 @@ export async function runAgentLoop(request: TurnContext, channel: SseChannel, ru
         return;
       }
 
-      const calls: StoredToolCall[] = turn.toolCalls.map((c) => ({ ...c, needsApproval: findTool(c.name, toolset)?.approval ?? false }));
+      const calls: StoredToolCall[] = turn.toolCalls.map((c) => {
+        const needsApproval = asks(c, toolset);
+        return { ...c, needsApproval, ...(needsApproval && findTool(c.name, toolset)?.explain ? { summary: summary(c, toolset) } : {}) };
+      });
       const waiting = calls.filter((c) => c.needsApproval);
       await saveTurn(run, assistantId, turn, { toolCalls: calls, ...(waiting.length ? { status: "awaiting_approval" as const } : {}) });
-      for (const c of calls) channel.send({ type: "tool_call", id: c.id, name: c.name, arguments: c.arguments, needsApproval: c.needsApproval });
+      for (const c of calls) channel.send({ type: "tool_call", id: c.id, name: c.name, arguments: c.arguments, needsApproval: c.needsApproval, ...(c.summary ? { summary: c.summary } : {}) });
 
       messages.push({ role: "assistant", content: turn.text, toolCalls: calls.map(({ id, name, arguments: args }) => ({ id, name, arguments: args })) });
       const autoCalls = calls.filter((x) => !x.needsApproval);

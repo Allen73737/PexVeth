@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bell, BookOpen, Brain, Calculator, CheckCircle2, ChevronDown, Clock, CalendarDays, CloudSun, FolderKanban, Globe, Loader2, Mail, MonitorSmartphone, NotebookPen, Plug, Search, ShieldAlert, Users, Wrench, XCircle } from "lucide-react";
+import { AppWindow, Bell, BookOpen, Brain, Calculator, CheckCircle2, ChevronDown, Clock, CalendarDays, CloudSun, FolderKanban, Globe, Loader2, Mail, MonitorSmartphone, NotebookPen, Plug, Search, ShieldAlert, Users, Wrench, XCircle } from "lucide-react";
 import { Button } from "@pexveth/shared-ui";
 
 /** One tool call as the UI shows it, from a stored message or the live stream. */
@@ -8,6 +8,8 @@ export interface ToolCardData {
   name: string;
   arguments: string;
   needsApproval: boolean;
+  /** What approving allows, when the arguments don't say it. */
+  summary?: string | undefined;
   state: "running" | "waiting" | "done" | "error" | "declined";
   result?: string;
 }
@@ -32,6 +34,12 @@ const ICONS: Record<string, typeof Wrench> = {
   read_email: Mail,
   send_email: Mail,
   read_calendar: CalendarDays,
+  browser_open: AppWindow,
+  browser_look: AppWindow,
+  browser_click: AppWindow,
+  browser_type: AppWindow,
+  browser_choose: AppWindow,
+  browser_back: AppWindow,
 };
 
 const LABELS: Record<string, string> = {
@@ -54,6 +62,12 @@ const LABELS: Record<string, string> = {
   read_email: "Read an email",
   send_email: "Send an email",
   read_calendar: "Looked at your calendar",
+  browser_open: "Browser: open",
+  browser_look: "Browser: read the page",
+  browser_click: "Browser: press",
+  browser_type: "Browser: fill in",
+  browser_choose: "Browser: choose",
+  browser_back: "Browser: go back",
 };
 
 /** A short, readable form of the arguments: `{"url":"…"}` → `https://…`. */
@@ -154,8 +168,11 @@ function ToolCard({ call, decided, onDecide }: { call: ToolCardData; decided?: b
               {letter(call.arguments)}
             </pre>
           )}
+          {call.summary && <p className="tools__summary">{call.summary}</p>}
           <p>
-            {call.name === "use_computer"
+            {call.name.startsWith("browser_")
+              ? "This happens on the website as you, if you are signed in there. What the page then shows goes to the model."
+              : call.name === "use_computer"
               ? "The agent wants to use an app on this PC. Windows will ask you to allow it."
               : call.name === "send_email"
                 ? "This is sent from your address as soon as you approve it. Check who it goes to and what it says."

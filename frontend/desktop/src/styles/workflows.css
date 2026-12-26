@@ -718,3 +718,25 @@ button.kb__title:hover {
   font-family: var(--pv-font-code);
   font-size: var(--pv-text-xs);
 }
+.web-steps {
+  display: grid;
+  gap: var(--pv-space-2);
+}
+.web-steps__list {
+  display: grid;
+  gap: var(--pv-space-2);
+  margin: 0;
+  padding-left: var(--pv-space-5);
+  font-size: var(--pv-text-sm);
+  overflow-wrap: anywhere;
+}
+.web-steps__row {
+  display: flex;
+  align-items: center;
+}
+.web-steps__row > span {
+  flex: 1;
+}
+.web-steps__live {
+  color: var(--pv-danger);
+}

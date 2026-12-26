@@ -3,6 +3,7 @@
  * docs/API_DOCUMENTATION.md must agree with this file.
  */
 import { z } from "zod";
+import { BROWSER_MAX_ACTIONS, BrowserActionSchema } from "./browser";
 import { PictureShapeSchema } from "./pictures";
 import { DeviceInfoSchema, EmailSchema, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./common";
 
@@ -109,6 +110,11 @@ export const API_PATHS = {
   githubIssues: "/v1/github/issues",
   githubIssue: "/v1/github/issues/:number",
   githubPulls: "/v1/github/pulls",
+  /** GET its state, POST to open it, DELETE to close it (`?data=true` also forgets its sign-ins). */
+  browser: "/v1/browser",
+  browserPick: "/v1/browser/pick",
+  /** Ends the recording and returns its steps. */
+  browserRecorded: "/v1/browser/recorded",
   connections: "/v1/connections",
   connection: "/v1/connections/:connectionId",
   mcpServers: "/v1/mcp-servers",
@@ -330,7 +336,7 @@ export const ChatStreamEventSchema = z.discriminatedUnion("type", [
   /** Project files whose excerpts were added to this reply's context. */
   z.object({ type: z.literal("context"), sources: z.array(z.string()) }),
   /** Agent mode: the model called a tool. */
-  z.object({ type: z.literal("tool_call"), id: z.string(), name: z.string(), arguments: z.string(), needsApproval: z.boolean() }),
+  z.object({ type: z.literal("tool_call"), id: z.string(), name: z.string(), arguments: z.string(), needsApproval: z.boolean(), summary: z.string().optional() }),
   /** A tool finished; `content` is what the model sees (trimmed for display). */
   z.object({ type: z.literal("tool_result"), id: z.string(), name: z.string(), ok: z.boolean(), content: z.string() }),
   /** Research: what it is doing now. */
@@ -377,6 +383,8 @@ export const StoredToolCallSchema = z.object({
   arguments: z.string(),
   /** Reaches outside PexVeth (e.g. fetch_url): runs only after the user approves it. */
   needsApproval: z.boolean(),
+  /** What approving allows, in words, for tools whose arguments don't say it. */
+  summary: z.string().optional(),
 });
 export type StoredToolCall = z.infer<typeof StoredToolCallSchema>;
 
@@ -1060,6 +1068,8 @@ export const WorkflowNodeSchema = z.discriminatedUnion("type", [
     type: z.literal("picture"),
     config: z.object({ prompt: tpl(4_000).min(1), maker: z.string().min(1, "Choose what makes the picture").max(300), shape: PictureShapeSchema.default("square"), title: tpl(200).default("") }),
   }),
+  /** Uses a website the way the user showed it. */
+  z.object({ ...base, type: z.literal("browser"), config: z.object({ actions: z.array(BrowserActionSchema).min(1, "Record or add at least one action").max(BROWSER_MAX_ACTIONS) }) }),
   z.object({ ...base, type: z.literal("chat.post"), config: z.object({ title: tpl(120).min(1), content: tpl(50_000).min(1) }) }),
   z.object({
     ...base,
@@ -1285,10 +1295,11 @@ export const AgentToolSchema = z.enum([
   "fetch_url",
   "mcp",
   "computer",
+  "browser",
 ]);
 export type AgentTool = z.infer<typeof AgentToolSchema>;
 /** Only the user may switch these on: never a drafted or shared agent. */
-export const PRIVILEGED_AGENT_TOOLS: readonly AgentTool[] = ["email", "calendar", "mcp", "computer"];
+export const PRIVILEGED_AGENT_TOOLS: readonly AgentTool[] = ["email", "calendar", "mcp", "computer", "browser"];
 
 export const AgentRoutineSchema = z.object({
   prompt: z.string().trim().min(1).max(4_000),
@@ -1582,5 +1593,6 @@ export * from "./account";
 export * from "./documents";
 export * from "./pictures";
 export * from "./lab";
+export * from "./browser";
 export * from "./completion";
 export * from "./github";
