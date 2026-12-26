@@ -401,6 +401,9 @@ Through the tunnel only the gateway answers: `GET /companion`, `POST /x` with `{
 | `PATCH /v1/mcp-servers/:id` | `{ command?, args?, enabled? }` | `{ server }` (a running server is stopped) |
 | `DELETE /v1/mcp-servers/:id` | none | 204 (the server is stopped) |
 | `POST /v1/mcp-servers/:id/test` | none | `{ ok, serverName?, tools: [{ name, description }], error? }`. This starts the server |
+| GET | `/v1/mcp-offers` | The resources and prompts of the user's enabled MCP servers |
+| POST | `/v1/mcp-servers/:serverId/resource` | `{ uri }` → a resource's text, for the message box |
+| POST | `/v1/mcp-servers/:serverId/prompt` | `{ name, arguments }` → a prompt's text, for the message box |
 
 In Chat agent mode, tools from enabled servers are offered as `mcp__<server>__<tool>` and every call
 waits for approval (`tool_approval`).

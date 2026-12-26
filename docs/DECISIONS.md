@@ -526,3 +526,9 @@ of its own: no origin, no storage, no connections; the app hands it the page by 
 rules keeps that frame on the engine's address. With the user's click, one preview may load from https addresses,
 never from this PC. Mermaid and React are handed over as text and run only in there, not in the app. The browser tests
 now run under the installed app's rules, so the next such surprise shows up in a test.
+
+### D-056 · 2026-12-26 · Accepted: The user picks MCP resources and prompts; the model can't
+Tools are for the model and need approval per call. Resources and prompts are different: the user chooses one in the
+message box, and its text goes into the draft, where it can be read, changed or removed before anything is sent. That
+choice is the approval. The model isn't told what resources exist and can't ask for them. Text over 150,000 characters
+is cut with a notice, and pictures and other binary content are refused.

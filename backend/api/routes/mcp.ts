@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { API_PATHS, CreateMcpServerRequestSchema, UpdateMcpServerRequestSchema } from "@pexveth/api-contracts";
+import { API_PATHS, CreateMcpServerRequestSchema, McpPromptRequestSchema, McpResourceRequestSchema, UpdateMcpServerRequestSchema } from "@pexveth/api-contracts";
 import type { AuthService } from "../../auth/service";
 import type { McpService } from "../../services/extensions/mcp/service";
 import { authContext, parseBody, requireAuth } from "./auth";
@@ -29,4 +29,16 @@ export function registerMcpRoutes(app: FastifyInstance, deps: { auth: AuthServic
   });
 
   app.post<IdParams>(API_PATHS.mcpServerTest, guard, async (request) => mcp.test(authContext(request).userId, request.params.serverId));
+
+  app.get(API_PATHS.mcpOffers, guard, async (request) => ({ servers: await mcp.offers(authContext(request).userId) }));
+
+  app.post<IdParams>(API_PATHS.mcpServerResource, guard, async (request) => {
+    const { uri } = parseBody(McpResourceRequestSchema, request.body);
+    return mcp.text(authContext(request).userId, request.params.serverId, (c) => c.readResource(uri));
+  });
+
+  app.post<IdParams>(API_PATHS.mcpServerPrompt, guard, async (request) => {
+    const body = parseBody(McpPromptRequestSchema, request.body);
+    return mcp.text(authContext(request).userId, request.params.serverId, (c) => c.getPrompt(body.name, body.arguments));
+  });
 }

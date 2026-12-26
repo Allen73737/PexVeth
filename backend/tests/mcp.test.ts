@@ -4,6 +4,7 @@ import {
   AuthResponseSchema,
   ChatStreamEventSchema,
   ConversationDetailSchema,
+  McpOffersResponseSchema,
   McpServerListResponseSchema,
   McpServerResponseSchema,
   McpServerTestResponseSchema,
@@ -136,6 +137,29 @@ describe("MCP servers in the desktop engine", () => {
     const other = await register(ctx, "other@example.com");
     expect((await ctx.app.inject({ method: "GET", url: "/v1/mcp-servers", headers: other })).json().servers).toEqual([]);
     expect((await ctx.app.inject({ method: "DELETE", url: `/v1/mcp-servers/${created.id}`, headers: other })).statusCode).toBe(404);
+  }, 40_000);
+
+  it("lists what servers have to read and say, and fetches what the user picks", async () => {
+    const send = (method: "GET" | "POST", url: string, payload?: object, headers = auth) => ctx.app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
+    const broken = (await add({ name: "asleep", command: "pexveth-no-such-program-xyz" })).json().server.id as string;
+    const { servers } = McpOffersResponseSchema.parse((await send("GET", "/v1/mcp-offers")).json());
+    expect(servers.map((s) => [s.name, !!s.error])).toEqual([["asleep", true], ["fx", false]]);
+    const fx = servers[1]!;
+    expect(fx.resources).toEqual([{ uri: "notes://today", name: "today.md", description: "Today's notes" }, { uri: "pic://1", name: "logo.png", description: "" }]);
+    expect(fx.prompts).toEqual([
+      { name: "review", title: "Review code", description: "", arguments: [{ name: "language", description: "", required: true }, { name: "tone", description: "How to say it", required: false }] },
+    ]);
+    const at = `/v1/mcp-servers/${fx.id}`;
+    expect((await send("POST", `${at}/resource`, { uri: "notes://today" })).json()).toEqual({ text: "Buy milk", shortened: false });
+    expect((await send("POST", `${at}/resource`, { uri: "pic://1" })).json().error.message).toMatch(/isn't text/);
+    expect((await send("POST", `${at}/prompt`, { name: "review", arguments: { language: "Rust", tone: "kindly" } })).json().text).toBe("Review this Rust, kindly");
+    const missing = await send("POST", `${at}/prompt`, { name: "review" });
+    expect([missing.statusCode, missing.json().error.message]).toEqual([400, "fx: language is missing"]);
+
+    const other = await register(ctx, "nosy@example.com");
+    expect((await send("GET", "/v1/mcp-offers", undefined, other)).json().servers).toEqual([]);
+    expect((await send("POST", `${at}/resource`, { uri: "notes://today" }, other)).statusCode).toBe(404);
+    await ctx.app.inject({ method: "DELETE", url: `/v1/mcp-servers/${broken}`, headers: auth });
   }, 40_000);
 
   it("offers MCP tools in Chat and runs one only after approval", async () => {

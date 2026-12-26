@@ -832,6 +832,18 @@
   color: var(--pv-text-1);
 }
 
+.offers .field {
+  display: grid;
+  gap: var(--pv-space-1);
+  margin-bottom: var(--pv-space-4);
+}
+.offers section {
+  margin-top: var(--pv-space-4);
+}
+.offers .skill-picker__item:disabled {
+  opacity: 0.6;
+}
+
 /* Edit and resend */
 .msg--user {
   flex-wrap: wrap;

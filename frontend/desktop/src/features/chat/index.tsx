@@ -52,6 +52,7 @@ import { hideCompanion, showCompanion, useAgentMood, useDesktop, type Decision }
 import { AgentFace } from "../agents/Face";
 import { Stage } from "../agents/Stage";
 import { isNative } from "../../services/native";
+import { ServerPicker } from "./ServerPicker";
 import { startVoice, stopVoice, useVoice } from "./voice";
 import { VOICE_KEY, voiceState } from "../../services/speech";
 import { addToList, branchConversation, chatKeys, createConversation, deleteConversation, getConversation, listConversations, renameFolder, searchConversations, updateConversation } from "./api";
@@ -1019,6 +1020,17 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
           onChange={(e) => {
             void addImages(Array.from(e.target.files ?? []));
             e.target.value = "";
+          }}
+        />
+        <ServerPicker
+          disabled={busy}
+          onText={(name, body) => {
+            if (attachmentsSize(attachments) + body.length > MAX_ATTACHMENTS_CHARS) notify({ tone: "error", title: "Too much for one message", description: "Remove a file first." });
+            else setAttachments([...attachments, { name, text: body }]);
+          }}
+          onPrompt={(body) => {
+            setText(text.trim() ? `${text.trimEnd()}\n\n${body}` : body);
+            area.current?.focus();
           }}
         />
         <SkillPicker disabled={busy} />

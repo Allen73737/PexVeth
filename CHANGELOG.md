@@ -5,6 +5,13 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (files and prompts from MCP servers)
+- A plug button in the message box brings in files, records and ready-made prompts from your MCP servers. Prompts ask
+  for what they need, and everything lands in the message box for you to read before you send it.
+
+### Fixed (dialogs)
+- Pressing Enter in a dialog opened from the message box, such as a skill's, could send the unfinished message.
+
 ### Fixed (chat on slow computers)
 - Pressing Enter right after an answer finished could do nothing until the chat list had been refreshed, and a list that
   arrived late could close a chat you had just started.

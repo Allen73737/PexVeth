@@ -2,6 +2,7 @@ import { and, asc, count, eq } from "drizzle-orm";
 import {
   MCP_MAX_SERVERS,
   type CreateMcpServerRequest,
+  type McpOffers,
   type McpServer,
   type McpServerTestResponse,
   type UpdateMcpServerRequest,
@@ -18,6 +19,8 @@ import { McpHttpClient, validateUrl } from "./http-client";
 type Row = typeof mcpServers.$inferSelect;
 const IDLE_MS = 10 * 60_000;
 const DESCRIPTION_MAX = 1_000;
+/** What fits in one message next to the user's own words. */
+const TEXT_MAX = 150_000;
 
 function toServer(row: Row): McpServer {
   return {
@@ -176,6 +179,42 @@ export class McpService {
       }),
     );
     return lists.flat();
+  }
+
+  /** What the user can bring into a chat from each enabled server. One that doesn't answer says why. */
+  async offers(ownerId: string): Promise<McpOffers> {
+    if (!this.enabled) return [];
+    const servers = await this.db
+      .select()
+      .from(mcpServers)
+      .where(and(eq(mcpServers.ownerId, ownerId), eq(mcpServers.enabled, true)))
+      .orderBy(asc(mcpServers.name));
+    return Promise.all(
+      servers.map(async (s) => {
+        const { id, name } = s;
+        try {
+          const { client } = await this.connect(s);
+          const [resources, prompts] = await Promise.all([client.listResources(), client.listPrompts()]);
+          return { id, name, resources, prompts };
+        } catch (err) {
+          return { id, name, resources: [], prompts: [], error: err instanceof Error ? err.message : String(err) };
+        }
+      }),
+    );
+  }
+
+  /** Text the user picked from a server. They see it before it is sent, so it needs no further approval. */
+  async text(ownerId: string, id: string, get: (client: McpClient) => Promise<string>): Promise<{ text: string; shortened: boolean }> {
+    this.requireEnabled();
+    const server = await this.get(ownerId, id);
+    if (!server.enabled) throw new AppError("conflict", "This MCP server is turned off");
+    try {
+      const text = await get((await this.connect(server)).client);
+      return { text: text.slice(0, TEXT_MAX), shortened: text.length > TEXT_MAX };
+    } catch (err) {
+      if (err instanceof McpError) throw new AppError("validation_failed", `${server.name}: ${err.message}`);
+      throw err;
+    }
   }
 
   /** Stop every server (engine shutdown). */

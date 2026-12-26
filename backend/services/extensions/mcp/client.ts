@@ -1,9 +1,10 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { homedir } from "node:os";
+import type { McpPrompt, McpResource } from "@pexveth/api-contracts";
 
 /**
  * A minimal Model Context Protocol client over stdio (newline-delimited JSON-RPC 2.0).
- * It speaks only what PexVeth needs: initialize, tools/list and tools/call. Requests the server
+ * It speaks only what PexVeth needs: initialize, tools, resources and prompts. Requests the server
  * sends to us (sampling, roots, elicitation) are refused, so a server can never make PexVeth call
  * a model or read files on its behalf.
  */
@@ -12,6 +13,7 @@ export const MCP_PROTOCOL_VERSION = "2025-06-18";
 const MAX_LINE_BYTES = 4 * 1024 * 1024;
 const STDERR_TAIL = 2_000;
 export const MAX_TOOLS_PER_SERVER = 64;
+const MAX_OFFERS = 200;
 
 /** The only environment variables a server inherits. PexVeth's own secrets never reach it. */
 const ENV_ALLOWLIST = [
@@ -59,6 +61,8 @@ export interface McpToolInfo {
   inputSchema: Record<string, unknown>;
 }
 
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
 /** Characters cmd.exe would treat specially. Rejected so a launch line is never reinterpreted. */
 const CMD_META = /[&|<>^%!"\r\n]/;
 
@@ -100,6 +104,8 @@ export class McpClient {
   private stderr = "";
   private closed = false;
   serverName = "";
+  /** What the server says it has. Asking for anything else is an error. */
+  private has: Record<string, unknown> = {};
 
   constructor(
     private readonly command: string,
@@ -129,8 +135,9 @@ export class McpClient {
 
   protected async handshake(timeoutMs: number): Promise<void> {
     const params = { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "PexVeth", version: "0.1.0" } };
-    const result = (await this.request("initialize", params, timeoutMs)) as { serverInfo?: { name?: string } } | undefined;
+    const result = (await this.request("initialize", params, timeoutMs)) as { serverInfo?: { name?: string }; capabilities?: Record<string, unknown> } | undefined;
     this.serverName = typeof result?.serverInfo?.name === "string" ? result.serverInfo.name : "";
+    this.has = result?.capabilities ?? {};
     await this.notify("notifications/initialized");
   }
 
@@ -148,6 +155,60 @@ export class McpClient {
       cursor = typeof page?.nextCursor === "string" && page.nextCursor ? page.nextCursor : undefined;
     } while (cursor && tools.length < MAX_TOOLS_PER_SERVER);
     return tools.slice(0, MAX_TOOLS_PER_SERVER);
+  }
+
+  private async page(kind: "resources" | "prompts"): Promise<Record<string, unknown>[]> {
+    if (!this.has[kind]) return [];
+    const out: Record<string, unknown>[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = (await this.request(`${kind}/list`, cursor ? { cursor } : {})) as Record<string, unknown> | undefined;
+      const items = page?.[kind];
+      if (!Array.isArray(items) || !items.length) break;
+      out.push(...items.filter((i): i is Record<string, unknown> => !!i && typeof i === "object"));
+      cursor = typeof page?.nextCursor === "string" && page.nextCursor ? page.nextCursor : undefined;
+    } while (cursor && out.length < MAX_OFFERS);
+    return out.slice(0, MAX_OFFERS);
+  }
+
+  async listResources(): Promise<McpResource[]> {
+    return (await this.page("resources")).filter((r) => str(r.uri)).map((r) => ({ uri: str(r.uri), name: str(r.title) || str(r.name) || str(r.uri), description: str(r.description) }));
+  }
+
+  /** The resource's text. Pictures and other binary content are refused rather than passed on as noise. */
+  async readResource(uri: string): Promise<string> {
+    const result = (await this.request("resources/read", { uri })) as { contents?: { text?: unknown }[] } | undefined;
+    const text = (result?.contents ?? []).flatMap((c) => (typeof c?.text === "string" ? [c.text] : []));
+    if (!text.length) throw new McpError("This isn't text, so it can't be added to a message.", "tool");
+    return text.join("\n\n");
+  }
+
+  async listPrompts(): Promise<McpPrompt[]> {
+    return (await this.page("prompts"))
+      .filter((p) => str(p.name))
+      .map((p) => ({
+        name: str(p.name),
+        title: str(p.title) || str(p.name),
+        description: str(p.description),
+        arguments: (Array.isArray(p.arguments) ? (p.arguments as Record<string, unknown>[]) : [])
+          .filter((a) => str(a?.name))
+          .slice(0, 20)
+          .map((a) => ({ name: str(a.name), description: str(a.description), required: a.required === true })),
+      }));
+  }
+
+  /** The prompt as one message, for the user to read and change before sending. */
+  async getPrompt(name: string, args: Record<string, string>): Promise<string> {
+    type Content = { text?: unknown; resource?: { text?: unknown } };
+    const result = (await this.request("prompts/get", { name, arguments: args })) as { messages?: { role?: unknown; content?: Content | Content[] }[] } | undefined;
+    const messages = result?.messages ?? [];
+    const several = messages.some((m) => m.role === "assistant");
+    const text = messages.flatMap((m) => {
+      const said = [m.content ?? []].flat().map((c) => str(c.text) || str(c.resource?.text)).filter(Boolean).join("\n\n");
+      return said ? [several ? `${m.role === "assistant" ? "Assistant" : "User"}: ${said}` : said] : [];
+    });
+    if (!text.length) throw new McpError("This prompt has no text.", "tool");
+    return text.join("\n\n");
   }
 
   /** Returns the tool's text output. A tool-reported error throws McpError("tool") with its text. */

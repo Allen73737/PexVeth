@@ -1,5 +1,6 @@
 import "./components.css";
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -130,12 +131,14 @@ export function Dialog({ open, onClose, label, children, size = "auto" }: Dialog
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
-    <div className="pv-dialog-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+  // On its own in the page: inside the form of whatever opened it, Enter in a field would send that form.
+  return createPortal(
+    <div className="pv-dialog-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()} onSubmit={(e) => e.stopPropagation()}>
       <div ref={box} tabIndex={-1} className={cx("pv-dialog", size === "wide" && "pv-dialog--wide")} role="dialog" aria-modal="true" aria-label={label}>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -129,6 +129,9 @@ export const API_PATHS = {
   mcpServers: "/v1/mcp-servers",
   mcpServer: "/v1/mcp-servers/:serverId",
   mcpServerTest: "/v1/mcp-servers/:serverId/test",
+  mcpOffers: "/v1/mcp-offers",
+  mcpServerResource: "/v1/mcp-servers/:serverId/resource",
+  mcpServerPrompt: "/v1/mcp-servers/:serverId/prompt",
   apiKeys: "/v1/api-keys",
   modelAliases: "/v1/model-aliases",
   modelAlias: "/v1/model-aliases/:aliasId",
@@ -862,6 +865,24 @@ export const McpServerTestResponseSchema = z.object({
   error: z.string().optional(),
 });
 export type McpServerTestResponse = z.infer<typeof McpServerTestResponseSchema>;
+
+/** Things to read, and ready-made messages, that the user can bring into a chat from a server. */
+export const McpResourceSchema = z.object({ uri: z.string(), name: z.string(), description: z.string() });
+export const McpPromptSchema = z.object({
+  name: z.string(),
+  title: z.string(),
+  description: z.string(),
+  arguments: z.array(z.object({ name: z.string(), description: z.string(), required: z.boolean() })),
+});
+export const McpOffersResponseSchema = z.object({
+  servers: z.array(z.object({ id: z.string(), name: z.string(), resources: z.array(McpResourceSchema), prompts: z.array(McpPromptSchema), error: z.string().optional() })),
+});
+export type McpResource = z.infer<typeof McpResourceSchema>;
+export type McpPrompt = z.infer<typeof McpPromptSchema>;
+export type McpOffers = z.infer<typeof McpOffersResponseSchema>["servers"];
+export const McpResourceRequestSchema = z.object({ uri: z.string().min(1).max(4_000) });
+export const McpPromptRequestSchema = z.object({ name: z.string().min(1).max(500), arguments: z.record(z.string().max(200), z.string().max(20_000)).default({}) });
+export const McpTextResponseSchema = z.object({ text: z.string(), shortened: z.boolean() });
 
 // ---------------------------------------------------------------------------
 // Sync between the user's PCs (D-029).
