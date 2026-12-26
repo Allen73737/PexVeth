@@ -1,12 +1,16 @@
+import { parseHunks, type Hunk } from "./edits";
+
 /**
  * The assistant's change format. The model is asked to put each proposed file in a fenced block
- * whose info string is `pexveth-file path=<relative path>` (full new contents), and each proposed
+ * whose info string is `pexveth-file path=<relative path>` (full new contents) or `pexveth-edit path=<relative path>`
+ * (lines to find and what to put there), and each proposed
  * command in a `pexveth-run` block. Nothing in a reply is ever applied or run automatically:
  * proposals are rendered for review, and only an explicit click applies or runs one.
  */
 
 export type Proposal =
   | { kind: "file"; path: string; content: string }
+  | { kind: "edit"; path: string; hunks: Hunk[] }
   | { kind: "run"; command: string }
   | { kind: "read"; path: string }
   | { kind: "search"; query: string }
@@ -14,7 +18,7 @@ export type Proposal =
 
 export type ReplyPart = { kind: "text"; text: string } | { kind: "proposal"; proposal: Proposal; complete: boolean };
 
-const FENCE = /^(`{3,})pexveth-(file|run|read|search|list)\b([^\n]*)\n/;
+const FENCE = /^(`{3,})pexveth-(file|edit|run|read|search|list)\b([^\n]*)\n/;
 
 /** Reject paths that try to leave the workspace; Rust enforces this again on write. */
 export function safeRelativePath(raw: string): string | null {
@@ -31,7 +35,7 @@ export function parseReply(text: string): ReplyPart[] {
   const parts: ReplyPart[] = [];
   let rest = text;
   for (;;) {
-    const lineStart = rest.search(/(^|\n)`{3,}pexveth-(file|run|read|search|list)\b/);
+    const lineStart = rest.search(/(^|\n)`{3,}pexveth-(file|edit|run|read|search|list)\b/);
     if (lineStart < 0) break;
     const at = rest[lineStart] === "\n" ? lineStart + 1 : lineStart;
     const head = FENCE.exec(rest.slice(at));
@@ -39,7 +43,9 @@ export function parseReply(text: string): ReplyPart[] {
     if (at > 0) parts.push({ kind: "text", text: rest.slice(0, at) });
     const [header, fence, kind, info] = head;
     const bodyStart = at + header.length;
-    const close = rest.indexOf(`\n${fence}`, bodyStart - 1);
+    // The closing fence is a line of its own, so code that merely starts with backticks doesn't end it.
+    const end = new RegExp(`\\n${fence}`+"`*[ \\t]*(?=\\r?\\n|$)").exec(rest.slice(bodyStart - 1));
+    const close = end ? bodyStart - 1 + end.index : -1;
     const complete = close >= 0;
     let body = complete ? rest.slice(bodyStart, close) : rest.slice(bodyStart);
     if (complete && body.startsWith("\n")) body = body.slice(1);
@@ -49,6 +55,12 @@ export function parseReply(text: string): ReplyPart[] {
       const path = safeRelativePath(/path=("[^"]+"|\S+)/.exec(info ?? "")?.[1] ?? "");
       if (path) parts.push({ kind: "proposal", proposal: { kind: "file", path, content: complete ? `${body}\n` : body }, complete });
       else parts.push({ kind: "text", text: "(The assistant proposed a file outside this folder; it was ignored.)\n" });
+    } else if (kind === "edit") {
+      const path = safeRelativePath(/path=("[^"]+"|\S+)/.exec(info ?? "")?.[1] ?? "");
+      const hunks = complete ? parseHunks(`${body}\n`) : [];
+      if (!path) parts.push({ kind: "text", text: "(The assistant proposed a file outside this folder; it was ignored.)\n" });
+      else if (complete && !hunks.length) parts.push({ kind: "text", text: `(The assistant's edit to ${path} was not written in a form that can be applied.)\n` });
+      else parts.push({ kind: "proposal", proposal: { kind: "edit", path, hunks }, complete });
     } else if (kind === "read") {
       const raw = /path=("[^"]+"|\S+)/.exec(info ?? "")?.[1] ?? body.trim();
       const path = safeRelativePath(raw);
@@ -98,11 +110,19 @@ export function systemPrompt(mode: AssistantMode, workspaceName: string, autopil
           "Request at most 4 read/search/list blocks per turn, then wait for the results before writing your final proposals.",
         ]
       : []),
-    "To propose a file change, output the COMPLETE new file in one block:",
+    "To change part of a file, give the exact lines to find and what replaces them. Copy the lines to find from the file, with enough of them to appear only once. One block can have several parts:",
+    "```pexveth-edit path=relative/path/from/project/root.ext",
+    "<<<<<<< FIND",
+    "old lines",
+    "=======",
+    "new lines",
+    ">>>>>>> END",
+    "```",
+    "To make a new file, or rewrite a short one, output the COMPLETE file in one block:",
     "```pexveth-file path=relative/path/from/project/root.ext",
     "...entire new file contents...",
     "```",
-    "A change can span several files: use one block per file, each with the complete new contents. The user can apply them one by one or all together, in the order you list them.",
+    "A change can span several files: use one block per file, and prefer edits to complete files. If the contents have lines of three backticks, use four around the block. The user can apply them one by one or all together, in the order you list them.",
     "To propose a command (run in the project root on Windows cmd.exe), output exactly one command per block:",
     "```pexveth-run",
     "pnpm test",

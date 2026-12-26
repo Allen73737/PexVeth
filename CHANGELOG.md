@@ -5,6 +5,14 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (an assistant that knows the project)
+- Studio's assistant changes just the lines it means to, instead of writing whole files again: faster, cheaper, and
+  it works on long files. If the lines it looks for aren't there exactly once, nothing is changed and it says so.
+- It follows the project's own rules: `PEXVETH.md`, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, Cursor, Windsurf and
+  Copilot rule files. It also knows which files the project has.
+- Files that usually hold passwords or keys, such as `.env`, are never sent, even when open.
+- Changed files keep their Windows line endings.
+
 ### Added (offline voice and meeting notes)
 - Speech can stay on this PC: PexVeth finds a running Whisper server (whisper.cpp, or one that speaks OpenAI's API)
   and uses it for talking in Chat and for meetings. Without one, your Groq key works as before.

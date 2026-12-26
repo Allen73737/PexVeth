@@ -8,10 +8,13 @@ import { readEvents } from "../chat/api";
 import { Markdown } from "../chat/Markdown";
 import { ModelPicker } from "../chat/ModelPicker";
 import { useChat } from "../chat/store";
-import { newId, useAssistant, type AssistantMessage } from "./assistant-store";
+import { contentOf, newId, useAssistant, type AssistantMessage, type ActivityEntry, type ChangeItem } from "./assistant-store";
+import { isSecretFile } from "./completion";
 import { diffLines, diffStats, withContext } from "./diff";
+import { withLineEndings } from "./edits";
 import { errorCode, errorMessage, gitDiff, listDir, readFile, searchFiles } from "./native";
 import { ASSISTANT_MODES, parseReply, systemPrompt, type AssistantMode, type Proposal } from "./proposals";
+import { projectContext, type ProjectContext } from "./project-context";
 import { useStudio } from "./store";
 
 const MAX_AUTOPILOT_TURNS = 6;
@@ -43,7 +46,8 @@ export function buildContext(
   selection: string,
   limits: { active: number; other: number; total: number } = CONTEXT_LIMITS,
 ): ContextResult {
-  const readable = tabs.filter((t) => t.status === "ready" && !t.binary);
+  // Keys and passwords stay here even when their file is open.
+  const readable = tabs.filter((t) => t.status === "ready" && !t.binary && !isSecretFile(t.path));
   const ordered = [...readable.filter((t) => t.path === activePath), ...readable.filter((t) => t.path !== activePath)];
   const parts = [`Project: ${projectName}`];
   const included: string[] = [];
@@ -76,13 +80,14 @@ function currentContext(selection: string): ContextResult {
 async function runWorkspaceRead(rootPath: string, proposal: Extract<Proposal, { kind: "read" | "search" | "list" }>): Promise<string> {
   try {
     if (proposal.kind === "read") {
+      if (isSecretFile(proposal.path)) return `[pexveth-read ${proposal.path}] This file usually holds passwords or keys, so it is not shown. Carry on without it.`;
       const file = await readFile(rootPath, proposal.path);
       if (file.binary) return `[pexveth-read ${proposal.path}] Binary file (${file.size} bytes).`;
       const body = file.content.length > MAX_READ_CHARS ? `${file.content.slice(0, MAX_READ_CHARS)}\n… (truncated)` : file.content;
       return `[pexveth-read ${proposal.path}]\n\`\`\`\n${body}\n\`\`\``;
     }
     if (proposal.kind === "search") {
-      const hits = await searchFiles(rootPath, proposal.query);
+      const hits = (await searchFiles(rootPath, proposal.query)).filter((h) => !isSecretFile(h.path));
       if (!hits.length) return `[pexveth-search "${proposal.query}"] No matches found.`;
       return `[pexveth-search "${proposal.query}"] (${hits.length} matches, showing up to 30):\n${hits
         .slice(0, 30)
@@ -116,9 +121,18 @@ export function Assistant({ selection }: { selection: string }) {
   const activePath = useStudio((s) => s.activePath);
   const context = useMemo(() => buildContext(root.name, tabs, activePath, ""), [root.name, tabs, activePath]);
 
+  const [project, setProject] = useState<ProjectContext>({ text: "", rules: [] });
+
   useEffect(() => {
     void useAssistant.getState().hydrateActivity();
   }, []);
+  useEffect(() => {
+    let gone = false;
+    void projectContext(root.path).then((p) => !gone && setProject(p));
+    return () => {
+      gone = true;
+    };
+  }, [root.path]);
   useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages]);
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -138,6 +152,9 @@ export function Assistant({ selection }: { selection: string }) {
     abort.current = controller;
     const loopHistory: ChatTurn[] = [...history, { role: "user", content: text }];
     const useAutopilot = mode === "agent" && autopilot;
+    // Read again each time: rules and files change while working.
+    const about = await projectContext(root.path);
+    setProject(about);
     const maxTurns = useAutopilot ? MAX_AUTOPILOT_TURNS : 1;
 
     try {
@@ -146,7 +163,7 @@ export function Assistant({ selection }: { selection: string }) {
         const reply: AssistantMessage = { id: newId("msg"), role: "assistant", content: "", streaming: true };
         store.push(reply);
         const messagesOut: ChatTurn[] = [
-          { role: "system", content: `${systemPrompt(mode, root.name, useAutopilot)}\n\n${currentContext(selection).text}` },
+          { role: "system", content: `${systemPrompt(mode, root.name, useAutopilot)}\n\n${about.text}\n\n${currentContext(selection).text}` },
           ...loopHistory,
         ];
         let content = "";
@@ -271,6 +288,7 @@ export function Assistant({ selection }: { selection: string }) {
             {selection.trim() && ` · your selection (${selection.split("\n").length} lines)`}
           </p>
         )}
+        {project.rules.length > 0 && <p className="assistant__context">Follows {project.rules.join(", ")}</p>}
         <textarea
           className="input assistant__input"
           rows={3}
@@ -373,13 +391,12 @@ function MessageView({ message, onFixRun }: { message: AssistantMessage; onFixRu
   );
 }
 
-type FileItem = { key: string; path: string; content: string };
 
 /** For replies that change two or more files: apply, discard or undo them together. */
 export function ChangeSet({ messageId, parts }: { messageId: string; parts: ReturnType<typeof parseReply> }) {
-  const files: FileItem[] = [];
+  const files: ChangeItem[] = [];
   parts.forEach((p, i) => {
-    if (p.kind === "proposal" && p.complete && p.proposal.kind === "file") files.push({ key: `${messageId}:${i}`, path: p.proposal.path, content: p.proposal.content });
+    if (p.kind === "proposal" && p.complete && (p.proposal.kind === "file" || p.proposal.kind === "edit")) files.push({ key: `${messageId}:${i}`, path: p.proposal.path, content: contentOf(p.proposal) });
   });
   const decisions = useAssistant((s) => s.decisions);
   const activity = useAssistant((s) => s.activity);
@@ -512,7 +529,7 @@ function ProposalCard({
     );
   }
 
-  return <FileProposal proposalKey={proposalKey} path={proposal.path} content={proposal.content} complete={complete} decision={decision?.state} undone={activity?.status === "undone"} activityId={activity?.id} />;
+  return <FileProposal proposalKey={proposalKey} path={proposal.path} content={contentOf(proposal)} complete={complete} decision={decision?.state} undone={activity?.status === "undone"} activity={activity} />;
 }
 
 function FileProposal({
@@ -522,15 +539,15 @@ function FileProposal({
   complete,
   decision,
   undone,
-  activityId,
+  activity,
 }: {
   proposalKey: string;
   path: string;
-  content: string;
+  content: ChangeItem["content"];
   complete: boolean;
   decision?: "applied" | "discarded" | "ran";
   undone: boolean;
-  activityId?: string;
+  activity?: ActivityEntry;
 }) {
   const root = useStudio((s) => s.root)!;
   const [current, setCurrent] = useState<{ text: string; exists: boolean } | { error: string } | null>(null);
@@ -548,7 +565,21 @@ function FileProposal({
     };
   }, [complete, root.path, path]);
 
-  const diff = useMemo(() => (current && "text" in current ? diffLines(current.text, content) : null), [current, content]);
+  // Once applied, the change is shown as it was made, not against the file it produced.
+  const made = useMemo((): { before: string; after: string } | { error: string } | null => {
+    if (activity) return { before: activity.before ?? "", after: activity.after ?? "" };
+    if (!current || "error" in current) return current;
+    try {
+      if (typeof content === "string") return { before: current.text, after: withLineEndings(current.text, content) };
+      if (!current.exists) return { error: "There is no such file to edit." };
+      return { before: current.text, after: content(current.text) };
+    } catch (err) {
+      return { error: errorMessage(err) };
+    }
+    // An edit is a new function on each render, but a finished message never changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, activity, complete]);
+  const diff = useMemo(() => (made && "after" in made ? diffLines(made.before.replace(/\r\n/g, "\n"), made.after.replace(/\r\n/g, "\n")) : null), [made]);
   const stats = diff ? diffStats(diff) : null;
   const shown = diff ? (expanded ? diff : withContext(diff, 3)) : [];
 
@@ -568,8 +599,8 @@ function FileProposal({
       </div>
       {!complete ? (
         <p className="muted proposal__pending">Writing proposal…</p>
-      ) : current && "error" in current ? (
-        <p className="callout callout--error">{current.error}</p>
+      ) : made && "error" in made ? (
+        <p className="callout callout--error">{made.error}</p>
       ) : diff ? (
         <>
           <pre className="diff diff--compact pv-selectable">
@@ -598,7 +629,7 @@ function FileProposal({
                 <span className="badge">
                   <Check size={11} /> Applied
                 </span>
-                <Button size="sm" variant="ghost" icon={<RotateCcw size={12} />} onClick={() => activityId && void useAssistant.getState().undo(activityId)}>
+                <Button size="sm" variant="ghost" icon={<RotateCcw size={12} />} onClick={() => activity && void useAssistant.getState().undo(activity.id)}>
                   Undo
                 </Button>
               </>

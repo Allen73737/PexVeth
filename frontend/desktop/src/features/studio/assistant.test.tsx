@@ -54,6 +54,12 @@ describe("assistant context", () => {
     expect(r.text).toContain("Selected text:");
   });
 
+  it("never sends files that hold secrets, even open ones", () => {
+    const r = buildContext("app", [tab(".env", "KEY=hunter2"), tab("a.ts", "a")], ".env", "");
+    expect(r.included).toEqual(["a.ts"]);
+    expect(r.text).not.toContain("hunter2");
+  });
+
   it("always includes the active file even when it alone fills the budget", () => {
     const r = buildContext("app", [tab("big.ts", "x".repeat(500))], "big.ts", "", { active: 1000, other: 10, total: 100 });
     expect(r.included).toEqual(["big.ts"]);

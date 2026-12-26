@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import { isNative } from "../../services/native";
 import { notify } from "../../stores/notifications";
+import { applyHunks, withLineEndings } from "./edits";
 import { errorCode, errorMessage, listCheckpoints, readFile, saveCheckpoint, setCheckpointStatus, writeFile } from "./native";
-import type { AssistantMode } from "./proposals";
+import type { AssistantMode, Proposal } from "./proposals";
 import { useStudio } from "./store";
 
 export interface AssistantMessage {
@@ -35,6 +36,10 @@ export interface ActivityEntry {
 /** `${messageId}:${index}` → what the user decided about that proposal. */
 export type ProposalDecision = { state: "applied"; activityId: string } | { state: "discarded" } | { state: "ran"; activityId: string };
 
+export type ChangeItem = { key: string; path: string; content: string | ((before: string) => string) };
+/** How a proposed change turns the file as it is now into the new one. */
+export const contentOf = (p: Extract<Proposal, { kind: "file" | "edit" }>): ChangeItem["content"] => (p.kind === "file" ? p.content : (before) => applyHunks(before, p.hunks));
+
 interface AssistantState {
   mode: AssistantMode;
   autopilot: boolean;
@@ -50,9 +55,9 @@ interface AssistantState {
   clear: () => void;
   decide: (key: string, decision: ProposalDecision) => void;
   /** Resolves true when the file was written. */
-  applyFile: (key: string, path: string, content: string) => Promise<boolean>;
+  applyFile: (key: string, path: string, content: string | ((before: string) => string)) => Promise<boolean>;
   /** Applies several proposals in order and stops at the first one that fails. Returns how many were applied. */
-  applyAll: (items: { key: string; path: string; content: string }[]) => Promise<number>;
+  applyAll: (items: ChangeItem[]) => Promise<number>;
   /** Resolves true when the change was undone. */
   undo: (activityId: string) => Promise<boolean>;
   /** Undoes several changes, newest first, and stops at the first one that can't be undone. */
@@ -92,7 +97,7 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
   clear: () => set({ messages: [], decisions: {} }),
   decide: (key, decision) => set((s) => ({ decisions: { ...s.decisions, [key]: decision } })),
 
-  applyFile: async (key, path, content) => {
+  applyFile: async (key, path, change) => {
     const studio = useStudio.getState();
     const root = studio.root;
     if (!root) return false;
@@ -110,6 +115,8 @@ export const useAssistant = create<AssistantState>()((set, get) => ({
         // or we would overwrite a file without a checkpoint.
         if (errorCode(err) !== "not_found") throw err;
       }
+      if (typeof change === "function" && before === null) throw new Error("There is no such file to edit.");
+      const content = typeof change === "function" ? change(before!) : withLineEndings(before, change);
       const openTab = studio.tabs.find((t) => t.path === path);
       if (openTab && openTab.content !== openTab.saved) {
         throw new Error(`${path} has unsaved changes in the editor. Save or revert them first.`);
