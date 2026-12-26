@@ -164,7 +164,7 @@ describe("voice", () => {
   it("says what is missing without a key", async () => {
     const res = await call("POST", "/v1/voice/transcribe", { audio });
     expect(res.statusCode).toBe(503);
-    expect(res.json().error.message).toContain("Groq key");
+    expect(res.json().error.message).toContain("Whisper server on this PC, or a Groq key");
     expect((await call("POST", "/v1/voice/transcribe", { audio: "data:text/html;base64,AAAA" })).statusCode).toBe(400);
   });
 
@@ -183,7 +183,7 @@ describe("voice", () => {
       expect((await post()).json()).toEqual({ text: "open my notes" });
       expect(seen[0]).toEqual({ url: "https://api.groq.com/openai/v1/audio/transcriptions", auth: "Bearer gsk_test", file: "speech.webm:sound" });
       const limited = await post();
-      expect(limited.statusCode).toBe(502);
+      expect(limited.statusCode).toBe(429);
       expect(limited.body).not.toContain("secret detail");
     } finally {
       await other.close();

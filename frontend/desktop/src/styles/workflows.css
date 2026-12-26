@@ -547,6 +547,7 @@
   gap: var(--pv-space-2);
 }
 .kb__chip {
+  background: none;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -739,4 +740,97 @@ button.kb__title:hover {
 }
 .web-steps__live {
   color: var(--pv-danger);
+}
+
+/* Meetings (D-052) */
+.meeting-live,
+.meeting {
+  display: grid;
+  gap: var(--pv-space-3);
+}
+.meeting-live {
+  padding: var(--pv-space-4);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-md);
+  background: var(--pv-surface-1);
+}
+.meeting-live p,
+.meeting p {
+  margin: 0;
+}
+.meeting-live .callout {
+  display: grid;
+  gap: var(--pv-space-2);
+}
+.meeting-check,
+.meeting-head {
+  display: flex;
+  align-items: center;
+  gap: var(--pv-space-2);
+}
+.meeting-head .panel__title {
+  margin: 0;
+}
+.meeting-dot {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--pv-text-3);
+}
+.meeting-dot--on {
+  background: var(--pv-danger);
+}
+.meeting-level {
+  width: 90px;
+}
+.meeting-notes {
+  width: 100%;
+  min-height: 260px;
+  font-family: var(--pv-font-code);
+  resize: vertical;
+}
+.meeting-row {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--pv-space-2) var(--pv-space-3);
+  border: 1px solid var(--pv-border);
+  border-radius: var(--pv-radius-sm);
+  background: var(--pv-surface-1);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.meeting-row--on,
+.meeting-row:hover {
+  border-color: var(--pv-accent);
+}
+.meeting-row .muted,
+.meeting-lines .muted {
+  font-size: var(--pv-text-xs);
+}
+.meeting-lines {
+  display: grid;
+  gap: var(--pv-space-2);
+  margin: var(--pv-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.meeting-lines li {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: var(--pv-space-2);
+  overflow-wrap: anywhere;
+}
+.kb__tabs {
+  display: flex;
+  gap: var(--pv-space-2);
+  padding: var(--pv-space-3) var(--pv-page-pad) 0;
+}
+.kb-page {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
 }

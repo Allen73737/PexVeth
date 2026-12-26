@@ -76,6 +76,9 @@ provider omits usage. `source` separates estimated from confirmed counts.
 | `integrations` | id, owner_id, kind, method (`api`/`oauth`/`mcp`/`git`/`cli`/`custom`), label, config jsonb, secret_ref, status |
 | `mcp_servers` | id, owner_id, project_id null, name, transport (`stdio`/`http`), config jsonb, enabled_tools text[], status |
 | `notifications` | id, owner_id, kind, title, body, read_at, created_at |
+| `connections` | id, owner_id, kind (`email`/`calendar`/`github`), label, config jsonb, secret (sealed) |
+| `lab_sets`, `lab_runs` | A test with its cases; one run on several models with every answer and mark (D-046) |
+| `meetings` | id, owner_id, title, lines jsonb (`at`, `who`, `text`), notes, conversation_id null (D-052). No sound. |
 
 Agent sessions and MCP stdio servers execute locally. The cloud tables hold
 *metadata only*. Logs and file diffs stay in local SQLite unless the user

@@ -58,7 +58,14 @@ export const API_PATHS = {
   projectDocument: "/v1/projects/:projectId/documents/:documentId",
   skills: "/v1/skills",
   skill: "/v1/skills/:skillId",
+  /** Where speech is turned into text. */
+  voice: "/v1/voice",
   voiceTranscribe: "/v1/voice/transcribe",
+  meetings: "/v1/meetings",
+  meeting: "/v1/meetings/:meetingId",
+  meetingAudio: "/v1/meetings/:meetingId/audio",
+  meetingNotes: "/v1/meetings/:meetingId/notes",
+  meetingChat: "/v1/meetings/:meetingId/chat",
   labSets: "/v1/lab/sets",
   labSet: "/v1/lab/sets/:setId",
   labSetRuns: "/v1/lab/sets/:setId/runs",
@@ -1148,11 +1155,11 @@ export const DecideWorkflowRunRequestSchema = z.object({ approve: z.boolean() })
 // Knowledge: one search over everything PexVeth knows, with sources (D-034).
 // ---------------------------------------------------------------------------
 
-export const KNOWLEDGE_SOURCES = ["chats", "projects", "notes", "memories", "folders", "email"] as const;
+export const KNOWLEDGE_SOURCES = ["chats", "projects", "notes", "memories", "meetings", "folders", "email"] as const;
 export type KnowledgeSource = (typeof KNOWLEDGE_SOURCES)[number];
 export const KnowledgeSearchRequestSchema = z.object({
   query: z.string().trim().min(2).max(500),
-  sources: z.array(z.enum(KNOWLEDGE_SOURCES)).min(1).default(["chats", "projects", "notes", "memories", "folders"]),
+  sources: z.array(z.enum(KNOWLEDGE_SOURCES)).min(1).default(["chats", "projects", "notes", "memories", "meetings", "folders"]),
   limit: z.number().int().min(1).max(50).default(20),
 });
 export type KnowledgeSearchRequest = z.infer<typeof KnowledgeSearchRequestSchema>;
@@ -1167,6 +1174,7 @@ export const KnowledgeHitSchema = z.object({
     conversationId: z.string().optional(),
     projectId: z.string().optional(),
     agentId: z.string().optional(),
+    meetingId: z.string().optional(),
     folderId: z.string().optional(),
     path: z.string().optional(),
     line: z.number().optional(),
@@ -1596,3 +1604,4 @@ export * from "./lab";
 export * from "./browser";
 export * from "./completion";
 export * from "./github";
+export * from "./meetings";

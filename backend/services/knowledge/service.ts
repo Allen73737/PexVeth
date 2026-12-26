@@ -318,6 +318,18 @@ export class KnowledgeService {
       );
       lists.push(rows.map((r) => ({ id: `memory:${r.id}`, source: "memories", title: "Memory", snippet: r.snip, ref: {}, at: iso(r.at), match: "keyword" })));
     }
+    if (want.has("meetings")) {
+      const rows = await queryRows<{ id: string; title: string; snip: string; at: Date | string }>(
+        this.db,
+        sql`select id, title, created_at as at,
+              ts_headline('simple', body, websearch_to_tsquery('simple', ${q}), 'StartSel=«, StopSel=», MaxWords=35, MinWords=12, MaxFragments=2, FragmentDelimiter=" … "') as snip
+            from (select id, title, created_at, title || ' ' || notes || ' ' || coalesce((select string_agg(l->>'text', ' ') from jsonb_array_elements(lines) l), '') as body
+                  from meetings where owner_id = ${ownerId}) m
+            where to_tsvector('simple', body) @@ websearch_to_tsquery('simple', ${q})
+            order by ts_rank(to_tsvector('simple', body), websearch_to_tsquery('simple', ${q})) desc limit ${PER_SOURCE}`,
+      );
+      lists.push(rows.map((r) => ({ id: `meeting:${r.id}`, source: "meetings", title: r.title, snippet: r.snip, ref: { meetingId: r.id }, at: iso(r.at), match: "keyword" })));
+    }
     if (want.has("folders")) lists.push(await this.searchFolders(ownerId, q, problems));
     if (want.has("email")) lists.push(await this.searchEmail(ownerId, q, problems));
 
@@ -383,7 +395,7 @@ export class KnowledgeService {
   /** An answer from the found sources, citing them as [n]. Says so when the sources don't hold the answer. */
   async answer(ownerId: string, req: KnowledgeSearchRequest & { model: string; allowPaid: boolean }) {
     const { hits, problems } = await this.search(ownerId, { ...req, limit: Math.min(req.limit, 12) });
-    if (!hits.length) return { answer: "Nothing in your chats, projects, notes, memories or folders matches that.", hits, model: null, problems };
+    if (!hits.length) return { answer: "Nothing in your chats, projects, notes, memories, meetings or folders matches that.", hits, model: null, problems };
     const sources = hits.map((h, i) => `[${i + 1}] ${h.title}${h.ref.path ? ` (line ${h.ref.line})` : ""}\n${h.snippet.replace(/[«»]/g, "")}`).join("\n\n");
     let text = "";
     let model: string | null = null;

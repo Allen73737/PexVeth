@@ -5,6 +5,14 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (offline voice and meeting notes)
+- Speech can stay on this PC: PexVeth finds a running Whisper server (whisper.cpp, or one that speaks OpenAI's API)
+  and uses it for talking in Chat and for meetings. Without one, your Groq key works as before.
+- Knowledge has **Meeting notes**: record your microphone and, if you like, what the PC plays. What is said is
+  written down while you talk, with who and when. Then **Write notes** gives a summary, decisions, to-dos and open
+  questions to edit, save as a file, or ask about in Chat. The sound is never stored. Meetings can be searched and
+  are part of backups.
+
 ### Added (code intelligence)
 - Studio understands TypeScript, JavaScript, Python, Rust, Go, C and C++ through their language servers, if you
   have them installed: errors as you type, help when you point at a name, better completion, **F12** or Ctrl+click

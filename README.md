@@ -6,14 +6,13 @@ PexVeth is three equal products in one desktop application, built on shared infr
 
 | Product | What it is |
 |---|---|
-| **Chat** | Multi-model chat with saved, searchable conversations, file attachments and honest free/local/paid labels |
-| **Studio** | Project editor: file explorer, CodeMirror editor, search, Git, terminal, and an assistant that proposes edits you review |
-| **API** | OpenAI-compatible gateway on your PC: API keys, model allow-lists, usage |
+| **Chat** | Multi-model chat with saved, searchable conversations, documents, pictures, voice and honest free/local/paid labels |
+| **Studio** | Project editor: file explorer, CodeMirror editor, search, Git, terminal, code intelligence, inline completion, and assistants that propose edits you review |
+| **API** | OpenAI-compatible gateway on your PC: API keys, model allow-lists, usage, and a lab that tests models on your own prompts |
 
-> **Status:** all eight workspaces work: Chat, Studio (with its assistant), API, Projects, Agents, Extensions
-> (Skills), Integrations and Settings. Remaining gaps (code signing, auto-update, MCP, chat branching) are listed in
-> the roadmap and known issues. See [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md) and
-> [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
+> **Status:** all workspaces work, including Agents (with a browser, routines and tools), Workflows and Knowledge
+> (with meeting notes). The installer is not code-signed yet. What is limited or untested is listed in
+> [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md); see also [`docs/DEVELOPMENT_ROADMAP.md`](docs/DEVELOPMENT_ROADMAP.md).
 
 ## Using PexVeth
 
@@ -28,6 +27,10 @@ PexVeth is three equal products in one desktop application, built on shared infr
 5. **Chat**: pick a model (paid ones stay off unless you allow them) and start typing.
    **Studio**: open a project folder; allow commands for it to use the terminal and Git.
    **API**: create a key and point any OpenAI SDK at `http://127.0.0.1:7410/openai/v1`.
+
+Optional programs PexVeth uses when you have them (it never downloads any): language servers for Studio
+(**Code** in the bottom bar says which), a Whisper server for speech that stays on this PC, a Stable Diffusion WebUI
+for pictures, and Edge or Chrome for agents that browse.
 
 Updating: run the newer installer over the old one; your data is kept.
 
@@ -75,6 +78,7 @@ pnpm typecheck       # strict TypeScript across all workspaces
 pnpm lint            # ESLint, including architecture-boundary rules
 pnpm test            # Vitest: unit, component, backend integration (real migrations on PGlite)
 pnpm test:rust       # cargo test: local runtime (SQLite, credentials, workspace guard, runner, engine)
+pnpm test:e2e        # Playwright: the real page against the real engine
 pnpm build           # production builds
 pnpm build:runtime   # bundle the local engine (backend + Node.js + PGlite) into src-tauri/runtime
 node scripts/smoke-runtime.mjs   # start the bundled engine on a spare port and check it

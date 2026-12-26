@@ -1,10 +1,11 @@
 /**
- * Talking with the assistant: record until you stop speaking, transcribe (Groq, with the user's
- * key), send, read the reply aloud with a Windows voice, then listen again. Say nothing for a few
+ * Talking with the assistant: record until you stop speaking, transcribe (Whisper on this
+ * PC, or Groq with the user's key), send, read the reply aloud with a Windows voice, then listen again. Say nothing for a few
  * seconds and it ends.
  */
 import { create } from "zustand";
 import { API_PATHS, TranscribeResponseSchema } from "@pexveth/api-contracts";
+import { recordingToWav, toDataUrl } from "../../services/audio";
 import { sessionActions } from "../../stores/session";
 import { notify } from "../../stores/notifications";
 
@@ -69,13 +70,8 @@ async function record(signal: AbortSignal): Promise<Blob | null> {
 }
 
 async function transcribe(recording: Blob): Promise<string> {
-  const audio = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("The recording could not be read."));
-    reader.readAsDataURL(recording);
-  });
-  return TranscribeResponseSchema.parse(await sessionActions.request(API_PATHS.voiceTranscribe, { method: "POST", body: { audio } })).text;
+  const audio = await toDataUrl(await recordingToWav(recording));
+  return TranscribeResponseSchema.parse(await sessionActions.request(API_PATHS.voiceTranscribe, { method: "POST", body: { audio }, timeoutMs: 200_000 })).text;
 }
 
 function speak(text: string, signal: AbortSignal): Promise<void> {

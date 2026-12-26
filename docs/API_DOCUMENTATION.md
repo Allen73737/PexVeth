@@ -304,8 +304,19 @@ An agent whose `tools` include `computer` is offered `use_computer` when the rep
 carries it out and answers with `toolDecisions: [{ id, approve, output }]`. `output` is accepted only
 for `use_computer`. Only the latest two screen readings are sent to the model again.
 
-`POST /v1/voice/transcribe { audio: "data:audio/webm;base64,…" }` returns `{ text }`. 503 without a Groq
-key, 502 if Groq fails.
+`GET /v1/voice` returns `{ uses: "local" | "groq" | null }` (D-052). `POST /v1/voice/transcribe { audio: "data:audio/wav;base64,…" }`
+returns `{ text }`. 503 with neither a Whisper server nor a Groq key, 502 if the one in use fails, 429 at Groq's limit.
+
+### Meetings (D-052)
+
+| Method & path | Body | Success |
+|---|---|---|
+| `GET /v1/meetings` | none | `{ meetings }`, newest first, without their text |
+| `POST /v1/meetings` | `{ title }` | 201 `{ meeting }`; 503 when nothing can turn speech into text |
+| `GET`, `PATCH`, `DELETE /v1/meetings/:meetingId` | `{ title?, notes? }` for `PATCH` | `{ meeting }` with `lines` and `notes`; 204 for `DELETE` |
+| `POST /v1/meetings/:meetingId/audio` | `{ audio: "data:audio/wav;base64,…", at (ms), who: "me" \| "them" }` | `{ text }`; the sound isn't stored |
+| `POST /v1/meetings/:meetingId/notes` | `{ model, allowPaid? }` | `{ meeting }` with new `notes` |
+| `POST /v1/meetings/:meetingId/chat` | `{ model }` | `{ meeting }` with the `conversationId` of a chat about it |
 
 ## Sync (D-029)
 

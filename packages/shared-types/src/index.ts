@@ -45,6 +45,7 @@ export const ID_PREFIXES = {
   recovery: "rcv",
   labSet: "lbs",
   labRun: "lbr",
+  meeting: "mtg",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 

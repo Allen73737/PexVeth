@@ -32,7 +32,7 @@ export const WORKSPACES: readonly WorkspaceDef[] = [
   { id: "projects", label: "Projects", summary: "Group chats and give them shared instructions", icon: FolderKanban, index: 4, group: "platform" },
   { id: "agents", label: "Agents", summary: "Your own AI agents, with personality, tools, memory and routines", icon: Bot, index: 5, group: "platform" },
   { id: "workflows", label: "Workflows", summary: "Automations: triggers, AI, web requests and email joined on a canvas", icon: Workflow, index: 6, group: "platform" },
-  { id: "knowledge", label: "Knowledge", summary: "One search over chats, projects, notes, memories and folders, with cited answers", icon: BookOpenText, index: 7, group: "platform" },
+  { id: "knowledge", label: "Knowledge", summary: "One search over everything you have, with cited answers, and notes from meetings", icon: BookOpenText, index: 7, group: "platform" },
   { id: "extensions", label: "Extensions", summary: "Skills: reusable prompts with fill-in fields", icon: Blocks, index: 8, group: "platform" },
   { id: "integrations", label: "Integrations", summary: "Live status of providers, runtimes and the API", icon: Cable, index: 9, group: "platform" },
   { id: "settings", label: "Settings", summary: "Appearance, providers, security and diagnostics", icon: Settings, index: 0, group: "platform" },

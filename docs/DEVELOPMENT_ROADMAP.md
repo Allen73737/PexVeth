@@ -129,13 +129,19 @@ note. ⏳ means in progress, ⬜ means not started.
 - ✅ Online MCP servers (Streamable HTTP) and sealed per-server keys (D-023; 3 engine tests, 1 UI test)
 - ✅ Search by meaning over project files (D-028; engine and UI tests)
 - ✅ Sync between PCs through a shared folder, encrypted (D-029; 3 engine tests across two engines, 1 UI test)
+- ✅ Backups, password recovery, documents in chat, log viewer, first-run setup (D-037 to D-044)
+- ✅ Studio: Git push and pull, inline completion, assistants racing on copies, GitHub issues to draft pull requests,
+  code intelligence (D-047, D-048, D-051)
+- ✅ Pictures, model lab, code and repeats in workflows, a browser for agents that learns by watching (D-045, D-046, D-049, D-050)
+- ✅ Speech on this PC and meeting notes (D-052)
 - ⬜ MCP resources/prompts and OAuth (KI-019)
 ## Milestone 8: Stabilization & Windows beta ⏳
 - ✅ Graceful engine shutdown so the local database is never left damaged (D-014; smoke test)
 - ✅ Large-screen UI pass: 15 px base type, full-width layouts, labelled navigation, cards with depth
 - ✅ Accessibility pass: AA contrast for all text tokens in both themes (automated check), skip link,
   named and announced workspace region, focus-trapped dialogs (5 tests)
-- ⬜ Code signing, auto-update, crash reporting, screen-reader audit on real assistive tech, performance budget
+- ✅ End-to-end tests, CI, signed updates and crash reports built (D-043, KI-014)
+- ⬜ A certificate and first signed release, screen-reader audit on real assistive tech, performance budget
 
 Scope for M3–M8 is as defined in `PRODUCT_REQUIREMENTS.md` §Milestones.
 Chat (M3) and API (M4) come before Studio (M5) on purpose, so the product
