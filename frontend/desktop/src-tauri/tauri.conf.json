@@ -53,5 +53,11 @@
     "resources": {
       "runtime/": "runtime/"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": []
+    }
   }
 }

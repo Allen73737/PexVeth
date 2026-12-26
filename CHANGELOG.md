@@ -5,6 +5,14 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (logs, problem reports and updates)
+- **Settings → Diagnostics** shows the app's and engine's logs, with a filter for problems, and says if
+  PexVeth crashed last time. Emails, keys and your user name are removed. You can write a report, read all
+  of it, copy it and post it yourself; nothing is ever sent for you.
+- Release builds can **install updates themselves**, after checking the update's signature.
+- GitHub now runs every check on each change, and builds a signed installer into a draft release for each
+  version tag, once the signing keys are added to the repository.
+
 ### Added (safer PC control)
 - Agents using your PC now recognise buttons that send, pay, delete, install or sign in **in over 20
   languages**, by the developer's own name for the button too, and ask before pressing a button they can't

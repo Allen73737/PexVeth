@@ -1,0 +1,63 @@
+# Builds the Windows installer for a version tag and puts it in a draft release. You publish the draft.
+#
+# Secrets (repository Settings → Secrets and variables → Actions). Without them the build still works,
+# but Windows warns about an unknown publisher and the app can't update itself:
+#   UPDATER_PUBLIC_KEY, UPDATER_PRIVATE_KEY, UPDATER_PASSWORD
+#       from: pnpm --filter @pexveth/desktop tauri signer generate
+#   CERTIFICATE_PFX (base64), CERTIFICATE_PASSWORD
+#       a code signing certificate for Windows
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - run: corepack enable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/release.mjs check
+      - run: pnpm check
+      - run: pnpm build:runtime
+      - run: node scripts/smoke-runtime.mjs
+      # The Rust build embeds the page, so it has to exist first.
+      - run: pnpm --filter @pexveth/desktop build
+      - run: pnpm test:rust
+      - name: Load the code signing certificate
+        id: cert
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.CERTIFICATE_PFX }}
+          PFX_PASSWORD: ${{ secrets.CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:PFX) { Write-Output "::warning::No certificate: Windows will warn about an unknown publisher."; exit 0 }
+          $file = Join-Path $env:RUNNER_TEMP "cert.pfx"
+          [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String($env:PFX))
+          $password = ConvertTo-SecureString $env:PFX_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $file
+          "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
+      - name: Build the installer
+        env:
+          PEXVETH_UPDATER_PUBKEY: ${{ secrets.UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATER_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATER_PASSWORD }}
+          CERTIFICATE_THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+        run: |
+          node scripts/release.mjs config
+          pnpm --filter @pexveth/desktop tauri build --config src-tauri/release.conf.json
+          node scripts/release.mjs feed
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release create "$GITHUB_REF_NAME" --draft --title "PexVeth ${GITHUB_REF_NAME#v}" --notes-file release/notes.md release/files/*

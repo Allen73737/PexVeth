@@ -1,0 +1,66 @@
+# Runs every check on each push and pull request. It needs no secrets.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CI: "true"
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Types and lint
+            run: pnpm typecheck && pnpm lint
+          - name: Desktop tests
+            run: pnpm --filter @pexveth/desktop test
+          - name: Engine and package tests
+            run: pnpm --filter '!@pexveth/desktop' -r --workspace-concurrency=1 test
+          - name: Packaged engine
+            run: pnpm build:runtime && node scripts/smoke-runtime.mjs
+    steps:
+      - uses: actions/checkout@v5
+      - run: corepack enable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: ${{ matrix.run }}
+
+  windows:
+    name: Windows app
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: corepack enable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            frontend/desktop/src-tauri/target
+          key: rust-${{ runner.os }}-${{ hashFiles('frontend/desktop/src-tauri/Cargo.lock') }}
+      - run: pnpm build:runtime
+      - run: node scripts/smoke-runtime.mjs
+      # The Rust build embeds the page, so it has to exist first.
+      - run: pnpm --filter @pexveth/desktop build
+      - run: pnpm test:rust

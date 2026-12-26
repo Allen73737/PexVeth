@@ -742,3 +742,16 @@
   margin: 0;
   padding-left: var(--pv-space-5);
 }
+
+/* Settings → Diagnostics */
+.logs {
+  max-height: 320px;
+  margin: 10px 0 18px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--pv-border);
+  border-radius: 8px;
+  font: 12px/1.5 var(--pv-font-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

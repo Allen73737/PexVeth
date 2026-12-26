@@ -407,3 +407,18 @@ with the request for permission, the native dialog states them, and Rust enforce
 questions or remove apps, so a compromised page gains nothing by changing them. A list of apps can't be
 complete in advance, so opening another one asks, and a yes covers that app until the permission ends. No
 word list is complete: this lowers the risk of a wrong click, and Esc and the time limit remain.
+
+### D-042 · 2026-12-26 · Accepted: Logs stay on the PC, and reports are sent by hand
+Crashes in the desktop shell, errors in the page and the engine's own log are kept in the app's log folder
+and shown in Settings → Diagnostics. Email addresses, keys, tokens and the user's home folder are removed
+when written and again when read. There is no crash reporting service: a report is text the user reads in
+full, copies, and can paste into a public GitHub issue. An automatic service would need a server, and this
+app's promise is that nothing leaves the PC unasked.
+
+### D-043 · 2026-12-26 · Accepted: The app installs only updates signed with the project's key
+Release builds carry the public half of an updater key and install an update only if its signature matches,
+so a changed file on GitHub is refused. The private half exists only as a repository secret. Checking and
+installing each wait for a click. Before the installer runs, the engine is stopped cleanly, since the
+installer replaces its files. Builds without the key, including those from source, link to the release page
+instead. The same workflow signs the installer for Windows when a certificate is present. It makes a draft
+release; publishing is a person's decision.

@@ -11,6 +11,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppShell } from "./layouts/AppShell";
+import { catchErrors } from "./services/errors";
 import { sessionActions } from "./stores/session";
 
 const queryClient = new QueryClient({
@@ -19,6 +20,7 @@ const queryClient = new QueryClient({
   },
 });
 
+catchErrors();
 void sessionActions.restore();
 
 const root = document.getElementById("root");

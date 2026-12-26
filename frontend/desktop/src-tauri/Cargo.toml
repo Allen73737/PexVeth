@@ -35,6 +35,8 @@ windows-core = "0.62"
 tauri-plugin-global-shortcut = "2"
 # With PexVeth in the background, starting it again shows the one already running.
 tauri-plugin-single-instance = "2"
+# Downloads and checks signed updates. Used from Rust only.
+tauri-plugin-updater = "2"
 # Studio's real terminals (ConPTY).
 portable-pty = "0.9"
 # Pictures of a window for agents. Both were already in the build through Tauri.
