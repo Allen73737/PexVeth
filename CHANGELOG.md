@@ -5,6 +5,20 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (backup and restore)
+- **Settings → Backup**: an encrypted backup of your chats, projects, agents, skills, memories, workflows
+  and model aliases, every day or when you press **Back up now**. Each one is read back and checked.
+- **Restore** shows what is in a backup first, then adds what is missing. Nothing made since is removed, and
+  restored workflows stay off until you turn them on.
+
+### Added (password change and recovery codes)
+- **Settings → Account**: change your password, which signs out your other devices, and make ten
+  single-use recovery codes. **Forgot your password?** on the sign-in window uses one to set a new password.
+
+### Added (PDF and office files)
+- Attach **PDF, Word, Excel, PowerPoint, OpenDocument and EPUB** files in Chat and in projects, and find
+  them in Knowledge folders. They are read on this PC. Scanned pages have no text to read, and it says so.
+
 ### Added (phone access from anywhere)
 - **Settings → Sync → Phone access from anywhere**: turn on a free Cloudflare tunnel and scan a QR code to
   use PexVeth's companion on your phone away from home, without Tailscale or opening your router.

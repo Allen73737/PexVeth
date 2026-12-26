@@ -3,6 +3,7 @@
  * docs/API_DOCUMENTATION.md must agree with this file.
  */
 import { z } from "zod";
+import { DeviceInfoSchema, EmailSchema, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./common";
 
 export const ReasoningEffortSchema = z.enum(["low", "medium", "high"]);
 export type ReasoningEffort = z.infer<typeof ReasoningEffortSchema>;
@@ -25,6 +26,14 @@ export const API_PATHS = {
   authMe: "/v1/auth/me",
   authSessions: "/v1/auth/sessions",
   authSession: "/v1/auth/sessions/:sessionId",
+  authPassword: "/v1/auth/password",
+  authRecovery: "/v1/auth/recovery",
+  authRecover: "/v1/auth/recover",
+  backup: "/v1/backup",
+  backupRun: "/v1/backup/run",
+  backupFiles: "/v1/backup/files",
+  backupPreview: "/v1/backup/preview",
+  backupRestore: "/v1/backup/restore",
   providers: "/v1/providers",
   models: "/v1/models",
   embeddingModels: "/v1/models/embeddings",
@@ -39,6 +48,7 @@ export const API_PATHS = {
   conversationFolders: "/v1/conversations/folders",
   conversationReply: "/v1/conversations/:conversationId/reply",
   conversationBranch: "/v1/conversations/:conversationId/branch",
+  documentExtract: "/v1/documents/extract",
   projects: "/v1/projects",
   project: "/v1/projects/:projectId",
   projectDocuments: "/v1/projects/:projectId/documents",
@@ -165,18 +175,6 @@ export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 // Auth (M1). Access tokens are short-lived and bearer-only; refresh tokens are
 // single-use and rotate on every refresh. See docs/SECURITY.md §Authentication.
 // ---------------------------------------------------------------------------
-
-export const PASSWORD_MIN_LENGTH = 10;
-export const PASSWORD_MAX_LENGTH = 256;
-
-const EmailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
-
-export const DeviceInfoSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  platform: z.enum(["windows", "android", "web"]),
-  appVersion: z.string().trim().max(40).optional(),
-});
-export type DeviceInfo = z.infer<typeof DeviceInfoSchema>;
 
 export const RegisterRequestSchema = z.object({
   email: EmailSchema,
@@ -1549,3 +1547,7 @@ export const DeviceSyncStateResponseSchema = z.object({
   commands: z.array(SyncCommandSchema),
 });
 export type DeviceSyncStateResponse = z.infer<typeof DeviceSyncStateResponseSchema>;
+
+export * from "./common";
+export * from "./account";
+export * from "./documents";

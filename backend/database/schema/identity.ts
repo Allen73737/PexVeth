@@ -78,3 +78,18 @@ export const auditEvents = pgTable(
   },
   (t) => [index("audit_user_created_idx").on(t.userId, t.createdAt.desc())],
 );
+
+/** Single-use codes that set a new password when the old one is forgotten (D-036). Only digests are kept. */
+export const recoveryCodes = pgTable(
+  "recovery_codes",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    digest: text("digest").notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("recovery_codes_user_idx").on(t.userId)],
+);

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { sessionActions } from "../../stores/session";
 import { composeMessage, MAX_ATTACHMENT_BYTES, readAttachment } from "./attachments";
 import { fuzzyScore } from "../studio/QuickOpen";
 
@@ -8,6 +9,14 @@ describe("chat attachments", () => {
     expect(ok).toEqual({ name: "a.ts", text: "const a = 1;\n" });
     await expect(readAttachment(new File([new Uint8Array([137, 80, 78, 71, 0, 0])], "logo.png"))).rejects.toThrow(/not a text file/);
     await expect(readAttachment(new File(["x".repeat(MAX_ATTACHMENT_BYTES + 1)], "big.txt"))).rejects.toThrow(/larger than/);
+  });
+
+  it("has the engine read documents, and marks one that was cut", async () => {
+    const request = vi.spyOn(sessionActions, "request").mockResolvedValue({ text: "Pay in 30 days", truncated: true });
+    const a = await readAttachment(new File([new Uint8Array([1, 0, 255])], "Contract.DOCX"));
+    expect(request.mock.calls[0]?.[1]?.body).toMatchObject({ name: "Contract.DOCX", data: "AQD/" });
+    expect(a.text).toMatch(/^Pay in 30 days\n\n\[The rest of this document was left out/);
+    request.mockRestore();
   });
 
   it("puts each file in a labelled fence that its own backticks cannot close", () => {

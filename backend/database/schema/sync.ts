@@ -1,4 +1,4 @@
-import { index, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 import type { StudioSyncSnapshot, SyncCommandPayload } from "@pexveth/api-contracts";
 import { users } from "./identity";
 
@@ -14,6 +14,19 @@ export const syncSettings = pgTable("sync_settings", {
   lastRunAt: timestamp("last_run_at", { withTimezone: true }),
   lastError: text("last_error"),
   lastReport: jsonb("last_report").$type<{ devices: number; added: number; updated: number; deleted: number; unreadable: string[] }>(),
+});
+
+/** Where backups go and how often (D-037). The passphrase is sealed (core/vault.ts). */
+export const backupSettings = pgTable("backup_settings", {
+  ownerId: text("owner_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  folder: text("folder").notNull(),
+  passphrase: text("passphrase").notNull(),
+  auto: boolean("auto").notNull().default(true),
+  keep: integer("keep").notNull().default(14),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastError: text("last_error"),
 });
 
 /** Something the user deleted, so another PC deletes it too instead of copying it back. */

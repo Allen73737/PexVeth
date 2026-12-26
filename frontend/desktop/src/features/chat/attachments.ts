@@ -1,8 +1,10 @@
 /**
  * Text attachments for chat. Files are read in the app and sent as part of the message text, so
- * they are stored with the conversation like anything else you type. Binary files (images, PDFs,
- * archives) are refused rather than sent as unreadable bytes.
+ * they are stored with the conversation like anything else you type. The engine on this PC reads the
+ * text out of PDFs and office files. Other binary files are refused rather than sent as unreadable bytes.
  */
+import { API_PATHS, DOCUMENT_MAX_BYTES, ExtractDocumentResponseSchema, documentExtension } from "@pexveth/api-contracts";
+import { sessionActions } from "../../stores/session";
 
 export interface Attachment {
   name: string;
@@ -26,10 +28,30 @@ export function looksBinary(bytes: Uint8Array): boolean {
   return false;
 }
 
+function toBase64(bytes: Uint8Array): string {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+async function readDocument(file: File, maxChars: number): Promise<Attachment> {
+  if (file.size > DOCUMENT_MAX_BYTES) throw new Error(`${file.name} is larger than ${DOCUMENT_MAX_BYTES / 1024 / 1024} MB.`);
+  const data = toBase64(new Uint8Array(await file.arrayBuffer()));
+  const { text, truncated } = ExtractDocumentResponseSchema.parse(
+    await sessionActions.request(API_PATHS.documentExtract, { method: "POST", body: { name: file.name, data, maxChars }, timeoutMs: 120_000 }),
+  );
+  // Said in the text itself, so neither the reader nor the model takes a part for the whole.
+  return { name: file.name, text: truncated ? `${text}\n\n[The rest of this document was left out because it is too long.]` : text };
+}
+
+/** Room for the "left out" note after a document that was cut. */
+const NOTE_CHARS = 100;
+
 export async function readAttachment(file: File, maxBytes = MAX_ATTACHMENT_BYTES): Promise<Attachment> {
+  if (documentExtension(file.name)) return readDocument(file, Math.min(maxBytes, MAX_ATTACHMENTS_CHARS) - NOTE_CHARS);
   if (file.size > maxBytes) throw new Error(`${file.name} is larger than ${Math.round(maxBytes / 1024)} KB.`);
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (looksBinary(bytes)) throw new Error(`${file.name} is not a text file. Only text and code files can be attached.`);
+  if (looksBinary(bytes)) throw new Error(`${file.name} is not a text file. You can attach text and code files, PDFs, and Word, Excel, PowerPoint, OpenDocument or EPUB files.`);
   return { name: file.name, text: new TextDecoder().decode(bytes) };
 }
 

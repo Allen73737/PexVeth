@@ -2,6 +2,9 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import {
   API_PATHS,
+  ChangePasswordRequestSchema,
+  CreateRecoveryCodesRequestSchema,
+  RecoverAccountRequestSchema,
   LoginRequestSchema,
   RefreshRequestSchema,
   RegisterRequestSchema,
@@ -59,6 +62,21 @@ export function registerAuthRoutes(app: FastifyInstance, deps: { auth: AuthServi
   app.post(API_PATHS.authRefresh, async (request) => {
     return auth.refresh(parseBody(RefreshRequestSchema, request.body).refreshToken, meta(request));
   });
+
+  app.post(API_PATHS.authPassword, guard, async (request, reply) => {
+    const { currentPassword, newPassword } = parseBody(ChangePasswordRequestSchema, request.body);
+    await auth.changePassword(authContext(request), currentPassword, newPassword, meta(request));
+    return reply.status(204).send();
+  });
+
+  app.get(API_PATHS.authRecovery, guard, async (request) => auth.recoveryState(authContext(request).userId));
+
+  app.post(API_PATHS.authRecovery, guard, async (request) => {
+    const { password } = parseBody(CreateRecoveryCodesRequestSchema, request.body);
+    return { codes: await auth.createRecoveryCodes(authContext(request), password, meta(request)) };
+  });
+
+  app.post(API_PATHS.authRecover, async (request) => auth.recover(parseBody(RecoverAccountRequestSchema, request.body), meta(request)));
 
   app.post(API_PATHS.authLogout, guard, async (request, reply) => {
     await auth.logout(authContext(request), meta(request));

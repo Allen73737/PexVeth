@@ -96,7 +96,7 @@ export function Knowledge({ projectId }: { projectId: string }) {
       ) : docs.isError ? (
         <p className="callout callout--error">{docs.error.message}</p>
       ) : count === 0 ? (
-        <p className="muted">No files or notes yet. Add specs, code, docs or meeting notes as text files.</p>
+        <p className="muted">No files or notes yet. Add specs, code, meeting notes, PDFs, or Word, Excel and PowerPoint files.</p>
       ) : (
         <ul className="knowledge__list" aria-label="Project files and notes">
           {docs.data.map((d) => (
@@ -121,7 +121,7 @@ export function Knowledge({ projectId }: { projectId: string }) {
         </ul>
       )}
       <p className="muted knowledge__foot">
-        {count} of {PROJECT_DOCUMENTS_MAX} · text files up to {PROJECT_DOCUMENT_MAX_CHARS / 1000}k characters each
+        {count} of {PROJECT_DOCUMENTS_MAX} · up to {PROJECT_DOCUMENT_MAX_CHARS / 1000}k characters of text each
       </p>
     </section>
   );

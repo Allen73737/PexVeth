@@ -1,9 +1,12 @@
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { randomInt } from "node:crypto";
+import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 import type {
   AuthResponse,
   AuthTokens,
   DeviceInfo,
   LoginRequest,
+  RecoverAccountRequest,
+  RecoveryState,
   RegisterRequest,
   SessionSummary,
   UserProfile,
@@ -12,7 +15,7 @@ import { createId, redactSecrets } from "@pexveth/shared-utils";
 import type { Config } from "../core/config";
 import { AppError } from "../core/errors";
 import type { Database } from "../database/client";
-import { auditEvents, devices, sessions, users } from "../database/schema";
+import { auditEvents, devices, recoveryCodes, sessions, users } from "../database/schema";
 import { getDummyHash, hashPassword, needsRehash, verifyPassword } from "./passwords";
 import { AttemptLimiter } from "./rate-limiter";
 import { TokenSigner, digestToken, generateEphemeralSecret, generateRefreshToken, type AccessClaims } from "./tokens";
@@ -27,6 +30,17 @@ export interface AuthContext {
 }
 
 type UserRow = typeof users.$inferSelect;
+
+const RECOVERY_CODES = 10;
+/** No 0/O or 1/I/L, so a code copied from paper can't be misread. 16 of them are about 79 bits. */
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+const newRecoveryCode = () =>
+  Array.from({ length: 16 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)])
+    .join("")
+    .replace(/(.{4})(?=.)/g, "$1-");
+/** Dashes, spaces and case don't matter when a code is typed. */
+const codeDigest = (code: string) => digestToken(`recovery:${code.toUpperCase().replace(/[^A-Z0-9]/g, "")}`);
 
 const INVALID_CREDENTIALS = "Email or password is incorrect";
 
@@ -98,6 +112,83 @@ export class AuthService {
     const tokens = await this.openSession(row.id, input.device);
     await this.audit(row.id, "auth.login", meta, { sessionId: tokens.sessionId });
     return { user: toProfile(row), tokens };
+  }
+
+  /** Sets a new password and signs out every other device. */
+  async changePassword(ctx: AuthContext, current: string, next: string, meta: RequestMeta): Promise<void> {
+    await this.confirmPassword(ctx.userId, current, meta);
+    await this.db.update(users).set({ passwordHash: await hashPassword(next), updatedAt: this.now() }).where(eq(users.id, ctx.userId));
+    await this.db
+      .update(sessions)
+      .set({ revokedAt: this.now() })
+      .where(and(eq(sessions.userId, ctx.userId), ne(sessions.id, ctx.sessionId), isNull(sessions.revokedAt)));
+    await this.audit(ctx.userId, "auth.password_changed", meta, { sessionId: ctx.sessionId });
+  }
+
+  async recoveryState(userId: string): Promise<RecoveryState> {
+    const rows = await this.db.select().from(recoveryCodes).where(eq(recoveryCodes.userId, userId));
+    return { remaining: rows.filter((r) => !r.usedAt).length, createdAt: rows[0]?.createdAt.toISOString() ?? null };
+  }
+
+  /** New codes replace all earlier ones. This is the only time they can be read. */
+  async createRecoveryCodes(ctx: AuthContext, password: string, meta: RequestMeta): Promise<string[]> {
+    await this.confirmPassword(ctx.userId, password, meta);
+    const codes = Array.from({ length: RECOVERY_CODES }, newRecoveryCode);
+    await this.db.transaction(async (tx) => {
+      await tx.delete(recoveryCodes).where(eq(recoveryCodes.userId, ctx.userId));
+      await tx.insert(recoveryCodes).values(codes.map((c) => ({ id: createId("recovery"), userId: ctx.userId, digest: codeDigest(c) })));
+    });
+    await this.audit(ctx.userId, "auth.recovery_codes_created", meta, {});
+    return codes;
+  }
+
+  /** Spends one recovery code to set a new password. Every existing session ends. */
+  async recover(input: RecoverAccountRequest, meta: RequestMeta): Promise<AuthResponse> {
+    const limitKey = `recover|${input.email}|${meta.ip}`;
+    this.requireAttempts(limitKey);
+    const passwordHash = await hashPassword(input.newPassword);
+    const row = await this.findUserByEmail(input.email);
+    // Claiming the code and changing the password happen together, so a code can't be spent for nothing.
+    const claimed = row
+      ? await this.db.transaction(async (tx) => {
+          const spent = await tx
+            .update(recoveryCodes)
+            .set({ usedAt: this.now() })
+            .where(and(eq(recoveryCodes.userId, row.id), eq(recoveryCodes.digest, codeDigest(input.code)), isNull(recoveryCodes.usedAt)))
+            .returning({ id: recoveryCodes.id });
+          if (!spent.length) return false;
+          await tx.update(users).set({ passwordHash, updatedAt: this.now() }).where(eq(users.id, row.id));
+          await tx.update(sessions).set({ revokedAt: this.now() }).where(and(eq(sessions.userId, row.id), isNull(sessions.revokedAt)));
+          return true;
+        })
+      : false;
+    if (!row || !claimed) {
+      this.limiter.recordFailure(limitKey);
+      await this.audit(row?.id ?? null, "auth.recovery_failed", meta, {});
+      throw new AppError("unauthenticated", "Email or recovery code is incorrect");
+    }
+    this.limiter.reset(limitKey);
+    const tokens = await this.openSession(row.id, input.device);
+    await this.audit(row.id, "auth.recovered", meta, { sessionId: tokens.sessionId });
+    return { user: toProfile(await this.requireUser(row.id)), tokens };
+  }
+
+  /** Asks for the password again before a sensitive change. Wrong guesses count towards a limit. */
+  private async confirmPassword(userId: string, password: string, meta: RequestMeta): Promise<void> {
+    const limitKey = `confirm|${userId}|${meta.ip}`;
+    this.requireAttempts(limitKey);
+    const row = await this.requireUser(userId);
+    if (!row.passwordHash || !(await verifyPassword(password, row.passwordHash))) {
+      this.limiter.recordFailure(limitKey);
+      // Not `unauthenticated`: the session is fine, and clients answer that code by refreshing it.
+      throw new AppError("forbidden", "Your current password is incorrect");
+    }
+    this.limiter.reset(limitKey);
+  }
+
+  private requireAttempts(limitKey: string): void {
+    const wait = this.limiter.retryAfter(limitKey);
+    if (wait > 0) throw new AppError("rate_limited", "Too many attempts. Try again later.", { retryAfterSeconds: wait });
   }
 
   /** Issues a normal session for a user who proved identity via a single-use device pairing code. */

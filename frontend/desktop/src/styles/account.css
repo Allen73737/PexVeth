@@ -509,3 +509,12 @@ label.field__label { display: block; }
   font-size: var(--pv-text-sm);
   color: var(--pv-text-2);
 }
+
+.recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}

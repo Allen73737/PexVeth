@@ -9,6 +9,7 @@ import { registerHealthRoutes } from "./api/routes/health";
 import { registerAuthRoutes } from "./api/routes/auth";
 import { registerAiRoutes } from "./api/routes/ai";
 import { registerConversationRoutes } from "./api/routes/conversations";
+import { registerDocumentRoutes } from "./api/routes/documents";
 import { registerProjectRoutes } from "./api/routes/projects";
 import { registerCompareRoutes } from "./api/routes/compare";
 import { registerCouncilRoutes } from "./api/routes/council";
@@ -22,6 +23,8 @@ import { registerAgentRoutes } from "./api/routes/agents";
 import { registerVoiceRoutes } from "./api/routes/voice";
 import { Vault } from "./core/vault";
 import { registerSyncRoutes } from "./api/routes/sync";
+import { registerBackupRoutes } from "./api/routes/backup";
+import { BackupService } from "./services/sync/backup";
 import { registerStorageRoutes } from "./api/routes/storage";
 import { registerLocalModelRoutes } from "./api/routes/local-models";
 import { registerWorkflowRoutes } from "./api/routes/workflows";
@@ -161,6 +164,20 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   registerSyncRoutes(app, { auth, sync });
   const pgliteDir = database.driver === "pglite" && !config.PGLITE_DATA_DIR.startsWith("memory://") ? config.PGLITE_DATA_DIR : null;
   registerStorageRoutes(app, { auth, storage: new StorageService(database.db, mcpEnabled(config), pgliteDir) });
+  const backups = new BackupService(database.db, vault, mcpEnabled(config));
+  registerBackupRoutes(app, { auth, backups });
+  if (backups.available && config.NODE_ENV !== "test") {
+    const check = () => void backups.runDue().catch((err: unknown) => app.log.warn({ err }, "backup failed"));
+    const hourly = setInterval(check, 60 * 60_000);
+    // Soon after start, so a PC that is never on for an hour still gets its daily backup.
+    const first = setTimeout(check, 2 * 60_000);
+    hourly.unref();
+    first.unref();
+    app.addHook("onClose", async () => {
+      clearInterval(hourly);
+      clearTimeout(first);
+    });
+  }
   // Live cross-device handoff + mobile/web Companion app (works on both desktop and server).
   const deviceSync = new DeviceSyncService(database.db);
   registerDeviceSyncRoutes(app, { auth, deviceSync });
@@ -190,6 +207,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const tunnel = new TunnelService(mcpEnabled(config), forward, tunnelLocate, tunnelLaunch);
   registerTunnelRoutes(app, { auth, tunnel });
   app.addHook("onClose", async () => void (await tunnel.stop()));
+  registerDocumentRoutes(app, { auth });
   registerProjectRoutes(app, { auth, projects });
   registerSkillRoutes(app, { auth, skills: new SkillService(database.db) });
   const keys = new ApiKeyService(database.db, config);
