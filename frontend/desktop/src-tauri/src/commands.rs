@@ -10,7 +10,8 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 use crate::background::{self, Background};
 use crate::companion::{self, Companion, Look};
-use crate::computer::{Action, Computer, ComputerError, GRANT_MINUTES};
+use crate::computer::{self, Action, Computer, ComputerError, GRANT_MINUTES};
+use crate::computer_rules::Limits;
 use crate::credentials::{self, CredentialError, PROVIDER_FIELDS};
 use crate::engine::{Engine, EngineError, EngineStatus};
 use crate::git_sync::{self, GitRemote, Worktree};
@@ -696,7 +697,7 @@ pub fn confirm_action(app: &AppHandle, what: &str) -> bool {
 
 /// Shows the agent on the desktop and asks, in a native dialog, whether it may use the PC.
 #[tauri::command]
-pub async fn computer_grant(app: AppHandle, look: Look) -> Result<bool, CommandError> {
+pub async fn computer_grant(app: AppHandle, look: Look, limits: Limits) -> Result<bool, CommandError> {
     companion::show(&app, look).map_err(|e| internal(&e.to_string()))?;
     blocking(app.clone(), move |_| {
         let computer = app.state::<Computer>();
@@ -704,18 +705,24 @@ pub async fn computer_grant(app: AppHandle, look: Look) -> Result<bool, CommandE
             return Ok(true);
         }
         let name = agent_name(&app);
+        let apps = match &limits.only {
+            Some(list) if list.is_empty() => "\n\nIt can use no app until you say yes to opening one.".to_string(),
+            Some(list) => format!("\n\nIt can use only these apps, and asks before opening another: {}.", list.iter().take(12).map(|a| a.chars().filter(|c| !c.is_control()).take(40).collect::<String>()).collect::<Vec<_>>().join(", ")),
+            None => String::new(),
+        };
+        let steps = if limits.ask_every_step { "It asks before every step." } else { "It asks before sending, buying or deleting." };
         let ok = ask(
             "Let this agent use your computer?",
             format!(
                 "{name} wants to open apps, click and type on this PC for up to {GRANT_MINUTES} minutes.\n\n\
                  The text in the window it works in is sent to the AI model it uses. It asks before sending a picture.\n\n\
-                 Press Esc at any time to stop it. It asks before sending, buying or deleting, and can't use password fields, terminals, code editors or Windows settings."
+                 Press Esc at any time to stop it. {steps} It can't use password fields, terminals, code editors or Windows settings.{apps}"
             ),
         );
         if ok {
             companion::click_through(&app, true);
             let ended = app.clone();
-            computer.allow(move || {
+            computer.allow(limits, move || {
                 companion::click_through(&ended, false);
                 let _ = ended.emit_to("main", "computer-ended", ());
             });
@@ -728,6 +735,18 @@ pub async fn computer_grant(app: AppHandle, look: Look) -> Result<bool, CommandE
 #[tauri::command]
 pub fn computer_stop(computer: State<'_, Computer>) {
     computer.stop();
+}
+
+#[derive(Serialize)]
+pub struct OpenApp {
+    exe: String,
+    title: String,
+}
+
+/// Programs with a window open, so the user can choose which ones agents may use.
+#[tauri::command]
+pub async fn computer_apps(app: AppHandle) -> Result<Vec<OpenApp>, CommandError> {
+    blocking(app, |_| Ok(computer::open_apps().into_iter().map(|(exe, title)| OpenApp { exe, title }).collect())).await
 }
 
 #[tauri::command]

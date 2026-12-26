@@ -79,6 +79,7 @@
     "allow-companion-shortcut",
     "allow-computer-grant",
     "allow-computer-stop",
-    "allow-computer-act"
+    "allow-computer-act",
+    "allow-computer-apps"
   ]
 }

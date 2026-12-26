@@ -15,6 +15,7 @@ import { useChat, type StreamingReply } from "../chat/store";
 import { useVoice, type VoicePhase } from "../chat/voice";
 import { agentKeys } from "./api";
 import type { Mood } from "./Face";
+import { useLimits } from "./limits";
 
 /** Mirrors `Look` in src-tauri/src/companion.rs. */
 export interface Look extends Pick<Agent, "name" | "icon" | "color"> {
@@ -152,7 +153,7 @@ export async function carryOut(decisions: Decision[], conversationId: string, qu
     try {
       const action = parseAction(call.arguments);
       // Returns at once while a permission is still running.
-      if (!(await invoke<boolean>("computer_grant", { look: lookOf(agent, "working") }))) {
+      if (!(await invoke<boolean>("computer_grant", { look: lookOf(agent, "working"), limits: useLimits.getState() }))) {
         halted = true;
         out.push({ ...decision, approve: false });
         continue;

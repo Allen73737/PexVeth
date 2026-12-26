@@ -2,6 +2,7 @@ mod background;
 mod commands;
 mod companion;
 mod computer;
+mod computer_rules;
 mod credentials;
 mod engine;
 mod git_sync;
@@ -133,6 +134,7 @@ pub fn run() {
             commands::computer_grant,
             commands::computer_stop,
             commands::computer_act,
+            commands::computer_apps,
         ])
         .build(tauri::generate_context!())
         .expect("error while building PexVeth");

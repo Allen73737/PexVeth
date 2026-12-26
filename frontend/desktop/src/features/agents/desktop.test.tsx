@@ -69,6 +69,20 @@ describe("an agent using the PC", () => {
     expect(native.invoke).toHaveBeenCalledWith("computer_act", { action: { action: "point", x: 500, y: 20 } });
   });
 
+  it("sends the user's limits with the request for permission, chosen from the apps that are open", async () => {
+    const { ComputerSettings } = await import("../settings/ComputerSettings");
+    const { useLimits } = await import("./limits");
+    native.invoke.mockImplementation(async (cmd: string) => (cmd === "computer_apps" ? [{ exe: "notepad", title: "Untitled" }] : cmd === "computer_grant" ? true : { text: "ok", picture: null }));
+    render(<QueryClientProvider client={client}><ComputerSettings /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("checkbox", { name: /every step/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Only in apps/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /notepad/ }));
+    replies = [[asks("c1", { action: "look" })], []];
+    await ask("look");
+    expect(native.invoke).toHaveBeenCalledWith("computer_grant", expect.objectContaining({ limits: { askEveryStep: true, only: ["notepad"] } }));
+    useLimits.setState({ askEveryStep: false, only: null });
+  });
+
   it("does nothing on the PC when the user says no", async () => {
     replies = [[asks("c1", { action: "look" })], []];
     native.invoke.mockResolvedValue(false);

@@ -5,6 +5,12 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (safer PC control)
+- Agents using your PC now recognise buttons that send, pay, delete, install or sign in **in over 20
+  languages**, by the developer's own name for the button too, and ask before pressing a button they can't
+  read, such as an icon.
+- **Settings → Agents on this PC**: have every step ask first, or choose the only apps agents may use.
+
 ### Added (push, pull and fetch)
 - Studio's **Source control** shows how far your branch is ahead of or behind the remote, and can check for
   new commits, pull, and push. If both sides have new commits it merges them, and undoes the merge if it
