@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Mail, Plus, Trash2, X } from "lucide-react";
+import { CalendarDays, CircleDot, Mail, Plus, Trash2, X } from "lucide-react";
 import { API_PATHS, ConnectionListResponseSchema, ConnectionResponseSchema, type Connection } from "@pexveth/api-contracts";
 import { Button, Dialog, IconButton, Spinner } from "@pexveth/shared-ui";
 import { notify } from "../../stores/notifications";
@@ -17,7 +17,14 @@ const PROVIDERS = [
   { id: "other", name: "Another provider", imap: "", smtp: "", port: 465, help: "Your provider's help pages list its IMAP and SMTP servers. Use an app password if it offers one." },
 ];
 
-/** Email accounts and calendars that agents may use when the user gives them that tool. */
+/** What each kind of account is called, and what to do next once it is connected. */
+const KINDS: Record<Connection["kind"], { add: string; icon: typeof Mail; next: string }> = {
+  email: { add: "Add email", icon: Mail, next: "Now tick Email on an agent." },
+  calendar: { add: "Add calendar", icon: CalendarDays, next: "Now tick Calendar on an agent." },
+  github: { add: "Add GitHub", icon: CircleDot, next: "In Studio, Agents side by side can now start from an issue and open pull requests." },
+};
+
+/** Accounts: email and calendars that agents may use when the user gives them that tool. */
 export function Accounts() {
   const queryClient = useQueryClient();
   const list = useQuery({ queryKey: KEY, queryFn: async () => ConnectionListResponseSchema.parse(await sessionActions.request(API_PATHS.connections)) });
@@ -35,10 +42,10 @@ export function Accounts() {
       <div className="hub__panel-head">
         <div>
           <h2 id="accounts-title" className="panel__title">
-            Email and calendar
+            Accounts
           </h2>
           <p className="panel__hint">
-            Give an agent the Email or Calendar tool and it can read these. What it reads goes to the AI model it uses. Every email it writes waits for your approval before it is sent.
+            Give an agent the Email or Calendar tool and it can read these. What it reads goes to the AI model it uses. Every email it writes waits for your approval before it is sent. GitHub lets Studio start from an issue and open a pull request when you say so.
           </p>
         </div>
         {list.data?.available && (
@@ -49,6 +56,11 @@ export function Accounts() {
             <Button icon={<Plus size={14} />} onClick={() => setAdding("calendar")}>
               Add calendar
             </Button>
+            {!list.data.connections.some((c) => c.kind === "github") && (
+              <Button icon={<Plus size={14} />} onClick={() => setAdding("github")}>
+                Add GitHub
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -59,14 +71,16 @@ export function Accounts() {
           Could not load accounts: {list.error.message}
         </div>
       ) : !list.data.available ? (
-        <p className="muted">Email and calendars can only be connected in the PexVeth desktop app.</p>
+        <p className="muted">Accounts can only be connected in the PexVeth desktop app.</p>
       ) : list.data.connections.length === 0 ? (
         <p className="muted">Nothing connected yet.</p>
       ) : (
         <ul className="agent-upcoming" aria-label="Connected accounts">
-          {list.data.connections.map((c) => (
+          {list.data.connections.map((c) => {
+            const Icon = KINDS[c.kind].icon;
+            return (
             <li key={c.id}>
-              {c.kind === "email" ? <Mail size={15} aria-hidden /> : <CalendarDays size={15} aria-hidden />}
+              <Icon size={15} aria-hidden />
               <span>
                 {c.name} <span className="muted">{c.detail}</span>
               </span>
@@ -80,17 +94,18 @@ export function Accounts() {
                 </IconButton>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
-      <Dialog open={adding !== null} onClose={() => setAdding(null)} label={adding === "calendar" ? "Add calendar" : "Add email"}>
+      <Dialog open={adding !== null} onClose={() => setAdding(null)} label={adding ? KINDS[adding].add : "Add account"}>
         {adding && (
           <AddAccount
             kind={adding}
             onClose={() => setAdding(null)}
             onDone={(c) => {
               setAdding(null);
-              notify({ tone: "success", title: `${c.name} is connected`, description: `Now tick ${c.kind === "email" ? "Email" : "Calendar"} on an agent.` });
+              notify({ tone: "success", title: `${c.name} is connected`, description: KINDS[c.kind].next });
               void refresh();
             }}
           />
@@ -112,14 +127,16 @@ function AddAccount({ kind, onClose, onDone }: { kind: Connection["kind"]; onClo
       // Google shows app passwords in groups of four; the spaces are not part of them.
       const password = provider.id === "gmail" ? secret.replace(/\s/g, "") : secret;
       const body =
-        kind === "calendar"
+        kind === "github"
+          ? { kind, token: secret.trim() }
+          : kind === "calendar"
           ? { kind, name: name.trim(), url: secret.trim() }
           : { kind, name: name.trim(), email: email.trim(), password, imapHost: other ? servers.imap.trim() : provider.imap, smtpHost: other ? servers.smtp.trim() : provider.smtp, smtpPort: provider.port };
       return ConnectionResponseSchema.parse(await sessionActions.request(API_PATHS.connections, { method: "POST", body })).connection;
     },
     onSuccess: onDone,
   });
-  const ready = name.trim() && secret.trim() && (kind === "calendar" || (email.trim() && (!other || (servers.imap.trim() && servers.smtp.trim()))));
+  const ready = (kind === "github" || name.trim()) && secret.trim() && (kind !== "email" || (email.trim() && (!other || (servers.imap.trim() && servers.smtp.trim()))));
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (ready && !save.isPending) save.mutate();
@@ -135,7 +152,7 @@ function AddAccount({ kind, onClose, onDone }: { kind: Connection["kind"]; onClo
   return (
     <form className="auth" onSubmit={submit}>
       <header className="auth__header">
-        <h2 className="auth__title">{kind === "email" ? "Add email" : "Add calendar"}</h2>
+        <h2 className="auth__title">{KINDS[kind].add}</h2>
         <IconButton label="Close" onClick={onClose}>
           <X size={16} />
         </IconButton>
@@ -160,6 +177,13 @@ function AddAccount({ kind, onClose, onDone }: { kind: Connection["kind"]; onClo
           <small className="field__hint">{provider.help} Outlook.com and Hotmail no longer accept app passwords, so they can't be connected yet.</small>
           {other && text("account-imap", "Incoming server (IMAP, port 993)", servers.imap, (imap) => setServers({ ...servers, imap }), { placeholder: "imap.example.com" })}
           {other && text("account-smtp", "Outgoing server (SMTP, port 465)", servers.smtp, (smtp) => setServers({ ...servers, smtp }), { placeholder: "smtp.example.com" })}
+        </>
+      ) : kind === "github" ? (
+        <>
+          {text("account-token", "Access token", secret, setSecret, { type: "password", placeholder: "github_pat_…" })}
+          <small className="field__hint">
+            On GitHub: Settings, Developer settings, Personal access tokens, Fine-grained tokens. Choose only the repositories you want, and allow Issues (read), Contents (read and write) and Pull requests (read and write). Pushing uses the Git sign-in this PC already has.
+          </small>
         </>
       ) : (
         <>

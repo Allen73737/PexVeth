@@ -58,3 +58,20 @@ it("shows the whole email before the user approves it", () => {
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   expect(decide).toHaveBeenCalledWith([{ id: "c1", approve: true }]);
 });
+
+it("connects GitHub with only a token", async () => {
+  const sent: unknown[] = [];
+  const github: Connection = { id: "con_2", kind: "github", name: "GitHub", detail: "ada", createdAt: "2026-12-21T00:00:00Z" };
+  vi.spyOn(sessionActions, "request").mockImplementation((async (_url: string, init?: { body?: unknown }) => {
+    if (init) return sent.push(init.body), { connection: github };
+    return { connections: sent.length ? [github] : [], available: true };
+  }) as typeof sessionActions.request);
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Add GitHub" }));
+  const form = within(await screen.findByRole("dialog", { name: "Add GitHub" }));
+  fireEvent.change(form.getByLabelText("Access token"), { target: { value: " github_pat_x " } });
+  fireEvent.click(form.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByText("ada")).toBeTruthy();
+  expect(sent).toEqual([{ kind: "github", token: "github_pat_x" }]);
+  expect(screen.queryByRole("button", { name: "Add GitHub" })).toBeNull();
+});

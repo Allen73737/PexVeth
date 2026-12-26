@@ -7,6 +7,7 @@ import type { Vault } from "../../core/vault";
 import type { Database } from "../../database/client";
 import { connections } from "../../database/schema";
 import { ToolInputError, type ChatTool } from "../chat/tools";
+import { GitHubClient } from "../integrations/github";
 import { CalendarError, eventsBetween, fetchCalendar } from "./calendar";
 import { MailClient, MailError, type MailLogin } from "./mail";
 
@@ -16,6 +17,7 @@ const toConnection = (row: Row): Connection => ({ id: row.id, kind: row.kind, na
 
 /** What is sealed for each kind. */
 const MailSecret = z.object({ email: z.string(), name: z.string(), imapHost: z.string(), imapPort: z.number(), smtpHost: z.string(), smtpPort: z.number(), password: z.string() });
+const GitHubSecret = z.object({ token: z.string() });
 const CalendarSecret = z.object({ url: z.string() });
 
 export interface ConnectionOptions {
@@ -50,10 +52,15 @@ export class ConnectionService {
 
   /** Checks that it works, then stores it. */
   async create(ownerId: string, input: CreateConnectionRequest): Promise<Connection> {
-    if (!this.available) throw new AppError("forbidden", "Email and calendars can only be connected in the PexVeth desktop app");
+    if (!this.available) throw new AppError("forbidden", "Accounts can only be connected in the PexVeth desktop app");
     const [{ n }] = (await this.db.select({ n: count() }).from(connections).where(eq(connections.ownerId, ownerId))) as [{ n: number }];
     if (Number(n) >= CONNECTIONS_MAX) throw new AppError("conflict", `You can connect at most ${CONNECTIONS_MAX} accounts`);
     const id = createId("connection");
+    if (input.kind === "github") {
+      const login = await new GitHubClient(input.token, this.options.fetchImpl).login();
+      if ((await this.rows(ownerId, "github")).length) throw new AppError("conflict", "GitHub is already connected. Disconnect it first to use another token.");
+      return this.store(ownerId, id, "github", "GitHub", login, { token: input.token });
+    }
     const { kind, name, ...rest } = input;
     const secret = { name, ...rest };
     try {
@@ -64,6 +71,10 @@ export class ConnectionService {
       throw err;
     }
     const detail = input.kind === "email" ? input.email : new URL(input.url.replace(/^webcal:/i, "https:")).hostname;
+    return this.store(ownerId, id, kind, name, detail, secret);
+  }
+
+  private async store(ownerId: string, id: string, kind: Row["kind"], name: string, detail: string, secret: object): Promise<Connection> {
     const [row] = await this.db
       .insert(connections)
       .values({ id, ownerId, kind, name, detail, secret: this.vault.seal(JSON.stringify(secret), id) })
@@ -78,6 +89,17 @@ export class ConnectionService {
       .where(and(eq(connections.id, id), eq(connections.ownerId, ownerId)))
       .returning({ id: connections.id });
     if (!gone.length) throw new AppError("not_found", "Connection not found");
+  }
+
+  /** GitHub with the user's own token (D-048). */
+  async github(ownerId: string): Promise<GitHubClient> {
+    const [row] = this.available ? await this.rows(ownerId, "github") : [];
+    if (!row) throw new AppError("not_found", "GitHub isn't connected. Connect it in Integrations.");
+    try {
+      return new GitHubClient(this.open(row, GitHubSecret).token, this.options.fetchImpl);
+    } catch {
+      throw new AppError("conflict", "The saved GitHub token can't be read on this PC. Connect GitHub again in Integrations.");
+    }
   }
 
   /** An email account to read or send from, by address, or the first one. For workflows (D-032). */

@@ -5,6 +5,11 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (GitHub issues and pull requests)
+- Connect GitHub in Integrations with a token limited to the repositories you choose. In Studio, **Agents side
+  by side** can then start from an open issue, and **Pull request** pushes the copy's branch and opens a draft
+  linked to the issue. You see the changes and edit the text first; PexVeth never merges, closes or comments.
+
 ### Added (suggestions while typing)
 - Studio can suggest code as you type. **Tab** takes a suggestion, **Ctrl+→** one word, **Esc** dismisses it.
   It is off until you turn it on in the bottom bar, where you choose the model: the quickest free one, or one

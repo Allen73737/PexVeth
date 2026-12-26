@@ -1,14 +1,18 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, FileDiff, FolderOpen, GitMerge, Play, Square, Trash2, X } from "lucide-react";
+import { Check, FileDiff, FolderOpen, GitMerge, GitPullRequest, Play, Square, Trash2, X } from "lucide-react";
+import { githubRepoOf, type GitHubIssue } from "@pexveth/api-contracts";
 import { Button, Spinner } from "@pexveth/shared-ui";
 import { notify } from "../../stores/notifications";
 import { chatKeys, listModels } from "../chat/api";
 import { costLabel } from "../chat/ModelPicker";
 import { useChat } from "../chat/store";
 import { DiffView } from "./GitPanel";
-import { diffWorktree, errorMessage, mergeWorktree, removeWorktree } from "./native";
-import { forgetRunner, refreshRace, startRace, stopRunner, useRace, type Contender, type Runner } from "./race";
+import { githubConnected } from "./github";
+import { IssuePicker } from "./IssuePicker";
+import { diffWorktree, errorMessage, gitRemote, mergeWorktree, removeWorktree } from "./native";
+import { PullRequestForm, PullRequestLink } from "./PullRequestForm";
+import { forgetRunner, patch, refreshRace, startRace, stopRunner, useRace, type Contender, type Runner } from "./race";
 import { detectTestCommand } from "./review";
 import { isDirty, useStudio } from "./store";
 import { closeTerminal, listTools, useTerminals } from "./terminals";
@@ -32,6 +36,19 @@ export function RacePanel() {
   const allowPaid = useChat((s) => s.allowPaid);
   const tools = useQuery({ queryKey: ["studio", "tools"], queryFn: listTools, enabled: root.trusted });
   const models = useQuery({ queryKey: chatKeys.models, queryFn: listModels, staleTime: 5 * 60_000 });
+
+  const [issue, setIssue] = useState<GitHubIssue | null>(null);
+  // Null unless the project is on GitHub and a token is connected.
+  const github = useQuery({
+    queryKey: ["studio", "github", root.path],
+    queryFn: async () => {
+      const repo = githubRepoOf((await gitRemote(root.path)).url);
+      return repo ? { repo, connected: await githubConnected() } : null;
+    },
+    enabled: root.trusted,
+    retry: false,
+  });
+  const repo = github.data?.connected ? github.data.repo : null;
 
   useEffect(() => {
     if (!root.trusted) return;
@@ -62,9 +79,12 @@ export function RacePanel() {
     if (!task.trim() || !chosen.length) return;
     setStarting(true);
     try {
-      const problems = await startRace(root.path, task.trim(), chosen, test && testCommand.trim() ? testCommand.trim() : null);
+      const problems = await startRace(root.path, task.trim(), chosen, test && testCommand.trim() ? testCommand.trim() : null, issue ? { number: issue.number, title: issue.title } : undefined);
       if (problems.length) notify({ tone: "error", title: "Some agents didn't start", description: problems.join(" ") });
-      if (problems.length < chosen.length) setTask("");
+      if (problems.length < chosen.length) {
+        setTask("");
+        setIssue(null);
+      }
       if (chosen.some((c) => c.kind === "tool")) useStudio.getState().setTerminalOpen(true);
     } finally {
       setStarting(false);
@@ -79,7 +99,25 @@ export function RacePanel() {
       </div>
       <form className="race__form" onSubmit={(e) => void start(e)}>
         <p className="muted">Give one task to up to {MAX_CONTENDERS} agents. Each works in its own copy, from your last commit. You compare and merge the one you like.</p>
-        <textarea className="input" rows={3} aria-label="Task for the agents" placeholder="What should they do?" value={task} onChange={(e) => setTask(e.target.value)} />
+        {repo && (
+          <IssuePicker
+            repo={repo}
+            onPick={(text, from) => {
+              setTask(text);
+              setIssue(from);
+            }}
+          />
+        )}
+        {github.data && !github.data.connected && <p className="muted">Connect GitHub in Integrations to start from an issue and open pull requests.</p>}
+        {issue && (
+          <p className="muted">
+            Working on issue #{issue.number}. Read the task below before you start: other people wrote it.{" "}
+            <button type="button" className="link" onClick={() => (setIssue(null), setTask(""))}>
+              Clear
+            </button>
+          </p>
+        )}
+        <textarea className="input" rows={issue ? 8 : 3} aria-label="Task for the agents" placeholder="What should they do?" value={task} onChange={(e) => setTask(e.target.value)} />
         <fieldset className="field">
           <legend className="field__label">Agents</legend>
           {tools.data?.map((t) => (
@@ -129,14 +167,15 @@ export function RacePanel() {
       </form>
       <ul className="race__list" aria-label="Agents' copies">
         {runners.map((r) => (
-          <RunnerCard key={r.path} runner={r} />
+          <RunnerCard key={r.path} runner={r} repo={repo} />
         ))}
       </ul>
     </div>
   );
 }
 
-function RunnerCard({ runner: r }: { runner: Runner }) {
+function RunnerCard({ runner: r, repo }: { runner: Runner; repo: string | null }) {
+  const [proposing, setProposing] = useState(false);
   const [diff, setDiff] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -208,6 +247,12 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
             <Button size="sm" icon={<GitMerge size={13} />} disabled={busy} onClick={() => void merge()}>
               Merge
             </Button>
+            {repo && !r.pr && (
+              // The changes have to be on screen first, so nobody publishes what they haven't seen.
+              <Button size="sm" icon={<GitPullRequest size={13} />} disabled={busy || diff === null || r.files === 0 && r.state !== "terminal"} title={diff === null ? "Look at the changes first" : undefined} onClick={() => setProposing(true)}>
+                Pull request
+              </Button>
+            )}
           </>
         )}
         <Button size="sm" variant="ghost" icon={<FolderOpen size={13} />} title={r.path} onClick={() => useStudio.getState().openRoot({ path: r.path, name: `${r.name} (copy)`, trusted: true })}>
@@ -223,6 +268,19 @@ function RunnerCard({ runner: r }: { runner: Runner }) {
           </Button>
         )}
       </div>
+      {r.pr && <PullRequestLink pr={r.pr} />}
+      {proposing && repo && (
+        <PullRequestForm
+          runner={r}
+          repo={repo}
+          onClose={() => setProposing(false)}
+          onDone={(pr) => {
+            setProposing(false);
+            patch(r.path, { pr });
+            notify({ tone: "success", title: `Pull request #${pr.number} is open` });
+          }}
+        />
+      )}
       {diff !== null && <DiffView text={diff} />}
     </li>
   );
