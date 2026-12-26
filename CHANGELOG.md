@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (first run)
+- The first time PexVeth opens, it takes you through making an account, getting a free model (on your PC,
+  with the download shown, or with a provider key) and starting your first chat. You can skip it.
+
 ### Added (logs, problem reports and updates)
 - **Settings → Diagnostics** shows the app's and engine's logs, with a filter for problems, and says if
   PexVeth crashed last time. Emails, keys and your user name are removed. You can write a report, read all

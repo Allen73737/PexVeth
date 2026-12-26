@@ -12,6 +12,7 @@ import { TitleBar } from "../components/TitleBar";
 import { useGlobalShortcuts } from "../hooks/useGlobalShortcuts";
 import { useDeviceSync } from "../hooks/useDeviceSync";
 import { useApplyTheme } from "../hooks/useTheme";
+import { Welcome } from "../features/welcome";
 import { useLayout } from "../stores/layout";
 import { ErrorBoundary } from "../app/ErrorBoundary";
 import { getWorkspace } from "../navigation/workspaces";
@@ -68,6 +69,7 @@ export function AppShell() {
       <ModelBrowser />
       <ControlBanner />
       <AgentDuties />
+      <Welcome />
       <Toaster />
     </div>
   );

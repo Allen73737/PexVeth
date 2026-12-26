@@ -16,7 +16,7 @@ function renderShell() {
 }
 
 beforeEach(() => {
-  useLayout.setState({ activeWorkspace: "chat", theme: "dark", paletteOpen: false });
+  useLayout.setState({ activeWorkspace: "chat", theme: "dark", paletteOpen: false, welcomed: true });
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => {
