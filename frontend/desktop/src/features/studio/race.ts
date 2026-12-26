@@ -25,10 +25,14 @@ export interface Runner {
   /** The tail of the last test run. */
   output: string;
   files: number;
+  /** The GitHub issue it is about. */
+  issue?: { number: number; title: string };
+  /** The pull request made from it. */
+  pr?: { number: number; url: string };
 }
 
 export const useRace = create<{ runners: Runner[] }>()(() => ({ runners: [] }));
-const patch = (path: string, p: Partial<Runner>) => useRace.setState((s) => ({ runners: s.runners.map((r) => (r.path === path ? { ...r, ...p } : r)) }));
+export const patch = (path: string, p: Partial<Runner>) => useRace.setState((s) => ({ runners: s.runners.map((r) => (r.path === path ? { ...r, ...p } : r)) }));
 const stops = new Map<string, AbortController>();
 
 const MAX_INDEX = 1_500;
@@ -58,7 +62,7 @@ export async function refreshRace(root: string): Promise<void> {
 }
 
 /** Starts every contender on the same task. One that can't start doesn't stop the others. */
-export async function startRace(root: string, task: string, contenders: Contender[], testCommand: string | null): Promise<string[]> {
+export async function startRace(root: string, task: string, contenders: Contender[], testCommand: string | null, issue?: Runner["issue"]): Promise<string[]> {
   const problems: string[] = [];
   const stamp = Date.now().toString(36).slice(-5);
   for (const [i, c] of contenders.entries()) {
@@ -66,7 +70,7 @@ export async function startRace(root: string, task: string, contenders: Contende
     try {
       // One after another: Git locks the repository while it makes a copy.
       const copy = await addWorktree(root, `${slugOf(name)}-${stamp}${i}`);
-      useRace.setState((s) => ({ runners: [...s.runners, { root, path: copy.path, name, task, state: "starting", note: "", tests: null, output: "", files: 0 }] }));
+      useRace.setState((s) => ({ runners: [...s.runners, { root, path: copy.path, name, task, state: "starting", note: "", tests: null, output: "", files: 0, ...(issue ? { issue } : {}) }] }));
       if (c.kind === "tool") {
         const id = await openTerminal(copy, c.tool, task);
         patch(copy.path, id === null ? { state: "failed", note: "The tool didn't start." } : { state: "terminal", note: "In the terminal. The task is typed in; press Enter there to start." });

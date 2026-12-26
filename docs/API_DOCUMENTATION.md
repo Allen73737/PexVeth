@@ -284,6 +284,12 @@ answers 202 at once; read `GET /v1/lab/runs/:id` for answers as they arrive, or 
 `POST /v1/code/complete { path, prefix, suffix, context?, model?, allowPaid? }` returns `{ text, model }`: what to insert
 at the cursor, or an empty `text` for nothing.
 
+### GitHub (D-048)
+
+Desktop engine only, with a token from `POST /v1/connections { kind: "github", token }`. `GET /v1/github/issues?repo=owner/name`,
+`GET /v1/github/issues/:number?repo=…` (with comments), `POST /v1/github/pulls { repo, head, title, body?, draft? }` for a
+branch that is already pushed; the base is the repository's default branch.
+
 ### Computer use (D-019) and voice (D-020)
 
 An agent whose `tools` include `computer` is offered `use_computer` when the reply request has

@@ -106,6 +106,9 @@ export const API_PATHS = {
   deviceSyncPair: "/v1/device-sync/pair",
   deviceSyncCommands: "/v1/device-sync/commands",
   deviceSyncCommand: "/v1/device-sync/commands/:commandId",
+  githubIssues: "/v1/github/issues",
+  githubIssue: "/v1/github/issues/:number",
+  githubPulls: "/v1/github/pulls",
   connections: "/v1/connections",
   connection: "/v1/connections/:connectionId",
   mcpServers: "/v1/mcp-servers",
@@ -1217,7 +1220,7 @@ export const StartTunnelRequestSchema = z.object({ webhooks: z.boolean().default
 // ---------------------------------------------------------------------------
 
 export const CONNECTIONS_MAX = 10;
-export const ConnectionSchema = z.object({ id: z.string(), kind: z.enum(["email", "calendar"]), name: z.string(), detail: z.string(), createdAt: z.string() });
+export const ConnectionSchema = z.object({ id: z.string(), kind: z.enum(["email", "calendar", "github"]), name: z.string(), detail: z.string(), createdAt: z.string() });
 export type Connection = z.infer<typeof ConnectionSchema>;
 export const ConnectionListResponseSchema = z.object({
   connections: z.array(ConnectionSchema),
@@ -1241,6 +1244,8 @@ export const CreateConnectionRequestSchema = z.discriminatedUnion("kind", [
     smtpPort: PortSchema.default(465),
   }),
   z.object({ kind: z.literal("calendar"), name: z.string().trim().min(1).max(80), url: z.string().trim().min(1).max(2_000).regex(/^(https|webcal):\/\/\S+$/i, "Enter the calendar's https:// address") }),
+  /** A GitHub access token, for issues and pull requests. */
+  z.object({ kind: z.literal("github"), token: z.string().trim().regex(/^[A-Za-z0-9_]{20,300}$/, "That doesn't look like a GitHub token") }),
 ]);
 export type CreateConnectionRequest = z.infer<typeof CreateConnectionRequestSchema>;
 
@@ -1578,3 +1583,4 @@ export * from "./documents";
 export * from "./pictures";
 export * from "./lab";
 export * from "./completion";
+export * from "./github";

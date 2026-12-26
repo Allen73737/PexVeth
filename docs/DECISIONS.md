@@ -458,3 +458,11 @@ secrets are never sent, neither as the open file nor as context. Ollama models t
 fill-in-the-middle request, which is faster and better than chat; one that refuses is remembered and asked
 through chat. Answers are cleaned of fences and repeats before they are shown, and nothing enters the file
 until it is taken.
+
+### D-048 · 2026-12-26 · Accepted: From a GitHub issue to a draft pull request, with one approval
+Issues feed the side-by-side agents (D-040), so the work happens in a copy and is tested there. Issues are
+written by other people: their text is framed as material, the user sees the whole task before starting, and
+the agent can only write files in its copy. The approval is one form, reachable only with the changes on
+screen, that names the repository and says who will see it. It then commits, pushes with the Git sign-in the
+PC already has, and opens a draft by API with the user's token, which is sealed like other sign-ins (D-026).
+The app has no code that merges, closes, comments or force-pushes.

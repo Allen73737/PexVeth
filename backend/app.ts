@@ -47,6 +47,7 @@ import { TunnelService } from "./services/tunnel/service";
 import type { Forward } from "./services/tunnel/gateway";
 import { chooseSearch } from "./services/research/search";
 import { SemanticIndex } from "./services/project-management/semantic";
+import { registerGitHubRoutes } from "./api/routes/github";
 import { registerConnectionRoutes } from "./api/routes/connections";
 import { ConnectionService, type ConnectionOptions } from "./services/connections/service";
 import { AgentService } from "./services/agents/service";
@@ -154,6 +155,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   // Like MCP, only the desktop engine reaches out to the user's own accounts.
   const connections = new ConnectionService(database.db, vault, mcpEnabled(config), { ...(fetchImpl ? { fetchImpl } : {}), ...connectionOptions });
   registerConnectionRoutes(app, { auth, connections });
+  registerGitHubRoutes(app, { auth, connections });
   const agents = new AgentService(database.db, mcp, connections);
   const search = chooseSearch({ brave: config.BRAVE_SEARCH_API_KEY, tavily: config.TAVILY_API_KEY }, fetchImpl);
   registerConversationRoutes(app, { auth, router, conversations, projects, memories, mcp, agents, search, ...(fetchPage ? { fetchPage } : {}) });
