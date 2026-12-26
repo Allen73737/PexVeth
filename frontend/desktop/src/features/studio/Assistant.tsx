@@ -133,7 +133,8 @@ export function Assistant({ selection }: { selection: string }) {
       gone = true;
     };
   }, [root.path]);
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages]);
+  // Newer browser engines answer with a promise, which React would take for a clean-up function.
+  useEffect(() => void end.current?.scrollIntoView({ block: "end" }), [messages]);
   useEffect(() => () => abort.current?.abort(), []);
 
   const sendPrompt = async (promptText: string) => {

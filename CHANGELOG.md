@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Fixed (Studio with the newest Edge engine)
+- Studio could close with “This workspace hit an error” on the newest versions of the Windows web engine as soon as
+  the assistant had something to show.
+
 ### Added (an assistant that knows the project)
 - Studio's assistant changes just the lines it means to, instead of writing whole files again: faster, cheaper, and
   it works on long files. If the lines it looks for aren't there exactly once, nothing is changed and it says so.

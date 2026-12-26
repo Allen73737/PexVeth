@@ -28,10 +28,12 @@ vi.mock("./native", async (orig) => {
   };
 });
 
-const { buildContext, ChangeSet } = await import("./Assistant");
+vi.mock("../chat/ModelPicker", () => ({ ModelPicker: () => null }));
+const { Assistant, buildContext, ChangeSet } = await import("./Assistant");
 const { parseReply } = await import("./proposals");
 const { useAssistant } = await import("./assistant-store");
 const { useStudio } = await import("./store");
+const { useSession } = await import("../../stores/session");
 
 const tab = (path: string, content: string, over: Partial<{ status: string; binary: boolean }> = {}) => ({ path, content, status: "ready", binary: false, ...over });
 
@@ -122,4 +124,12 @@ describe("change sets", () => {
     const single = render(<ChangeSet messageId="m3" parts={parseReply(`${fence}pexveth-file path=a.ts\nx\n${fence}`)} />);
     expect(single.container.innerHTML).toBe("");
   });
+});
+
+it("survives browser engines whose scrollIntoView answers with a promise", () => {
+  Element.prototype.scrollIntoView = () => Promise.resolve() as never;
+  useSession.setState({ status: "signed_in" } as never);
+  const view = render(<Assistant selection="" />);
+  act(() => useAssistant.getState().push({ id: "m", role: "user", content: "Hi" }));
+  view.unmount();
 });

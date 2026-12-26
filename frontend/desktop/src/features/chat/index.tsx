@@ -862,7 +862,7 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
 
-  useEffect(() => area.current?.focus(), [conversationId]);
+  useEffect(() => void area.current?.focus(), [conversationId]);
   useEffect(() => {
     const el = area.current;
     if (el && text && document.activeElement !== el) {

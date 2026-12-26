@@ -72,7 +72,7 @@ function Ask({ look }: { look: Look }) {
   const [asked, setAsked] = useState("");
   const box = useRef<HTMLInputElement>(null);
   const busy = look.mood !== "idle";
-  useEffect(() => box.current?.focus(), []);
+  useEffect(() => void box.current?.focus(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPanel(false);
     window.addEventListener("keydown", onKey);
