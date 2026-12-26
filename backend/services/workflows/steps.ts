@@ -10,6 +10,8 @@ import { personaOf } from "../agents/persona";
 import type { ConversationService } from "../chat/service";
 import { ToolInputError } from "../chat/tools";
 import type { ConnectionService } from "../connections/service";
+import type { ImageService } from "../images/service";
+import { AppError } from "../../core/errors";
 import { runCode } from "./sandbox";
 import { StepError } from "./step-error";
 import { render, type TemplateContext } from "./template";
@@ -25,6 +27,7 @@ export interface StepDeps {
   router: ChatRouter;
   conversations: ConversationService;
   connections: ConnectionService;
+  images: ImageService;
   fetchImpl: typeof fetch;
   /** Opens a sealed HTTP header value. */
   openHeader: (sealed: string) => string | null;
@@ -240,6 +243,16 @@ export async function runStep(node: WorkflowNode, ctx: TemplateContext, deps: St
       } catch (err) {
         throw new StepError(err instanceof Error ? err.message : "Couldn't read the inbox.");
       }
+    }
+    case "picture": {
+      const prompt = r(node.config.prompt).trim().slice(0, 4_000);
+      if (!prompt) throw new StepError("There is nothing to draw: the description is empty.");
+      const made = await deps.images.make({ prompt, maker: node.config.maker, shape: node.config.shape, signal: deps.signal }).catch((err: unknown) => {
+        throw err instanceof AppError ? new StepError(err.message) : err;
+      });
+      const chat = await deps.conversations.create(deps.ownerId, { title: r(node.config.title).slice(0, 120) || deps.workflowName });
+      await deps.conversations.addPicture(deps.ownerId, chat.id, { prompt, image: made.image, modelRef: made.maker.id, latencyMs: made.latencyMs });
+      return { kind: "done", output: { conversationId: chat.id, prompt } };
     }
     case "chat.post": {
       const title = r(node.config.title).slice(0, 120) || deps.workflowName;

@@ -4,6 +4,7 @@ import { AgentListResponseSchema, API_PATHS, ConnectionListResponseSchema, type 
 import { Button, IconButton } from "@pexveth/shared-ui";
 import { sessionActions } from "../../stores/session";
 import { chatKeys, listModels } from "../chat/api";
+import { usePictureMakers } from "../chat/Picture";
 import { CodeField } from "./CodeField";
 import { isTriggerType, keyFor, kindOf, wayLabel, WAYS, type Branch } from "./catalog";
 
@@ -183,6 +184,7 @@ function Config({ node, cfg, set, text, id, earlier }: { earlier: string[]; node
     queryFn: async () => ConnectionListResponseSchema.parse(await sessionActions.request(API_PATHS.connections)).connections.filter((c) => c.kind === "email"),
     enabled: needsAccounts,
   });
+  const makers = usePictureMakers(node.type === "picture");
   const models = useQuery({ queryKey: chatKeys.models, queryFn: listModels, enabled: node.type === "ai", staleTime: 5 * 60_000 });
 
   const account = needsAccounts && (
@@ -468,6 +470,28 @@ function Config({ node, cfg, set, text, id, earlier }: { earlier: string[]; node
         </>
       );
     }
+    case "picture":
+      return (
+        <>
+          {text("prompt", "Describe the picture", { area: true, placeholder: "A calm watercolour of {{trigger.text}}" })}
+          <div className="field">
+            <label className="field__label" htmlFor={id("maker")}>
+              Made by
+            </label>
+            <select id={id("maker")} className="input" value={String(cfg.maker ?? "")} onChange={(e) => set({ maker: e.target.value })}>
+              <option value="">{makers.data?.length === 0 ? "Nothing can make pictures yet" : "Choose…"}</option>
+              {(makers.data ?? []).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} · {m.provider}
+                  {m.local ? "" : " (may cost money)"}
+                </option>
+              ))}
+            </select>
+            <small className="field__hint">Makers on this PC are free. The others use your own key each time this runs.</small>
+          </div>
+          {text("title", "Chat title")}
+        </>
+      );
     case "chat.post":
       return (
         <>

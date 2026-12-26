@@ -3,6 +3,7 @@
  * docs/API_DOCUMENTATION.md must agree with this file.
  */
 import { z } from "zod";
+import { PictureShapeSchema } from "./pictures";
 import { DeviceInfoSchema, EmailSchema, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./common";
 
 export const ReasoningEffortSchema = z.enum(["low", "medium", "high"]);
@@ -56,6 +57,8 @@ export const API_PATHS = {
   skills: "/v1/skills",
   skill: "/v1/skills/:skillId",
   voiceTranscribe: "/v1/voice/transcribe",
+  pictureMakers: "/v1/pictures/makers",
+  conversationPicture: "/v1/conversations/:conversationId/picture",
   agents: "/v1/agents",
   agentDraft: "/v1/agents/draft",
   agent: "/v1/agents/:agentId",
@@ -111,6 +114,7 @@ export const API_PATHS = {
   gatewayChatCompletions: "/openai/v1/chat/completions",
   gatewayModels: "/openai/v1/models",
   gatewayEmbeddings: "/openai/v1/embeddings",
+  gatewayImages: "/openai/v1/images/generations",
 } as const;
 
 export const DEFAULT_BACKEND_PORT = 7410;
@@ -1041,6 +1045,12 @@ export const WorkflowNodeSchema = z.discriminatedUnion("type", [
       sendWithoutAsking: z.array(z.email()).max(20).default([]),
     }),
   }),
+  /** Makes a picture and puts it in a new chat. */
+  z.object({
+    ...base,
+    type: z.literal("picture"),
+    config: z.object({ prompt: tpl(4_000).min(1), maker: z.string().min(1, "Choose what makes the picture").max(300), shape: PictureShapeSchema.default("square"), title: tpl(200).default("") }),
+  }),
   z.object({ ...base, type: z.literal("chat.post"), config: z.object({ title: tpl(120).min(1), content: tpl(50_000).min(1) }) }),
   z.object({
     ...base,
@@ -1559,3 +1569,4 @@ export type DeviceSyncStateResponse = z.infer<typeof DeviceSyncStateResponseSche
 export * from "./common";
 export * from "./account";
 export * from "./documents";
+export * from "./pictures";

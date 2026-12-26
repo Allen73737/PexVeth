@@ -378,7 +378,7 @@ export class ConversationService {
         history.unshift({ role: "system", content: await personaOf(this.db, agent) });
       }
     }
-    return { messages: history, sources, hasImages: kept.some((m) => !!m.images?.length) };
+    return { messages: history, sources, hasImages: kept.some((m) => m.role === "user" && !!m.images?.length) };
   }
 
   async saveAssistant(conversationId: string, id: string, record: AssistantRecord): Promise<void> {
@@ -474,13 +474,38 @@ export class ConversationService {
     return toSummary(created);
   }
 
-  /** True if any message in the conversation has images (so replies need a vision model). */
+  /** Adds a request for a picture and the picture made for it. */
+  async addPicture(ownerId: string, id: string, input: { prompt: string; image: string; modelRef: string; latencyMs: number; edited?: boolean }): Promise<void> {
+    const convo = await this.require(ownerId, id);
+    const at = Date.now();
+    const common = { conversationId: id };
+    await this.db.insert(messages).values([
+      { ...common, id: createId("message"), role: "user", content: input.prompt, createdAt: new Date(at) },
+      {
+        ...common,
+        id: createId("message"),
+        role: "assistant",
+        // Words as well, so a later text answer knows a picture was made.
+        content: input.edited ? "Here is the changed picture." : "Here is the picture.",
+        images: [input.image],
+        modelRef: input.modelRef,
+        latencyMs: input.latencyMs,
+        createdAt: new Date(at + 1),
+      },
+    ]);
+    await this.db
+      .update(conversations)
+      .set({ updatedAt: new Date(), version: sql`${conversations.version} + 1`, ...(convo.title === DEFAULT_TITLE ? { title: deriveTitle(input.prompt) } : {}) })
+      .where(eq(conversations.id, id));
+  }
+
+  /** True if the user sent images in this conversation (so replies need a vision model). Pictures made here don't count. */
   async hasImages(ownerId: string, id: string): Promise<boolean> {
     await this.require(ownerId, id);
     const [row] = await this.db
       .select({ id: messages.id })
       .from(messages)
-      .where(and(eq(messages.conversationId, id), sql`${messages.images} is not null`))
+      .where(and(eq(messages.conversationId, id), eq(messages.role, "user"), sql`${messages.images} is not null`))
       .limit(1);
     return !!row;
   }

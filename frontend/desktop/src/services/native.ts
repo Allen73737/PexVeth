@@ -84,6 +84,7 @@ export type ProviderField =
   | "custom_base_url"
   | "custom_api_key"
   | "custom_name"
+  | "custom_image_model"
   | "brave_search"
   | "tavily";
 

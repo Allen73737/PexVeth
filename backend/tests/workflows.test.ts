@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AuthResponseSchema, WorkflowRunSchema, WorkflowSchema, type WorkflowEdge, type WorkflowNode, type WorkflowRun } from "@pexveth/api-contracts";
+import { loadConfig } from "../core/config";
 import { Vault } from "../core/vault";
 import { workflowRuns, workflows } from "../database/schema";
 import { OpenAICompatibleAdapter } from "../providers/openai-compatible";
@@ -11,6 +12,7 @@ import { ChatRouter } from "../providers/router";
 import { ConversationService } from "../services/chat/service";
 import { SemanticIndex } from "../services/project-management/semantic";
 import { ConnectionService } from "../services/connections/service";
+import { ImageService } from "../services/images/service";
 import { checkGraph, order } from "../services/workflows/graph";
 import { runCode } from "../services/workflows/sandbox";
 import { compare, extractJson } from "../services/workflows/steps";
@@ -247,6 +249,7 @@ describe("workflows", () => {
         router: new ChatRouter(registry),
         conversations: new ConversationService(db, new SemanticIndex(db, registry)),
         connections: new ConnectionService(db, vault, true, { plainMail: true }),
+        images: new ImageService(loadConfig({ NODE_ENV: "test", LOCAL_PROVIDERS: "false" })),
         log: { warn: () => {}, error: () => {} },
         now: () => clock,
       },
@@ -354,6 +357,18 @@ describe("code and repeats", () => {
     const empty = await flow(false, "{{trigger.nothing}}");
     expect(empty.run.status).toBe("succeeded");
     expect(empty.inner?.status).toBe("skipped");
+  });
+
+  it("makes a picture in a new chat", async () => {
+    const t = node("trigger.manual", "trigger");
+    const draw = node("picture", "draw", { prompt: "A {{trigger.what}}", maker: "sdwebui:gone", title: "Art" });
+    const wf = await save("Draw", [t, draw], [edge(t, draw)]);
+    const run = await finished(WorkflowRunSchema.parse((await call("POST", `/v1/workflows/${wf.id}/run`, { input: { what: "kite" } })).json().run).id);
+    // Nothing on this machine makes pictures, so it fails in plain words and leaves no empty chat.
+    expect(run.status).toBe("failed");
+    expect(run.error).toContain("isn't available now");
+    const chats = (await call("GET", "/v1/conversations")).json().conversations as { title: string }[];
+    expect(chats.some((c) => c.title === "Art")).toBe(false);
   });
 
   it("refuses shapes a repeat can't run", () => {
