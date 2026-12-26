@@ -46,7 +46,7 @@ it("searches chosen places, opens a chat, and answers with links to its sources"
   fireEvent.click(screen.getByRole("button", { name: /Memories/ }));
   fireEvent.click(screen.getByRole("button", { name: "Search" }));
   const results = await screen.findByRole("list", { name: "Results" });
-  expect(calls.find((c) => c.url === "/v1/knowledge/search")?.body).toEqual({ query: "billing database", sources: ["chats", "projects", "notes", "folders"] });
+  expect(calls.find((c) => c.url === "/v1/knowledge/search")?.body).toEqual({ query: "billing database", sources: ["chats", "projects", "notes", "meetings", "folders"] });
   expect(within(results).getByText("decisions.md:5")).toBeTruthy();
   expect(within(results).getByText("words and meaning")).toBeTruthy();
 

@@ -9,7 +9,7 @@
 | Provider contract tests (every adapter against recorded fixtures) | Vitest | `backend/tests/providers/` | M2 |
 | UI components | Vitest + Testing Library + jsdom | `frontend/**/src/**/*.test.tsx` | yes |
 | Native runtime | `cargo test` | `frontend/desktop/src-tauri` | yes |
-| End-to-end (UI) | Playwright vs `dev:web` | `tests/e2e/` | M1 |
+| End-to-end (UI) | Playwright, real page and engine | `tests/e2e/` | yes |
 | Desktop E2E (real WebView2) | tauri-driver + WebdriverIO | `tests/desktop/` | M8 |
 | Security | Targeted tests + `pnpm audit` / `cargo audit` | `backend/tests/security/` | M1+ |
 | Performance | Startup / idle-RAM measurement script | `scripts/perf/` | M8 |
@@ -29,8 +29,13 @@ pnpm typecheck     # tsc --noEmit across all workspaces
 pnpm lint          # eslint
 pnpm test          # vitest across all workspaces
 pnpm test:rust     # cargo test in src-tauri
+pnpm test:e2e      # Playwright (add `--trace on` to see a failure)
 pnpm build         # production builds
 ```
+
+Some tests need a program and are skipped, or use another one, by environment variable:
+- `BROWSER_PATH`: the Chromium for the browser tests.
+- `LSP_BIN`: a folder with `typescript-language-server` and `pyright-langserver`, to test code intelligence with real servers.
 
 ## Environment (recorded 2026-11-28)
 

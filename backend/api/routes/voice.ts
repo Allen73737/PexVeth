@@ -1,34 +1,41 @@
 import type { FastifyInstance } from "fastify";
-import { API_PATHS, TranscribeRequestSchema } from "@pexveth/api-contracts";
+import { API_PATHS, CreateMeetingRequestSchema, MeetingAudioRequestSchema, MeetingChatRequestSchema, MeetingNotesRequestSchema, TranscribeRequestSchema, UpdateMeetingRequestSchema } from "@pexveth/api-contracts";
 import type { AuthService } from "../../auth/service";
-import { AppError } from "../../core/errors";
-import { parseBody, requireAuth } from "./auth";
+import type { MeetingService } from "../../services/voice/meetings";
+import type { Transcriber } from "../../services/voice/transcriber";
+import { authContext, parseBody, requireAuth } from "./auth";
 
-const GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
-const MODEL = "whisper-large-v3-turbo";
+/** Speech to text for voice chat, and meetings (D-052). Audio is passed on and never stored. */
+export function registerVoiceRoutes(app: FastifyInstance, deps: { auth: AuthService; transcriber: Transcriber; meetings: MeetingService }): void {
+  const { transcriber, meetings } = deps;
+  const guard = { preHandler: requireAuth(deps.auth) };
+  type One = { Params: { meetingId: string } };
 
-/** Speech to text for voice chat, through the user's own Groq key. Audio is passed on and not stored. */
-export function registerVoiceRoutes(app: FastifyInstance, deps: { auth: AuthService; groqKey: string | undefined; fetchImpl?: typeof fetch }): void {
-  app.post(API_PATHS.voiceTranscribe, { preHandler: requireAuth(deps.auth), bodyLimit: 12 * 1024 * 1024 }, async (request) => {
-    const { audio } = parseBody(TranscribeRequestSchema, request.body);
-    if (!deps.groqKey) {
-      throw new AppError("unavailable", "Voice needs a Groq key. Add one in Settings, Providers and keys. Windows' own dictation (Win+H) also works in the message box.");
-    }
-    const type = audio.slice(5, audio.indexOf(";"));
-    const form = new FormData();
-    form.set("file", new Blob([Buffer.from(audio.slice(audio.indexOf(",") + 1), "base64")], { type }), `speech.${type.split("/")[1]}`);
-    form.set("model", MODEL);
-    let res: Response;
-    try {
-      res = await (deps.fetchImpl ?? fetch)(GROQ_URL, { method: "POST", headers: { authorization: `Bearer ${deps.groqKey}` }, body: form, signal: AbortSignal.timeout(30_000) });
-    } catch {
-      throw new AppError("upstream_error", "Could not reach Groq to transcribe your voice.");
-    }
-    if (!res.ok) {
-      request.log.warn({ status: res.status }, "transcription failed");
-      throw new AppError("upstream_error", res.status === 429 ? "Groq's voice limit is reached for now. Try again shortly." : res.status === 401 ? "Groq rejected the saved key." : "Groq could not transcribe that recording.");
-    }
-    const body = (await res.json().catch(() => null)) as { text?: unknown } | null;
-    return { text: typeof body?.text === "string" ? body.text.trim() : "" };
+  app.get(API_PATHS.voice, guard, () => transcriber.state());
+
+  app.post(API_PATHS.voiceTranscribe, { ...guard, bodyLimit: 12 * 1024 * 1024 }, async (request) => ({ text: await transcriber.transcribe(parseBody(TranscribeRequestSchema, request.body).audio) }));
+
+  app.get(API_PATHS.meetings, guard, async (request) => ({ meetings: await meetings.list(authContext(request).userId) }));
+
+  app.post(API_PATHS.meetings, guard, async (request, reply) => {
+    const { title } = parseBody(CreateMeetingRequestSchema, request.body);
+    return reply.status(201).send({ meeting: await meetings.create(authContext(request).userId, title) });
   });
+
+  app.get<One>(API_PATHS.meeting, guard, async (request) => ({ meeting: await meetings.get(authContext(request).userId, request.params.meetingId) }));
+
+  app.patch<One>(API_PATHS.meeting, guard, async (request) => ({ meeting: await meetings.update(authContext(request).userId, request.params.meetingId, parseBody(UpdateMeetingRequestSchema, request.body)) }));
+
+  app.delete<One>(API_PATHS.meeting, guard, async (request, reply) => {
+    await meetings.remove(authContext(request).userId, request.params.meetingId);
+    return reply.status(204).send();
+  });
+
+  app.post<One>(API_PATHS.meetingAudio, { ...guard, bodyLimit: 9 * 1024 * 1024 }, async (request) => ({
+    text: await meetings.hear(authContext(request).userId, request.params.meetingId, parseBody(MeetingAudioRequestSchema, request.body)),
+  }));
+
+  app.post<One>(API_PATHS.meetingNotes, guard, async (request) => ({ meeting: await meetings.writeNotes(authContext(request).userId, request.params.meetingId, parseBody(MeetingNotesRequestSchema, request.body)) }));
+
+  app.post<One>(API_PATHS.meetingChat, guard, async (request) => ({ meeting: await meetings.discuss(authContext(request).userId, request.params.meetingId, parseBody(MeetingChatRequestSchema, request.body).model) }));
 }

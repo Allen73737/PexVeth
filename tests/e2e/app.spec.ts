@@ -83,3 +83,26 @@ test("a forgotten password can be replaced with a recovery code", async ({ page 
   const res = await page.request.post(`${ENGINE}/v1/auth/login`, { data: { email, password: PASSWORD, device: { name: "e2e", platform: "web" } } });
   expect(res.status()).toBe(401);
 });
+
+test("a meeting is written down, summed up and found again", async ({ page }) => {
+  await firstRun(page);
+  await go(page, "Knowledge");
+  await page.getByRole("button", { name: "Meeting notes" }).click();
+  await page.getByRole("checkbox", { name: /what this PC plays/ }).uncheck();
+  await page.getByLabel("Meeting name").fill("Launch");
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(page.getByText("Microphone only")).toBeVisible();
+  // It goes on while using the rest of the app. The browser's pretend microphone beeps.
+  await go(page, "Projects");
+  await page.waitForTimeout(3_000);
+  await page.getByRole("button", { name: "Recording a meeting" }).click();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect(page.getByText(/I heard \d+\.\d seconds\./).first()).toBeVisible();
+  await page.getByRole("button", { name: "Write notes" }).click();
+  await expect(page.getByRole("region", { name: "Notes" })).toContainText("You said: [0:0");
+  await page.getByRole("button", { name: "Find", exact: true }).click();
+  await page.getByLabel("Search everything").fill("heard");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("list", { name: "Results" }).getByRole("button", { name: "Launch" }).click();
+  await expect(page.getByRole("article", { name: "Launch" })).toBeVisible();
+});

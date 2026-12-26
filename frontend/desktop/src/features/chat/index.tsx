@@ -53,6 +53,7 @@ import { AgentFace } from "../agents/Face";
 import { Stage } from "../agents/Stage";
 import { isNative } from "../../services/native";
 import { startVoice, stopVoice, useVoice } from "./voice";
+import { VOICE_KEY, voiceState } from "../../services/speech";
 import { branchConversation, chatKeys, createConversation, deleteConversation, getConversation, listConversations, renameFolder, searchConversations, updateConversation } from "./api";
 import { attachmentsSize, composeMessage, MAX_ATTACHMENTS_CHARS, readAttachment, type Attachment } from "./attachments";
 import { Markdown } from "./Markdown";
@@ -816,6 +817,7 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
   const imagePicker = useRef<HTMLInputElement>(null);
 
   const voice = useVoice((s) => s.phase);
+  const speech = useQuery({ queryKey: VOICE_KEY, queryFn: voiceState, staleTime: 60_000 });
   useEffect(() => stopVoice, [conversationId]);
   const [images, setImages] = useState<string[]>([]);
   const addImages = async (files: File[]) => {
@@ -1055,7 +1057,7 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
           }}
         />
         <IconButton
-          label={voice === "off" ? "Talk (your voice goes to Groq to be transcribed)" : "Stop talking"}
+          label={voice === "off" ? `Talk${speech.data?.uses === "local" ? " (your voice stays on this PC)" : speech.data?.uses === "groq" ? " (your voice goes to Groq to be transcribed)" : ""}` : "Stop talking"}
           className="composer__attach composer__voice"
           aria-pressed={voice !== "off"}
           data-phase={voice}

@@ -1,7 +1,7 @@
 import { Fragment, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpenText, Bot, Brain, Copy, FileText, FolderKanban, FolderPlus, Mail, MessagesSquare, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
+import { BookOpenText, Bot, Brain, Copy, FileText, FolderKanban, FolderPlus, Mail, MessagesSquare, Mic, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
 import {
   API_PATHS,
   KnowledgeAnswerResponseSchema,
@@ -19,12 +19,15 @@ import { notify } from "../../stores/notifications";
 import { sessionActions, useSession } from "../../stores/session";
 import { useChat } from "../chat/store";
 import { listEmbeddingModels } from "../projects/api";
+import { Meetings } from "./Meetings";
+import { useRecorder } from "./recorder";
 
 const SOURCES: { id: KnowledgeSource; label: string; icon: typeof Search }[] = [
   { id: "chats", label: "Chats", icon: MessagesSquare },
   { id: "projects", label: "Projects", icon: FolderKanban },
   { id: "notes", label: "Agent notes", icon: Bot },
   { id: "memories", label: "Memories", icon: Brain },
+  { id: "meetings", label: "Meetings", icon: Mic },
   { id: "folders", label: "Folders", icon: FileText },
   { id: "email", label: "Email", icon: Mail },
 ];
@@ -76,12 +79,34 @@ export default function KnowledgeWorkspace() {
       </div>
     );
   }
-  return <Knowledge />;
+  return <Tabs />;
 }
 
-function Knowledge() {
+function Tabs() {
+  const live = useRecorder((s) => s.id);
+  const [tab, setTab] = useState<"search" | "meetings">(live ? "meetings" : "search");
+  const [meeting, setMeeting] = useState(live);
+  const show = (id: string) => {
+    setMeeting(id);
+    setTab("meetings");
+  };
+  return (
+    <div className="kb-page">
+      <div className="kb__tabs" role="group" aria-label="Knowledge">
+        {(["search", "meetings"] as const).map((t) => (
+          <button key={t} type="button" className={cx("chip kb__chip", tab === t && "kb__chip--on")} aria-pressed={tab === t} onClick={() => setTab(t)}>
+            {t === "search" ? <Search size={13} strokeWidth={1.7} aria-hidden /> : <Mic size={13} strokeWidth={1.7} aria-hidden />} {t === "search" ? "Find" : "Meeting notes"}
+          </button>
+        ))}
+      </div>
+      {tab === "search" ? <Knowledge onMeeting={show} /> : <Meetings key={meeting} initial={meeting} />}
+    </div>
+  );
+}
+
+function Knowledge({ onMeeting }: { onMeeting: (id: string) => void }) {
   const [query, setQuery] = useState("");
-  const [sources, setSources] = useState<KnowledgeSource[]>(["chats", "projects", "notes", "memories", "folders"]);
+  const [sources, setSources] = useState<KnowledgeSource[]>(["chats", "projects", "notes", "memories", "meetings", "folders"]);
   const model = useChat((s) => s.modelRef);
   const allowPaid = useChat((s) => s.allowPaid);
   const [answer, setAnswer] = useState<{ text: string; model: string | null; hits: KnowledgeHit[]; problems: string[] } | null>(null);
@@ -159,20 +184,21 @@ function Knowledge() {
             {p}
           </p>
         ))}
-        {shown && (shown.hits.length === 0 ? <p className="muted">Nothing matches. Try other words, or more places to search.</p> : <Hits hits={shown.hits} />)}
+        {shown && (shown.hits.length === 0 ? <p className="muted">Nothing matches. Try other words, or more places to search.</p> : <Hits hits={shown.hits} onMeeting={onMeeting} />)}
       </div>
       <Folders />
     </div>
   );
 }
 
-function Hits({ hits }: { hits: KnowledgeHit[] }) {
+function Hits({ hits, onMeeting }: { hits: KnowledgeHit[]; onMeeting: (id: string) => void }) {
   const setWorkspace = useLayout((s) => s.setActiveWorkspace);
   const open = (h: KnowledgeHit): (() => void) | null => {
     if (h.ref.conversationId) return () => {
       useChat.getState().setActive(h.ref.conversationId!);
       setWorkspace("chat");
     };
+    if (h.ref.meetingId) return () => onMeeting(h.ref.meetingId!);
     if (h.source === "projects") return () => setWorkspace("projects");
     if (h.source === "notes") return () => setWorkspace("agents");
     if (h.source === "memories") return () => useLayout.getState().openSettings("memory");

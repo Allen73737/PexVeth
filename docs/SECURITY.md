@@ -59,8 +59,11 @@ each one is enforced, and its status.
 | Assistant context limited to what the user opened (active file, selection, open tab names); nothing else from the folder is uploaded | `features/studio/Assistant.tsx` | M6 ✅ |
 | Protected-file prompts (.env*, *.pem, id_rsa*) before the assistant reads them | Studio | ⬜ (today the assistant only sees files the user opens) |
 | External agents in separate supervised processes (Job Objects) | `src-tauri/src/agents` | M6 |
+| Browser for agents (D-049): only the user's Edge or Chrome, in its own profile without their sign-ins; every new site and risky step approved; no private or local addresses; page text is untrusted | `services/browser` | ✅ (tested with Chromium) |
+| GitHub token sealed in the vault, sent only to `api.github.com`; pull requests are drafts the user submits (D-048) | `services/integrations/github.ts` | ✅ (tested) |
+| Language servers (D-051): five known programs, trusted folders only; they can't change files by themselves, and a rename lands unsaved in open editors | `src-tauri/src/lsp.rs`, `features/studio/lsp.ts` | ✅ (Rust and unit tests) |
+| Speech (D-052): recordings go to Whisper on this PC if it is running, else to Groq with the user's key, never from one to the other after a failure; sound is never stored | `services/voice` | ✅ (tested) |
 | Extension manifest permissions + integrity hash | `services/extensions` | M6 |
-| Isolated browser profile for browser tools | `src-tauri` | M6 |
 | Audit log for sensitive actions (register, login, failed login, logout, session revoke, refresh reuse) | `audit_events` table | M1 ✅ |
 | Signed updates (Tauri updater, minisign keys) | `tauri.conf.json` updater | M8 |
 | Dependency scanning (`pnpm audit`, `cargo audit`) in CI | `scripts/` | M8 |

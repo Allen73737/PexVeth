@@ -495,3 +495,12 @@ six requests, so no client library was added. Only five known programs can be st
 PexVeth downloads none: it shows the command to run. A server may not change files by itself
 (`workspace/applyEdit` is refused). A rename is applied to open editors only, all files or none, and refused if any
 part lies outside the folder. Code stays on the PC.
+
+### D-052 · 2026-12-26 · Accepted: Speech to text on this PC, and meeting notes
+The engine looks for a Whisper server on `WHISPER_BASE_URL` (port 8080 by default) and sends recordings only to one
+that identifies itself. It comes before Groq, and a failure there is reported, never sent to Groq instead. PexVeth
+doesn't download Whisper or a model; it says what to run. Recordings are 16 kHz WAV, the one format whisper.cpp reads.
+Meetings are cut at pauses in the page and sent piece by piece, so the text grows during the meeting and a crash
+loses seconds. Pieces wait in memory while Whisper can't be reached. The PC's sound comes from Windows' own screen
+sharing, whose picture is switched off and not used. "Me" and "Others" are the two sound sources, not recognised
+voices. Notes are made only when asked, with the model chosen in Chat; long transcripts are condensed in parts.

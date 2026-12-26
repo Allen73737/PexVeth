@@ -82,6 +82,8 @@ const ConfigSchema = z
     BROWSER_PATH: z.string().min(1).optional(),
     /** A Stable Diffusion WebUI on this PC, started with --api. Looked for only when LOCAL_PROVIDERS is on. */
     SD_WEBUI_BASE_URL: z.string().url().default("http://127.0.0.1:7860"),
+    /** A Whisper server on this PC: whisper.cpp's, or one that speaks OpenAI's API. Looked for only when LOCAL_PROVIDERS is on. */
+    WHISPER_BASE_URL: z.string().url().default("http://127.0.0.1:8080"),
     OPENAI_COMPATIBLE_NAME: z.string().min(1).max(40).default("Custom endpoint"),
   })
   .superRefine((cfg, ctx) => {

@@ -6,7 +6,7 @@ import type { BackupContents, BackupFile, BackupState, OpenBackupRequest } from 
 import { AppError } from "../../core/errors";
 import type { Vault } from "../../core/vault";
 import type { Database } from "../../database/client";
-import { backupSettings, deletions, labSets, modelAliases, workflows } from "../../database/schema";
+import { backupSettings, deletions, labSets, meetings, modelAliases, workflows } from "../../database/schema";
 import { open, revive, seal, SyncService, type DeletedKind, type Snapshot, type SyncReport } from "./service";
 
 type Workflow = typeof workflows.$inferSelect;
@@ -17,6 +17,7 @@ export interface BackupSnapshot extends Snapshot {
   workflows?: Pick<Workflow, "id" | "name" | "graph" | "createdAt" | "updatedAt">[];
   aliases?: Omit<Alias, "ownerId">[];
   labSets?: Omit<typeof labSets.$inferSelect, "ownerId">[];
+  meetings?: Omit<typeof meetings.$inferSelect, "ownerId" | "conversationId">[];
 }
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -155,6 +156,10 @@ export class BackupService {
         const added = await tx.insert(labSets).values({ ...revive(raw), ownerId }).onConflictDoNothing().returning({ id: labSets.id });
         report.added += added.length;
       }
+      for (const raw of s.meetings ?? []) {
+        const added = await tx.insert(meetings).values({ ...revive(raw), ownerId }).onConflictDoNothing().returning({ id: meetings.id });
+        report.added += added.length;
+      }
       for (const raw of s.aliases ?? []) {
         const added = await tx.insert(modelAliases).values({ ...revive(raw), ownerId }).onConflictDoNothing().returning({ id: modelAliases.id });
         report.added += added.length;
@@ -196,12 +201,14 @@ export class BackupService {
     const flows = await this.db.select().from(workflows).where(eq(workflows.ownerId, ownerId));
     const aliases = await this.db.select().from(modelAliases).where(eq(modelAliases.ownerId, ownerId));
     const tests = await this.db.select().from(labSets).where(eq(labSets.ownerId, ownerId));
+    const talks = await this.db.select().from(meetings).where(eq(meetings.ownerId, ownerId));
     return {
       ...base,
       // Not the webhook's secret address or the schedule's next run: they belong to the live workflow.
       workflows: flows.map(({ id, name, graph, createdAt, updatedAt }) => ({ id, name, graph, createdAt, updatedAt })),
       aliases: aliases.map(({ ownerId: _o, ...a }) => a),
       labSets: tests.map(({ ownerId: _o, ...t }) => t),
+      meetings: talks.map(({ ownerId: _o, conversationId: _c, ...m }) => m),
     };
   }
 

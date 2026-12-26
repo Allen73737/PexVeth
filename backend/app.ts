@@ -28,6 +28,8 @@ import { registerImageRoutes } from "./api/routes/images";
 import { CodeCompleter } from "./services/ai-router/complete";
 import { ImageService } from "./services/images/service";
 import { registerVoiceRoutes } from "./api/routes/voice";
+import { MeetingService } from "./services/voice/meetings";
+import { Transcriber } from "./services/voice/transcriber";
 import { Vault } from "./core/vault";
 import { registerSyncRoutes } from "./api/routes/sync";
 import { registerBackupRoutes } from "./api/routes/backup";
@@ -174,7 +176,8 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const search = chooseSearch({ brave: config.BRAVE_SEARCH_API_KEY, tavily: config.TAVILY_API_KEY }, fetchImpl);
   registerConversationRoutes(app, { auth, router, conversations, projects, memories, mcp, agents, search, ...(fetchPage ? { fetchPage } : {}) });
   registerAgentRoutes(app, { auth, agents, router });
-  registerVoiceRoutes(app, { auth, groqKey: config.GROQ_API_KEY, ...(fetchImpl ? { fetchImpl } : {}) });
+  const transcriber = new Transcriber(config, fetchImpl);
+  registerVoiceRoutes(app, { auth, transcriber, meetings: new MeetingService({ db: database.db, router, transcriber, conversations }) });
   // Pictures from words (D-045).
   const images = new ImageService(config, fetchImpl);
   registerImageRoutes(app, { auth, images, conversations });
