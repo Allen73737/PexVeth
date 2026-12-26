@@ -27,6 +27,7 @@ import {
 import { tags as t } from "@lezer/highlight";
 import { completeCode } from "./completion";
 import { ghostText } from "./ghost";
+import { intelligence } from "./intelligence";
 
 /** Brand-aligned syntax colours: lime accent, warm neutrals, no blue/cyan/violet. */
 const highlight = HighlightStyle.define([
@@ -63,6 +64,12 @@ const theme = EditorView.theme({
   ".cm-panels input, .cm-panels button": { fontFamily: "var(--pv-font-ui)" },
   ".cm-searchMatch": { backgroundColor: "var(--pv-accent-subtle)", outline: "1px solid var(--pv-accent)" },
   ".cm-tooltip": { backgroundColor: "var(--pv-surface-3)", border: "1px solid var(--pv-border)", borderRadius: "6px" },
+  ".cm-help": { maxWidth: "560px", maxHeight: "260px", overflow: "auto", padding: "6px 10px", whiteSpace: "pre-wrap", fontFamily: "var(--pv-font-code)", fontSize: "12px" },
+  ".cm-diagnostic": { fontFamily: "var(--pv-font-ui)", borderLeftColor: "var(--pv-warning)" },
+  ".cm-diagnostic-error": { borderLeftColor: "var(--pv-danger)" },
+  ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--pv-danger)" },
+  ".cm-lintRange-warning": { backgroundImage: "none", textDecoration: "underline wavy var(--pv-warning)" },
+  ".cm-lintRange-info": { backgroundImage: "none", textDecoration: "underline dotted var(--pv-text-3)" },
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--pv-accent-subtle)", color: "var(--pv-text-1)" },
 });
 
@@ -124,6 +131,7 @@ export function Editor({ path, value, onChange, onSave, onSelectionChange, revea
       highlightActiveLine(),
       highlightSelectionMatches(),
       search({ top: true }),
+      intelligence(path),
       ghostText((before, after, signal) => completeCode(path, before, after, signal)),
       keymap.of([
         { key: "Mod-s", preventDefault: true, run: () => (callbacks.current.onSave(), true) },

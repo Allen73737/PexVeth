@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lsp-stop-all"
+description = "Enables the lsp_stop_all command without any pre-configured scope."
+commands.allow = ["lsp_stop_all"]
+
+[[permission]]
+identifier = "deny-lsp-stop-all"
+description = "Denies the lsp_stop_all command without any pre-configured scope."
+commands.deny = ["lsp_stop_all"]

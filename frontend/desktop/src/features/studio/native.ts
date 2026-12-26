@@ -111,6 +111,20 @@ export const diffWorktree = (root: string, path: string) => invoke<string>("work
 export const mergeWorktree = (root: string, path: string, message: string) => invoke<void>("worktree_merge", { root, path, message });
 export const removeWorktree = (root: string, path: string) => invoke<void>("worktree_remove", { root, path });
 
+/** Language servers (lsp.rs). Messages are JSON-RPC, one per call. */
+export const lspInstalled = (root: string) => invoke<string[]>("lsp_installed", { root });
+export const lspStart = (root: string, server: string) => invoke<number>("lsp_start", { root, server });
+export const lspSend = (id: number, message: string) => invoke<void>("lsp_send", { id, message });
+export const lspStop = (id: number) => invoke<void>("lsp_stop", { id });
+export const lspStopAll = () => invoke<void>("lsp_stop_all");
+export async function onLsp(onMessage: (e: { id: number; message: string }) => void, onExit: (e: { id: number }) => void) {
+  const { listen } = await import("@tauri-apps/api/event");
+  await Promise.all([
+    listen<{ id: number; message: string }>("lsp-message", (e) => onMessage(e.payload)),
+    listen<{ id: number }>("lsp-exit", (e) => onExit(e.payload)),
+  ]);
+}
+
 export interface StudioCheckpoint {
   id: string;
   at: number;

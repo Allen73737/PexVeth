@@ -43,6 +43,7 @@ async fn find(app: &AppHandle) -> Result<Option<Update>, CommandError> {
             let state = handle.state::<AppState>();
             state.runner.kill_all();
             state.terminals.close_all();
+            state.languages.stop_all();
             state.engine.stop();
             handle.state::<crate::logs::Logs>().closed();
         })

@@ -5,12 +5,10 @@ import { chatKeys, listModels } from "../chat/api";
 import { costLabel } from "../chat/ModelPicker";
 import { useCompletion } from "./completion";
 
-/** The switch for inline suggestions, in Studio's bottom bar. */
-export function CompletionMenu() {
-  const { on, model, error, set } = useCompletion();
+/** A small panel above the bar that closes on Escape or a press elsewhere. */
+export function usePopup() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const models = useQuery({ queryKey: chatKeys.models, queryFn: listModels, staleTime: 5 * 60_000, enabled: open });
   useEffect(() => {
     if (!open) return;
     const away = (e: Event) => {
@@ -23,6 +21,14 @@ export function CompletionMenu() {
       document.removeEventListener("keydown", away);
     };
   }, [open]);
+  return { open, setOpen, box };
+}
+
+/** The switch for inline suggestions, in Studio's bottom bar. */
+export function CompletionMenu() {
+  const { on, model, error, set } = useCompletion();
+  const { open, setOpen, box } = usePopup();
+  const models = useQuery({ queryKey: chatKeys.models, queryFn: listModels, staleTime: 5 * 60_000, enabled: open });
   const chosen = models.data?.find((m) => m.ref === model);
   return (
     <div className="studio-complete" ref={box}>

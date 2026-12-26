@@ -487,3 +487,11 @@ Recording happens in the same window: real clicks and typing only, never a passw
 place and what it says; on replay the place must still say the same, or exactly one other thing must, else the
 step fails and names what it couldn't find. Pressing the wrong button is worse than stopping. A recorded
 workflow runs without asking, as its other steps do, but only on the sites its own Open steps name.
+
+### D-051 · 2026-12-26 · Accepted: Code intelligence through language servers
+Rust starts a language server and frames its messages; the protocol lives in Studio (`lsp.ts`), which needs only
+six requests, so no client library was added. Only five known programs can be started, from the project's own
+`node_modules/.bin` or PATH, and only in a trusted folder, since a server may run the project's configuration.
+PexVeth downloads none: it shows the command to run. A server may not change files by itself
+(`workspace/applyEdit` is refused). A rename is applied to open editors only, all files or none, and refused if any
+part lies outside the folder. Code stays on the PC.
