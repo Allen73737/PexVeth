@@ -35,12 +35,48 @@ export function checkGraph(graph: WorkflowGraph): void {
     if (!from || !to) throw bad("A connection points at a step that isn't there.");
     if (isTrigger(to)) throw bad("Nothing can lead into the trigger.");
     if (e.from === e.to) throw bad(`${from.name} can't lead to itself.`);
-    if ((from.type === "condition") !== (e.branch !== undefined)) throw bad(from.type === "condition" ? `Say whether ${from.name} leads on Yes or No.` : "Only a condition has Yes and No.");
+    const branches = BRANCHES[from.type];
+    if (!branches && e.branch) throw bad(`${from.name} has only one way on.`);
+    if (branches && !branches.includes(e.branch ?? "")) throw bad(from.type === "each" ? `Say whether ${from.name} leads there for each item or afterwards.` : `Say whether ${from.name} leads on Yes or No.`);
     const id = `${e.from}>${e.to}>${e.branch ?? ""}`;
     if (seen.has(id)) throw bad("The same connection is there twice.");
     seen.add(id);
   }
   order(graph); // throws on a loop
+  checkRepeats(graph);
+}
+
+const BRANCHES: Partial<Record<WorkflowNode["type"], string[]>> = { condition: ["true", "false"], each: ["each", "done"] };
+
+/** Every step reachable from these edges. */
+function reach(graph: WorkflowGraph, edges: WorkflowEdge[]): Set<string> {
+  const found = new Set<string>();
+  const todo = edges.map((e) => e.to);
+  for (let id = todo.pop(); id !== undefined; id = todo.pop()) {
+    if (found.has(id)) continue;
+    found.add(id);
+    todo.push(...graph.edges.filter((e) => e.from === id).map((e) => e.to));
+  }
+  return found;
+}
+
+/** The steps a repeat does for each item. */
+export const bodyOf = (graph: WorkflowGraph, each: WorkflowNode): Set<string> => reach(graph, graph.edges.filter((e) => e.from === each.id && e.branch === "each"));
+
+/** A repeat's steps must be its own: entered only through it, never paused, and not part of what comes after. */
+function checkRepeats(graph: WorkflowGraph): void {
+  for (const each of graph.nodes.filter((n) => n.type === "each")) {
+    const body = bodyOf(graph, each);
+    const after = reach(graph, graph.edges.filter((e) => e.from === each.id && e.branch === "done"));
+    for (const n of graph.nodes.filter((x) => body.has(x.id))) {
+      const bad = (m: string) => new AppError("validation_failed", m);
+      if (after.has(n.id)) throw bad(`${n.name} can't be both inside ${each.name} and after it.`);
+      if (n.type === "each") throw bad(`A repeat can't be inside another. Move ${n.name} out of ${each.name}.`);
+      if (n.type === "approval" || n.type === "wait") throw bad(`${n.name} can't be inside ${each.name}: a repeat doesn't pause. Put it before or after.`);
+      const stray = edgesInto(graph, n.id).find((e) => e.from !== each.id && !body.has(e.from));
+      if (stray) throw bad(`${n.name} is inside ${each.name}, so nothing outside can lead to it.`);
+    }
+  }
 }
 
 /** Steps in an order where every step comes after the ones leading to it. */

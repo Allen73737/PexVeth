@@ -12,6 +12,7 @@ import { ConversationService } from "../services/chat/service";
 import { SemanticIndex } from "../services/project-management/semantic";
 import { ConnectionService } from "../services/connections/service";
 import { checkGraph, order } from "../services/workflows/graph";
+import { runCode } from "../services/workflows/sandbox";
 import { compare, extractJson } from "../services/workflows/steps";
 import { nextRun, WorkflowService } from "../services/workflows/service";
 import { render } from "../services/workflows/template";
@@ -64,7 +65,7 @@ afterAll(async () => {
 const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object, headers = me) => ctx.app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
 let n = 0;
 const node = (type: string, key: string, config: object = {}): WorkflowNode => ({ id: `n${++n}`, key, name: key, type, x: 0, y: n * 100, config }) as WorkflowNode;
-const edge = (from: WorkflowNode, to: WorkflowNode, branch?: "true" | "false"): WorkflowEdge => ({ from: from.id, to: to.id, ...(branch ? { branch } : {}) });
+const edge = (from: WorkflowNode, to: WorkflowNode, branch?: WorkflowEdge["branch"]): WorkflowEdge => ({ from: from.id, to: to.id, ...(branch ? { branch } : {}) });
 const save = async (name: string, nodes: WorkflowNode[], edges: WorkflowEdge[], enabled = false) => {
   const res = await call("POST", "/v1/workflows", { name, enabled, graph: { nodes, edges } });
   expect(res.statusCode, res.body).toBe(201);
@@ -304,5 +305,70 @@ describe("workflows", () => {
     } finally {
       await shared.close();
     }
+  });
+});
+
+describe("code and repeats", () => {
+  it("runs code on earlier results, away from everything else", async () => {
+    expect(await runCode("console.log('hi', data.a); return { total: data.a.n * 2 };", { a: { n: 21 } })).toEqual({ result: { total: 42 }, logs: 'hi {"n":21}' });
+    expect((await runCode("return [typeof process, typeof require, typeof fetch, typeof globalThis.setTimeout, typeof WebAssembly];", {})).result).toEqual(Array(5).fill("undefined"));
+    await expect(runCode("const x = 1;\nreturn data.missing.name;", {})).rejects.toThrow(/line 2/);
+    await expect(runCode("for (;;) {}", {}, 100)).rejects.toThrow(/never ends/);
+    await expect(runCode("return import('fs');", {})).rejects.toThrow();
+    await expect(runCode("return new Uint8Array(1e8).length;", {})).rejects.toThrow(/memory/);
+    // Still well after a run that used everything up, and nothing leaks from one run to the next.
+    await runCode("globalThis.left = 1; Object.prototype.bad = 1; return 1;", {});
+    expect((await runCode("return [typeof left, typeof {}.bad];", {})).result).toEqual(["undefined", "undefined"]);
+  });
+
+  it("does the inner steps for every item and gives the results to what follows", async () => {
+    const t = node("trigger.manual", "trigger");
+    const make = node("code", "make", { code: "return [1, 2, 3].map((n) => ({ n }));" });
+    const each = node("each", "row", { list: "{{make.result}}" });
+    const odd = node("condition", "odd", { left: "{{row.item.n}}", op: "equals", right: "2" });
+    const big = node("code", "big", { code: "return data.row.item.n * 100 + data.row.index;" });
+    const sum = node("code", "sum", { code: "return data.row.results.map((r) => r.result);" });
+    const wf = await save("Loop", [t, make, each, odd, big, sum], [edge(t, make), edge(make, each), edge(each, odd, "each"), edge(odd, big, "false"), edge(each, sum, "done")]);
+    const run = await finished(WorkflowRunSchema.parse((await call("POST", `/v1/workflows/${wf.id}/run`, { input: {} })).json().run).id);
+    expect(run.status, JSON.stringify(run)).toBe("succeeded");
+    // The second item went the other way, so its last result is the condition's.
+    expect(run.steps.find((s) => s.nodeId === sum.id)?.output).toEqual({ result: [100, true, 302] });
+    expect(run.steps.find((s) => s.nodeId === big.id)?.output).toEqual({ result: 302 });
+  });
+
+  it("stops at a failed item, or carries on and says which failed", async () => {
+    const t = node("trigger.manual", "trigger");
+    const flow = async (keepGoing: boolean, list: string) => {
+      const each = node("each", "row", { list, keepGoing });
+      const get = node("http", "get", { method: "GET", url: `${siteUrl}{{row.item}}` });
+      const wf = await save(`Keep ${keepGoing} ${list.length}`, [t, each, get], [edge(t, each), edge(each, get, "each")]);
+      const run = await finished(WorkflowRunSchema.parse((await call("POST", `/v1/workflows/${wf.id}/run`, { input: {} })).json().run).id);
+      return { run, out: run.steps.find((s) => s.nodeId === each.id), inner: run.steps.find((s) => s.nodeId === get.id) };
+    };
+    const kept = await flow(true, "/ok\n/fail\n/ok");
+    expect(kept.run.status).toBe("succeeded");
+    expect(kept.out?.output).toMatchObject({ count: 3, failed: 1, results: [{ status: 200 }, { item: "/fail", error: expect.stringContaining("500") }, { status: 200 }] });
+    const stopped = await flow(false, "/ok\n/fail\n/ok");
+    expect(stopped.run.status).toBe("failed");
+    expect(stopped.run.error).toContain("Item 2 of 3");
+    const empty = await flow(false, "{{trigger.nothing}}");
+    expect(empty.run.status).toBe("succeeded");
+    expect(empty.inner?.status).toBe("skipped");
+  });
+
+  it("refuses shapes a repeat can't run", () => {
+    const t = node("trigger.manual", "trigger");
+    const each = node("each", "row", { list: "a" });
+    const inner = node("set", "inner", { fields: [] });
+    const after = node("set", "after", { fields: [] });
+    const graph = (nodes: WorkflowNode[], edges: WorkflowEdge[]) => () => checkGraph({ nodes, edges });
+    expect(graph([t, each, inner, after], [edge(t, each), edge(each, inner, "each"), edge(each, after, "done")])).not.toThrow();
+    expect(graph([t, each, inner], [edge(t, each), edge(each, inner)])).toThrow(/each item or afterwards/);
+    expect(graph([t, each, inner, after], [edge(t, each), edge(each, inner, "each"), edge(inner, after), edge(each, after, "done")])).toThrow(/both inside/);
+    expect(graph([t, each, inner], [edge(t, each), edge(t, inner), edge(each, inner, "each")])).toThrow(/nothing outside/);
+    const wait = node("wait", "pause", { minutes: 1 });
+    expect(graph([t, each, wait], [edge(t, each), edge(each, wait, "each")])).toThrow(/doesn't pause/);
+    const again = node("each", "again", { list: "b" });
+    expect(graph([t, each, again], [edge(t, each), edge(each, again, "each")])).toThrow(/inside another/);
   });
 });

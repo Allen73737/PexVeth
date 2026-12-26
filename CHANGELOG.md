@@ -5,6 +5,12 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (workflow code and repeats)
+- **Run code**: a workflow step in JavaScript that shapes earlier results. Say what it should do and a model
+  writes it. It runs in a sandbox with no files, no web access and a time limit.
+- **Repeat for each**: do the next steps once for every item in a list, such as each email or web page,
+  then carry on with all the results. A new template reads several web pages and posts one overview.
+
 ### Added (first run)
 - The first time PexVeth opens, it takes you through making an account, getting a free model (on your PC,
   with the download shown, or with a provider key) and starting your first chat. You can skip it.

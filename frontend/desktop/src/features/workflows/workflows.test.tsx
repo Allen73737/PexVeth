@@ -1,10 +1,13 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Workflow, WorkflowRun } from "@pexveth/api-contracts";
+import { WorkflowGraphSchema, type Workflow, type WorkflowRun } from "@pexveth/api-contracts";
 import { sessionActions, useSession } from "../../stores/session";
 import { TEMPLATES } from "./catalog";
 import WorkflowsWorkspace from "./index";
+
+const asked = { answer: "" };
+vi.mock("../studio/review", () => ({ ask: async () => asked.answer }));
 
 beforeEach(() => useSession.setState({ status: "signed_in" } as never));
 afterEach(() => vi.restoreAllMocks());
@@ -91,4 +94,36 @@ it("shows a run waiting for an answer and sends the approval", async () => {
   expect(ask.textContent).toContain("Subject: Hi");
   fireEvent.click(within(ask).getByRole("button", { name: "Approve" }));
   await waitFor(() => expect(calls).toContainEqual({ url: "/v1/workflow-runs/wfr_1/decide", method: "POST", body: { approve: true } }));
+});
+
+it("has templates the engine accepts, with code that does what it says", () => {
+  for (const t of TEMPLATES) {
+    const draft = JSON.parse(JSON.stringify(t.graph)) as Workflow["graph"];
+    expect(WorkflowGraphSchema.safeParse(draft).error, t.id).toBeUndefined();
+  }
+  const pages = TEMPLATES.find((t) => t.id === "pages")!.graph.nodes;
+  const run = (key: string, data: object) => new Function("data", (pages.find((n) => n.key === key)!.config as { code: string }).code)(data) as string;
+  expect(run("plain", { fetch: { body: "<style>a{}</style><h1>Tea</h1>\n<script>\nx()</script> <p>in  stock</p>" } })).toBe("Tea in stock");
+  expect(run("join", { page: { results: [{ text: "One" }, { item: "u", error: "500" }] } })).toBe("One\n\nCouldn't read u: 500");
+});
+
+it("adds a repeat with its two ways on, and has a model write a step's code", async () => {
+  const calls = mock([saved]);
+  await screen.findByRole("button", { name: /Mentions it\?, If/ });
+  fireEvent.click(screen.getByRole("button", { name: "Add Repeat for each" }));
+  fireEvent.change(screen.getByLabelText("List"), { target: { value: "{{page.body.items}}" } });
+  fireEvent.click(screen.getByRole("button", { name: "Close step settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add Run code" }));
+  asked.answer = "Here:\n```js\nreturn data.repeat_for_each.item;\n```";
+  fireEvent.change(screen.getByLabelText("Or say what it should do"), { target: { value: "give the item" } });
+  fireEvent.click(screen.getByRole("button", { name: "Write the code" }));
+  await waitFor(() => expect((screen.getByLabelText("JavaScript") as HTMLTextAreaElement).value).toBe("return data.repeat_for_each.item;"));
+  fireEvent.click(screen.getByRole("button", { name: /Repeat for each, Repeat for each/ }));
+  const select = screen.getByLabelText("Add a next step") as HTMLSelectElement;
+  fireEvent.change(select, { target: { value: [...select.options].find((o) => o.text === "Each: Run code")!.value } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+  const graph = (calls.find((c) => c.method === "PUT")!.body as { graph: Workflow["graph"] }).graph;
+  const byKey = (k: string) => graph.nodes.find((n) => n.key === k)!.id;
+  expect(graph.edges).toContainEqual({ from: byKey("repeat_for_each"), to: byKey("run_code"), branch: "each" });
 });

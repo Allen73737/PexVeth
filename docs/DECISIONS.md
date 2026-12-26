@@ -422,3 +422,12 @@ installing each wait for a click. Before the installer runs, the engine is stopp
 installer replaces its files. Builds without the key, including those from source, link to the release page
 instead. The same workflow signs the installer for Windows when a certificate is present. It makes a draft
 release; publishing is a person's decision.
+
+### D-044 · 2026-12-26 · Accepted: Workflow code runs in QuickJS inside WebAssembly
+A code step can't use Node's `vm`, which is not a security boundary, and a separate process would still have
+the user's files and network. QuickJS compiled to WebAssembly has neither: it receives earlier results as
+JSON, returns JSON, and is stopped after 2 seconds or 64 MB. It adds about 0.6 MB to the engine. A repeat
+runs the steps on its **Each** branch once per item, in order, and its **Then** branch afterwards. Those inner
+steps belong to it alone and can't pause, so an email inside one is sent only to addresses allowed in
+advance. If PexVeth closes during a repeat, the repeat starts again from its first item, like any other
+unfinished step.

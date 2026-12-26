@@ -4,7 +4,8 @@ import { AgentListResponseSchema, API_PATHS, ConnectionListResponseSchema, type 
 import { Button, IconButton } from "@pexveth/shared-ui";
 import { sessionActions } from "../../stores/session";
 import { chatKeys, listModels } from "../chat/api";
-import { isTriggerType, keyFor, kindOf } from "./catalog";
+import { CodeField } from "./CodeField";
+import { isTriggerType, keyFor, kindOf, wayLabel, WAYS, type Branch } from "./catalog";
 
 interface Props {
   node: WorkflowNode;
@@ -40,6 +41,8 @@ const HINT: Partial<Record<WorkflowNode["type"], string>> = {
   http: "Gives {{key.status}} and {{key.body}}.",
   condition: "Gives {{key.result}}: true or false.",
   set: "Gives {{key.<field>}} for each field.",
+  each: "Inside, {{key.item}} is the item and {{key.index}} its place from 0. Afterwards, {{key.results}} has each item's last result.",
+  code: "Gives {{key.result}}: what the code returns.",
   "email.list": "Gives {{key.messages}} and {{key.count}}.",
   "email.send": "Gives {{key.sent}}.",
   "chat.post": "Gives {{key.conversationId}}.",
@@ -98,7 +101,7 @@ export function StepPanel({ node, graph, onChange, onRemove, onConnect, onRemove
         </small>
       </div>
 
-      <Config node={node} cfg={cfg} set={set} text={text} id={id} />
+      <Config node={node} cfg={cfg} set={set} text={text} id={id} earlier={before.map((b) => (isTriggerType(b.type) ? "trigger" : b.key))} />
 
       {before.length > 0 && (
         <div className="wf-panel__vars">
@@ -119,7 +122,7 @@ export function StepPanel({ node, graph, onChange, onRemove, onConnect, onRemove
         <ul>
           {out.map((e) => (
             <li key={`${e.to}-${e.branch ?? ""}`}>
-              {e.branch ? <span className={`wf-branch wf-branch--${e.branch}`}>{e.branch === "true" ? "Yes" : "No"}</span> : null}
+              {e.branch ? <span className={`wf-branch wf-branch--${e.branch}`}>{wayLabel(e.branch)}</span> : null}
               {graph.nodes.find((n) => n.id === e.to)?.name}
               <IconButton label={`Disconnect ${graph.nodes.find((n) => n.id === e.to)?.name ?? ""}`} onClick={() => onRemoveEdge(e)}>
                 <X size={13} strokeWidth={1.6} />
@@ -138,20 +141,17 @@ export function StepPanel({ node, graph, onChange, onRemove, onConnect, onRemove
               value=""
               onChange={(e) => {
                 const [to, branch] = e.target.value.split("|");
-                if (to) onConnect({ from: node.id, to, ...(branch ? { branch: branch as "true" | "false" } : {}) });
+                if (to) onConnect({ from: node.id, to, ...(branch ? { branch: branch as Branch } : {}) });
               }}
             >
               <option value="">Add a next step…</option>
               {targets.flatMap((t) =>
-                node.type === "condition"
-                  ? [
-                      <option key={`${t.id}|true`} value={`${t.id}|true`}>
-                        If yes: {t.name}
-                      </option>,
-                      <option key={`${t.id}|false`} value={`${t.id}|false`}>
-                        If no: {t.name}
-                      </option>,
-                    ]
+                WAYS[node.type]
+                  ? WAYS[node.type]!.map(([branch, label]) => (
+                      <option key={`${t.id}|${branch}`} value={`${t.id}|${branch}`}>
+                        {node.type === "condition" ? `If ${label.toLowerCase()}` : label}: {t.name}
+                      </option>
+                    ))
                   : [
                       <option key={t.id} value={t.id}>
                         {t.name}
@@ -174,7 +174,7 @@ export function StepPanel({ node, graph, onChange, onRemove, onConnect, onRemove
 
 type TextField = (field: string, label: string, opts?: { area?: boolean; placeholder?: string; hint?: string }) => React.ReactNode;
 
-function Config({ node, cfg, set, text, id }: { node: WorkflowNode; cfg: Record<string, unknown>; set: (p: Record<string, unknown>) => void; text: TextField; id: (f: string) => string }) {
+function Config({ node, cfg, set, text, id, earlier }: { earlier: string[]; node: WorkflowNode; cfg: Record<string, unknown>; set: (p: Record<string, unknown>) => void; text: TextField; id: (f: string) => string }) {
   const needsAgents = node.type === "agent";
   const needsAccounts = node.type === "email.send" || node.type === "email.list" || node.type === "trigger.email";
   const agents = useQuery({ queryKey: ["agents"], queryFn: async () => AgentListResponseSchema.parse(await sessionActions.request(API_PATHS.agents)).agents, enabled: needsAgents });
@@ -387,6 +387,23 @@ function Config({ node, cfg, set, text, id }: { node: WorkflowNode; cfg: Record<
         </>
       );
     }
+    case "each":
+      return (
+        <>
+          {text("list", "List", { area: true, placeholder: "{{inbox.messages}}", hint: "A list from an earlier step, or one item per line." })}
+          <div className="field">
+            <label className="field__label" htmlFor={id("each-limit")}>
+              Stop if there are more than
+            </label>
+            <input id={id("each-limit")} type="number" min={1} max={200} className="input" value={Number(cfg.limit ?? 50)} onChange={(e) => set({ limit: Math.min(200, Math.max(1, Number(e.target.value) || 1)) })} />
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={!!cfg.keepGoing} onChange={(e) => set({ keepGoing: e.target.checked })} /> Carry on with the next item if one fails
+          </label>
+        </>
+      );
+    case "code":
+      return <CodeField code={String(cfg.code ?? "")} onChange={(code) => set({ code })} earlier={earlier} />;
     case "approval":
       return text("message", "What to ask", { area: true, placeholder: "Send this summary to the team?\n\n{{summary.text}}", hint: "The run pauses until you answer in its history." });
     case "wait":

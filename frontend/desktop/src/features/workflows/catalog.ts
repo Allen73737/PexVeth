@@ -1,5 +1,6 @@
 import {
   Bot,
+  Braces,
   CalendarClock,
   Globe,
   Hand,
@@ -9,6 +10,7 @@ import {
   MailOpen,
   MessageSquarePlus,
   Play,
+  Repeat,
   Sparkles,
   Split,
   Timer,
@@ -37,6 +39,8 @@ export const STEP_KINDS: StepKind[] = [
   { type: "agent", label: "Ask an agent", about: "One of your agents answers, as itself", icon: Bot, group: "Think", config: () => ({ agentId: "", prompt: "" }) },
   { type: "condition", label: "If", about: "Goes one way on Yes, another on No", icon: Split, group: "Logic", config: () => ({ left: "", op: "contains", right: "" }) },
   { type: "set", label: "Set fields", about: "Shape data for later steps", icon: ListChecks, group: "Logic", config: () => ({ fields: [{ key: "value", value: "" }], parseJson: false }) },
+  { type: "each", label: "Repeat for each", about: "Does the next steps once for every item in a list", icon: Repeat, group: "Logic", config: () => ({ list: "", limit: 50, keepGoing: false }) },
+  { type: "code", label: "Run code", about: "A little JavaScript, in a sandbox", icon: Braces, group: "Logic", config: () => ({ code: "// data holds the earlier results, for example data.trigger\nreturn data;" }) },
   { type: "wait", label: "Wait", about: "Pause for some minutes", icon: Timer, group: "Logic", config: () => ({ minutes: 10 }) },
   { type: "approval", label: "Ask me first", about: "Pauses until you approve", icon: Hand, group: "Logic", config: () => ({ message: "" }) },
   { type: "http", label: "Web request", about: "Call any web address or API", icon: Globe, group: "Act", config: () => ({ method: "GET", url: "", headers: [] }) },
@@ -44,6 +48,20 @@ export const STEP_KINDS: StepKind[] = [
   { type: "email.send", label: "Send email", about: "Asks you first unless the address is pre-approved", icon: Mail, group: "Act", config: () => ({ to: "", subject: "", body: "", sendWithoutAsking: [] }) },
   { type: "chat.post", label: "Post to chat", about: "Saves a result as a new chat", icon: MessageSquarePlus, group: "Act", config: () => ({ title: "", content: "" }) },
 ];
+
+/** The two ways on from a step that has them, with what each is called. */
+export const WAYS: Partial<Record<WorkflowNodeType, [branch: Branch, label: string, title: string][]>> = {
+  condition: [
+    ["true", "Yes", "Yes: drag to the next step"],
+    ["false", "No", "No: drag to the next step"],
+  ],
+  each: [
+    ["each", "Each", "For each item: drag to the first step"],
+    ["done", "Then", "Afterwards: drag to the next step"],
+  ],
+};
+export type Branch = NonNullable<WorkflowEdge["branch"]>;
+export const wayLabel = (branch: Branch) => Object.values(WAYS).flat().find((w) => w[0] === branch)?.[1] ?? branch;
 
 export const kindOf = (type: WorkflowNodeType): StepKind => STEP_KINDS.find((k) => k.type === type) ?? STEP_KINDS[0]!;
 export const isTriggerType = (type: WorkflowNodeType) => type.startsWith("trigger.");
@@ -74,7 +92,7 @@ export function newNode(type: WorkflowNodeType, graph: WorkflowGraph, at: { x: n
 }
 
 const n = (id: string, type: WorkflowNodeType, key: string, name: string, x: number, y: number, config: Record<string, unknown>) => ({ id, type, key, name, x, y, config }) as WorkflowNode;
-const e = (from: string, to: string, branch?: "true" | "false"): WorkflowEdge => ({ from, to, ...(branch ? { branch } : {}) });
+const e = (from: string, to: string, branch?: Branch): WorkflowEdge => ({ from, to, ...(branch ? { branch } : {}) });
 
 export interface Template {
   id: string;
@@ -131,6 +149,23 @@ export const TEMPLATES: Template[] = [
         n("d", "chat.post", "note", "Note it", 900, 280, { title: "Email from {{trigger.from}}", content: "{{trigger.subject}}: {{sort.json.reason}}" }),
       ],
       edges: [e("t", "a"), e("a", "b"), e("b", "c", "true"), e("b", "d", "false")],
+    },
+  },
+  {
+    id: "pages",
+    name: "Read several pages",
+    about: "Fetch each web page in a list, summarise it, and post one overview",
+    graph: {
+      nodes: [
+        n("t", "trigger.manual", "trigger", "Run by hand", 60, 200, {}),
+        n("a", "each", "page", "For each page", 340, 200, { list: "https://example.com\nhttps://example.org", limit: 20, keepGoing: true }),
+        n("b", "http", "fetch", "Fetch it", 620, 100, { method: "GET", url: "{{page.item}}", headers: [] }),
+        n("c", "code", "plain", "Keep the text", 900, 100, { code: 'const text = String(data.fetch.body).replace(/<(script|style)[\\s\\S]*?<\\/\\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim();\nreturn text.slice(0, 8000);' }),
+        n("d", "ai", "short", "Summarise it", 1180, 100, { prompt: "Summarise this page in two sentences. Start with its address, {{page.item}}.\n\n{{plain.result}}", model: "auto", json: false }),
+        n("e", "code", "join", "Put them together", 620, 320, { code: 'return data.page.results.map((r) => r.text ?? `Couldn\'t read ${r.item}: ${r.error}`).join("\\n\\n");' }),
+        n("f", "chat.post", "post", "Post to chat", 900, 320, { title: "Pages, summarised", content: "{{join.result}}" }),
+      ],
+      edges: [e("t", "a"), e("a", "b", "each"), e("b", "c"), e("c", "d"), e("a", "e", "done"), e("e", "f")],
     },
   },
   {
