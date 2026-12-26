@@ -106,6 +106,11 @@ export const sessionActions = {
     await adopt(await apiRequest(API_PATHS.authRegister, { method: "POST", body }));
   },
 
+  /** Spends a recovery code to set a new password, and signs in. */
+  async recover(email: string, code: string, newPassword: string): Promise<void> {
+    await adopt(await apiRequest(API_PATHS.authRecover, { method: "POST", body: { email, code, newPassword, device: currentDevice() } }));
+  },
+
   async signOut(): Promise<void> {
     try {
       if (accessToken) await apiRequest(API_PATHS.authLogout, { method: "POST", accessToken });

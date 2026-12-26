@@ -89,7 +89,7 @@ export async function open(file: Buffer, passphrase: string): Promise<Snapshot |
 const time = (v: Date | string | null | undefined) => (v ? new Date(v).getTime() : 0);
 /** JSON turns dates into text; these columns are dates again on the way in. */
 const DATES = new Set(["createdAt", "updatedAt", "archivedAt", "routineNextAt", "deletedAt"]);
-function revive<T extends object>(row: T): T {
+export function revive<T extends object>(row: T): T {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(row)) out[k] = DATES.has(k) && typeof v === "string" ? new Date(v) : v;
   return out as T;

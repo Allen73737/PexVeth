@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { KnowledgeFolder, KnowledgeHit, KnowledgeSearchRequest, KnowledgeSource } from "@pexveth/api-contracts";
+import { DOCUMENT_MAX_BYTES, documentExtension } from "@pexveth/api-contracts";
 import { ProviderError } from "@pexveth/provider-contracts";
 import { createId } from "@pexveth/shared-utils";
 import { USER_FACING } from "../../api/chat-stream";
@@ -11,6 +12,7 @@ import { knowledgeChunks, knowledgeFolders } from "../../database/schema";
 import type { ProviderRegistry } from "../../providers/registry";
 import { formatModelRef, type ChatRouter } from "../../providers/router";
 import type { ConnectionService } from "../connections/service";
+import { extractDocument } from "../documents/extract";
 
 type FolderRow = typeof knowledgeFolders.$inferSelect;
 
@@ -18,6 +20,8 @@ const MAX_FOLDERS = 20;
 const MAX_FILES = 5_000;
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_CHUNKS = 30_000;
+/** Text kept from one PDF or office file. */
+const MAX_DOCUMENT_CHARS = 1_000_000;
 const CHUNK_CHARS = 1_200;
 const OVERLAP = 150;
 const EMBED_BATCH = 32;
@@ -201,9 +205,10 @@ export class KnowledgeService {
           if (!SKIP_DIRS.has(e.name.toLowerCase())) await walk(abs);
         } else if (e.isFile()) {
           const ext = parse(e.name).ext.toLowerCase() || e.name.toLowerCase();
-          if (!TEXT_EXT.has(ext) && !TEXT_EXT.has(`.${e.name.toLowerCase()}`)) continue;
+          const isDocument = documentExtension(e.name) !== null;
+          if (!isDocument && !TEXT_EXT.has(ext) && !TEXT_EXT.has(`.${e.name.toLowerCase()}`)) continue;
           const s = await stat(abs).catch(() => null);
-          if (s && s.size <= MAX_FILE_BYTES) files.push({ rel: relative(row.path, abs).split(sep).join("/"), abs, mtimeMs: Math.floor(s.mtimeMs) });
+          if (s && s.size <= (isDocument ? DOCUMENT_MAX_BYTES : MAX_FILE_BYTES)) files.push({ rel: relative(row.path, abs).split(sep).join("/"), abs, mtimeMs: Math.floor(s.mtimeMs) });
         }
       }
     };
@@ -219,10 +224,14 @@ export class KnowledgeService {
     for (const f of files) {
       if (have.get(f.rel) === f.mtimeMs) continue;
       const buf = await readFile(f.abs).catch(() => null);
+      if (!buf) continue;
+      const isDocument = documentExtension(f.rel) !== null;
       // A NUL byte early on means it isn't text after all.
-      if (!buf || buf.subarray(0, 1024).includes(0)) continue;
+      if (!isDocument && buf.subarray(0, 1024).includes(0)) continue;
+      // One locked or damaged document must not stop the rest of the folder.
+      const text = isDocument ? await extractDocument(f.rel, buf, MAX_DOCUMENT_CHARS).then((d) => d.text, () => "") : buf.toString("utf8");
       await this.db.delete(knowledgeChunks).where(and(eq(knowledgeChunks.folderId, row.id), eq(knowledgeChunks.path, f.rel)));
-      const parts = pieces(buf.toString("utf8"));
+      const parts = pieces(text);
       if (total + parts.length > MAX_CHUNKS) break;
       if (parts.length) {
         await this.db.insert(knowledgeChunks).values(

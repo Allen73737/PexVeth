@@ -358,3 +358,27 @@ until turned on and stopped when PexVeth closes. The engine still listens only o
   sealed blobs posted to `/x`. It does serve the page's code, so this guards against reading, not against
   a relay that rewrites the page; the KI says so.
 - **Pairing still applies.** A phone also needs a one-time pairing code, which the QR code can carry.
+
+### D-036 · 2026-12-26 · Accepted: A forgotten password is reset with recovery codes, not email
+PexVeth's engine runs on the user's PC and has no mail server, so it can't send a reset link. Instead the
+user makes ten recovery codes while signed in, after typing the password again. Each is about 79 random
+bits, shown once, stored as a digest and works once. Spending one sets a new password and ends every
+session, in one transaction. Guesses count towards the same limits as sign-in. Changing the password ends
+every other session. Neither route is reachable through the phone tunnel's gateway. Someone with neither
+the password nor a code can't get in; the app says so before it matters.
+
+### D-037 · 2026-12-26 · Accepted: Backups are encrypted files that restore by adding, never by replacing
+A backup is a sync snapshot (D-029) plus workflows and model aliases, sealed the same way with a passphrase
+and written to a folder the user picks. It is written beside its final name, read back and opened before it
+counts. Daily backups run while PexVeth is open; only the newest N of the same account are kept, and nothing
+else in the folder is touched. Restoring runs in one transaction, brings back items deleted since, updates
+older ones and leaves newer ones alone. Restored items count as changed now, or another synced PC would
+delete them again. Workflows come back switched off, without their webhook address. Provider keys, API keys,
+sign-ins, MCP servers and email accounts are left out, and secret header values open only on the PC that
+sealed them.
+
+### D-038 · 2026-12-26 · Accepted: PDFs and office files are read by the engine, as text only
+`services/documents` turns PDF, DOCX, XLSX, PPTX, ODT/ODS/ODP and EPUB files into text for chat attachments,
+projects and Knowledge. PDFs use pdf.js (through `unpdf`); the others are zip files of XML, unpacked with
+`fflate` and read directly. Macros, scripts and links are never run or followed. Limits: 20 MB a file, 150 MB
+unpacked, 1,000 pages, 500,000 cells. Text that had to be cut says so. There is no text recognition for scans.

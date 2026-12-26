@@ -42,6 +42,7 @@ export const ID_PREFIXES = {
   workflowRun: "wfr",
   knowledgeFolder: "kfd",
   knowledgeChunk: "kch",
+  recovery: "rcv",
 } as const;
 export type IdKind = keyof typeof ID_PREFIXES;
 

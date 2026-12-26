@@ -7,6 +7,7 @@ import { ApiError } from "../../services/api";
 import { notify } from "../../stores/notifications";
 import { sessionActions, useSession } from "../../stores/session";
 import { AuthDialog, type AuthMode } from "./AuthDialog";
+import { PasswordPanel, RecoveryPanel } from "./Security";
 
 const SESSIONS_KEY = ["auth", "sessions"] as const;
 
@@ -62,6 +63,8 @@ export function AccountSettings() {
           Sign out
         </Button>
       </div>
+      <PasswordPanel />
+      <RecoveryPanel email={user.email} />
       <SessionsPanel />
     </section>
   );

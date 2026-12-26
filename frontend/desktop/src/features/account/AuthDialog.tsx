@@ -6,11 +6,11 @@ import { ApiError } from "../../services/api";
 import { notify } from "../../stores/notifications";
 import { sessionActions } from "../../stores/session";
 
-export type AuthMode = "sign_in" | "register";
+export type AuthMode = "sign_in" | "register" | "recover";
 
 export function AuthDialog({ open, mode: initialMode, onClose }: { open: boolean; mode: AuthMode; onClose: () => void }) {
   return (
-    <Dialog open={open} onClose={onClose} label={initialMode === "sign_in" ? "Sign in" : "Create account"}>
+    <Dialog open={open} onClose={onClose} label={initialMode === "register" ? "Create account" : "Sign in"}>
       {/* Remount per opening so fields and errors start clean. */}
       {open && <AuthForm initialMode={initialMode} onDone={onClose} />}
     </Dialog>
@@ -22,27 +22,32 @@ function AuthForm({ initialMode, onDone }: { initialMode: AuthMode; onDone: () =
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
+  const [code, setCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ids = { email: useId(), password: useId(), name: useId(), hint: useId(), error: useId() };
+  const ids = { email: useId(), password: useId(), name: useId(), code: useId(), hint: useId(), error: useId() };
   const registering = mode === "register";
+  const recovering = mode === "recover";
+  /** The password typed is a new one, so its length matters. */
+  const choosing = registering || recovering;
 
-  const tooShort = registering && password.length > 0 && password.length < PASSWORD_MIN_LENGTH;
+  const tooShort = choosing && password.length > 0 && password.length < PASSWORD_MIN_LENGTH;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (pending) return;
     setError(null);
-    if (registering && password.length < PASSWORD_MIN_LENGTH) {
+    if (choosing && password.length < PASSWORD_MIN_LENGTH) {
       setError(`Use at least ${PASSWORD_MIN_LENGTH} characters for your password.`);
       return;
     }
     setPending(true);
     try {
       if (registering) await sessionActions.register(email.trim(), password, displayName.trim() || undefined);
+      else if (recovering) await sessionActions.recover(email.trim(), code.trim(), password);
       else await sessionActions.signIn(email.trim(), password);
-      notify({ tone: "success", title: registering ? "Account created" : "Signed in" });
+      notify({ tone: "success", title: registering ? "Account created" : recovering ? "Password changed. You're signed in" : "Signed in" });
       onDone();
     } catch (err) {
       setError(describe(err));
@@ -56,11 +61,13 @@ function AuthForm({ initialMode, onDone }: { initialMode: AuthMode; onDone: () =
     <form className="auth" onSubmit={(e) => void submit(e)} noValidate aria-describedby={error ? ids.error : undefined}>
       <header className="auth__header">
         <div>
-          <h2 className="auth__title">{registering ? "Create your PexVeth account" : "Sign in to PexVeth"}</h2>
+          <h2 className="auth__title">{registering ? "Create your PexVeth account" : recovering ? "Set a new password" : "Sign in to PexVeth"}</h2>
           <p className="auth__subtitle">
             {registering
               ? "An account syncs settings and history across devices. Local features work without one."
-              : "Welcome back. Your local work stays on this device either way."}
+              : recovering
+                ? "Use one of the recovery codes you saved. Every other device is signed out."
+                : "Welcome back. Your local work stays on this device either way."}
           </p>
         </div>
         <IconButton label="Close" onClick={onDone}>
@@ -100,19 +107,28 @@ function AuthForm({ initialMode, onDone }: { initialMode: AuthMode; onDone: () =
         />
       </div>
 
+      {recovering && (
+        <div className="field">
+          <label className="field__label" htmlFor={ids.code}>
+            Recovery code
+          </label>
+          <input id={ids.code} className="input" autoComplete="one-time-code" spellCheck={false} placeholder="XXXX-XXXX-XXXX-XXXX" value={code} onChange={(e) => setCode(e.target.value)} />
+        </div>
+      )}
+
       <div className="field">
         <label className="field__label" htmlFor={ids.password}>
-          Password
+          {recovering ? "New password" : "Password"}
         </label>
         <div className="input-group">
           <input
             id={ids.password}
             className="input"
             type={showPassword ? "text" : "password"}
-            autoComplete={registering ? "new-password" : "current-password"}
+            autoComplete={choosing ? "new-password" : "current-password"}
             required
             aria-invalid={tooShort || undefined}
-            aria-describedby={registering ? ids.hint : undefined}
+            aria-describedby={choosing ? ids.hint : undefined}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
@@ -120,7 +136,7 @@ function AuthForm({ initialMode, onDone }: { initialMode: AuthMode; onDone: () =
             {showPassword ? <EyeOff size={15} strokeWidth={1.75} /> : <Eye size={15} strokeWidth={1.75} />}
           </IconButton>
         </div>
-        {registering && (
+        {choosing && (
           <p id={ids.hint} className={tooShort ? "field__hint field__hint--warn" : "field__hint"}>
             At least {PASSWORD_MIN_LENGTH} characters. A short phrase is easier to remember than symbols.
           </p>
@@ -133,21 +149,37 @@ function AuthForm({ initialMode, onDone }: { initialMode: AuthMode; onDone: () =
         </p>
       )}
 
-      <Button type="submit" variant="primary" disabled={pending || !email || !password} className="auth__submit">
-        {pending ? (registering ? "Creating account…" : "Signing in…") : registering ? "Create account" : "Sign in"}
+      <Button type="submit" variant="primary" disabled={pending || !email || !password || (recovering && !code.trim())} className="auth__submit">
+        {pending ? (registering ? "Creating account…" : recovering ? "Changing password…" : "Signing in…") : registering ? "Create account" : recovering ? "Set password and sign in" : "Sign in"}
       </Button>
 
+      {mode === "sign_in" && (
+        <p className="auth__switch">
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setMode("recover");
+              setPassword("");
+              setError(null);
+            }}
+          >
+            Forgot your password?
+          </button>
+        </p>
+      )}
+
       <p className="auth__switch">
-        {registering ? "Already have an account?" : "New to PexVeth?"}{" "}
+        {registering ? "Already have an account?" : recovering ? "Remembered it?" : "New to PexVeth?"}{" "}
         <button
           type="button"
           className="link"
           onClick={() => {
-            setMode(registering ? "sign_in" : "register");
+            setMode(choosing ? "sign_in" : "register");
             setError(null);
           }}
         >
-          {registering ? "Sign in" : "Create an account"}
+          {choosing ? "Sign in" : "Create an account"}
         </button>
       </p>
     </form>
