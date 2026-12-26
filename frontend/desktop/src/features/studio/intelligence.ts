@@ -1,10 +1,11 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
-import { setDiagnostics } from "@codemirror/lint";
+import { forEachDiagnostic, setDiagnostics } from "@codemirror/lint";
 import { EditorSelection, EditorState, type Extension, type Text } from "@codemirror/state";
 import { EditorView, hoverTooltip, keymap, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { create } from "zustand";
 import { notify } from "../../stores/notifications";
-import { applyEdits, clientFor, editsOf, placesOf, plainHelp, serverFor, useCode, type LanguageClient, type Position, type Range } from "./lsp";
+import { sendPrompt } from "./agent";
+import { applyEdits, clientFor, editsOf, placesOf, plainHelp, serverFor, useCode, type Action, type Edit, type LanguageClient, type Position, type Problem, type Range, type TextEdit } from "./lsp";
 import { errorMessage } from "./native";
 import { useStudio } from "./store";
 
@@ -88,10 +89,14 @@ async function askRename(view: EditorView, path: string, pos: number): Promise<v
 export async function rename(path: string, position: Position, newName: string): Promise<{ files: number; places: number }> {
   const c = await client(path);
   if (!c) throw new Error("The language server has stopped.");
-  const edits = editsOf(c.root, await c.at("rename", path, position, { newName }));
-  if (edits === null) throw new Error("This would also change something outside this folder, so nothing was changed.");
-  if (!edits.size) throw new Error("There is nothing here to rename.");
-  if (edits.size > MAX_FILES) throw new Error(`This would change ${edits.size} files. PexVeth renames in at most ${MAX_FILES}.`);
+  return changeTabs(path, editsOf(c.root, await c.at("rename", path, position, { newName })));
+}
+
+/** Changes files in the editor only, all or none, and leaves `path` in front. */
+async function changeTabs(path: string, edits: Map<string, TextEdit[]> | null): Promise<{ files: number; places: number }> {
+  if (edits === null) throw new Error("This would also change something outside this folder, or make or move files, so nothing was changed.");
+  if (!edits.size) throw new Error("There is nothing to change here.");
+  if (edits.size > MAX_FILES) throw new Error(`This would change ${edits.size} files. PexVeth changes at most ${MAX_FILES} at once.`);
   const studio = useStudio.getState();
   for (const file of edits.keys()) await studio.openFile(file);
   const tabs = new Map(useStudio.getState().tabs.map((t) => [t.path, t]));
@@ -104,6 +109,84 @@ export async function rename(path: string, position: Position, newName: string):
     places += list.length;
   }
   return { files: edits.size, places };
+}
+
+// ------------------------------------------------------------------ fixes and formatting
+
+interface Fixes {
+  path: string;
+  line: number;
+  messages: string[];
+  actions: Action[];
+}
+/** What can be done about the place the user asked about. */
+export const useFixes = create<{ open: Fixes | null }>()(() => ({ open: null }));
+
+export async function askFixes(view: EditorView, path: string, pos: number): Promise<void> {
+  const { doc } = view.state;
+  const { from, to } = view.state.selection.main;
+  const range = pos >= from && pos <= to ? { start: positionAt(doc, from), end: positionAt(doc, to) } : { start: positionAt(doc, pos), end: positionAt(doc, pos) };
+  const line = positionAt(doc, pos).line;
+  // Taken from the editor, which moves them along while the user types.
+  const here: Problem[] = [];
+  forEachDiagnostic(view.state, (d, a, b) => {
+    const range = { start: positionAt(doc, a), end: positionAt(doc, b) };
+    if (range.start.line <= line && range.end.line >= line) here.push({ range, severity: d.severity as Problem["severity"], message: d.message, raw: { ...(d as typeof d & { raw?: object }).raw, range } });
+  });
+  // With problems on the line, fixes for them don't need the cursor to be exactly there.
+  const c = here.length ? await client(path) : await wanted(path, "codeAction");
+  if (!c) return;
+  try {
+    const ask = (r: Range) => c.at<Action[]>("codeAction", path, r.start, { range: r, context: { diagnostics: here.flatMap((p) => p.raw ?? []) } });
+    const at = here.find((p) => p.severity === "error") ?? here[0];
+    const found = c.can("codeAction") ? ((await ask(at && from === to ? at.range : range)) ?? []) : [];
+    const rank = (a: Action) => (a.kind?.startsWith("quickfix") ? 0 : a.kind?.startsWith("refactor") ? 1 : 2);
+    const actions = found.filter((a) => !a.disabled).sort((a, b) => rank(a) - rank(b));
+    if (!actions.length && !here.length) return void notify({ tone: "info", title: "Nothing to suggest here" });
+    useFixes.setState({ open: { path, line: line + 1, messages: here.map((p) => p.message), actions } });
+  } catch (err) {
+    failed(err);
+  }
+}
+
+/** Does it in the editor, unsaved. Returns how many files changed. */
+export async function applyAction(path: string, chosen: Action): Promise<number> {
+  const c = await client(path);
+  if (!c) throw new Error("The language server has stopped.");
+  const action = await c.resolve(chosen);
+  let files = 0;
+  const apply = async (edit: Edit) => {
+    files += (await changeTabs(path, editsOf(c.root, edit))).files;
+  };
+  if (action.edit) await apply(action.edit);
+  // With an edit, the command is only an afterword.
+  else if (typeof action.command === "string") await c.execute({ command: action.command, arguments: action.arguments }, apply);
+  else if (action.command) await c.execute(action.command, apply);
+  if (!files) throw new Error("That changed nothing.");
+  return files;
+}
+
+/** Hands problems to Studio's assistant, which works within what the user allows it. */
+export function fixWithAssistant(problems: { path: string; line: number; message: string }[]): void {
+  useStudio.getState().setAssistantOpen(true);
+  void sendPrompt(`Fix ${problems.length === 1 ? "this problem" : "these problems"} the code checker found:\n${problems.map((p) => `- ${p.path}:${p.line}: ${p.message}`).join("\n")}`);
+}
+
+/** Tidies the file the way its language's server does, keeping the file's own indentation. */
+export async function format(view: EditorView, path: string): Promise<void> {
+  const c = await wanted(path, "documentFormatting");
+  if (!c) return;
+  const before = view.state.doc;
+  const text = before.toString();
+  const indent = /^(\t| {2,8})\S/m.exec(text)?.[1] ?? "  ";
+  try {
+    const edits = await c.at<TextEdit[]>("formatting", path, { line: 0, character: 0 }, { options: { tabSize: indent === "\t" ? 4 : Math.min(indent.length, 4), insertSpaces: indent !== "\t", trimTrailingWhitespace: true } });
+    if (view.state.doc !== before) return; // Typed meanwhile: its answer is about the older text.
+    if (!edits?.length) return void notify({ tone: "info", title: "Already tidy" });
+    view.dispatch({ changes: edits.map((e) => ({ from: offsetAt(before, e.range.start), to: offsetAt(before, e.range.end), insert: e.newText })), userEvent: "input.format" });
+  } catch (err) {
+    failed(err);
+  }
 }
 
 interface Item {
@@ -170,7 +253,7 @@ const follow = (path: string) =>
         const { doc } = this.view.state;
         const list = (useCode.getState().problems[path] ?? []).map((p) => {
           const from = offsetAt(doc, p.range.start);
-          return { from, to: Math.max(from, offsetAt(doc, p.range.end)), severity: p.severity, message: p.message };
+          return { from, to: Math.max(from, offsetAt(doc, p.range.end)), severity: p.severity, message: p.message, raw: p.raw, actions: [{ name: "Fix…", apply: (view: EditorView, at: number) => void askFixes(view, path, at) }] };
         });
         this.view.dispatch(setDiagnostics(this.view.state, list));
       }
@@ -185,7 +268,7 @@ const follow = (path: string) =>
     },
   );
 
-/** Live errors, help, completion, F12, Shift+F12 and F2 for one file. Does nothing where there is no server. */
+/** Live errors, help, completion, fixes, formatting, F12, Shift+F12 and F2 for one file. Does nothing where there is no server. */
 export function intelligence(path: string): Extension {
   if (!serverFor(path)) return [];
   const at = (act: (view: EditorView, path: string, pos: number) => Promise<void>) => (view: EditorView) => (void act(view, path, view.state.selection.main.head), true);
@@ -225,6 +308,8 @@ export function intelligence(path: string): Extension {
     keymap.of([
       { key: "F12", preventDefault: true, run: at(goToDefinition) },
       { key: "Shift-F12", preventDefault: true, run: at(findUses) },
+      { key: "Mod-.", preventDefault: true, run: at(askFixes) },
+      { key: "Shift-Alt-f", preventDefault: true, run: at(format) },
       { key: "F2", preventDefault: true, run: at(askRename) },
     ]),
   ];

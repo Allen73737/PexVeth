@@ -513,3 +513,8 @@ click: nothing (the start for each folder, never remembered), edits, or edits an
 only if it is on a short list and has nothing for cmd.exe to interpret; anything else asks. Edits are find-and-replace
 that must match exactly once: guessing where a change belongs is worse than asking again. What the user says while it
 works is handed over at the next step. Commands still running after five minutes are left running and reported so.
+
+### D-054 · 2026-12-26 · Accepted: Fixes from language servers go through the editor, like renames
+A fix the user picks is applied to open tabs, unsaved, all files or none. Some servers do their work through a command
+and ask PexVeth to change files; that is refused except while a command the user has just chosen is running. Problems
+are sent back with the positions the editor tracked while typing, not those the server last reported.

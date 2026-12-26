@@ -5,7 +5,7 @@ import { Button, IconButton, Kbd, SplitPane, Spinner } from "@pexveth/shared-ui"
 import { isNative } from "../../services/native";
 import { notify } from "../../stores/notifications";
 import { Assistant } from "./Assistant";
-import { CodeMenu, RenameDialog, UsesPanel } from "./CodeMenu";
+import { CodeMenu, FixesDialog, RenameDialog, UsesPanel } from "./CodeMenu";
 import { CompletionMenu } from "./CompletionMenu";
 import { FileTree } from "./FileTree";
 import { GitPanel } from "./GitPanel";
@@ -220,6 +220,7 @@ function StudioShell({ root }: { root: WorkspaceRoot }) {
       </SplitPane>
       <QuickOpen open={quickOpen} onClose={() => setQuickOpen(false)} />
       <RenameDialog />
+      <FixesDialog />
       <UnsavedDialog path={closing} onDone={() => setClosing(null)} />
     </div>
   );

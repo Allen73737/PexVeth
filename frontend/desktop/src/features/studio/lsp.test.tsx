@@ -15,6 +15,8 @@ let installed: string[] = [];
 let started: string[] = [];
 /** What a pretend server answers, by method. */
 let answers: Record<string, unknown> = {};
+/** Done before a pretend server answers. */
+let whenAsked: Record<string, () => Promise<void>> = {};
 let received: Rpc[] = [];
 let onMessage: (e: { id: number; message: string }) => void = () => {};
 let onExit: (e: { id: number }) => void = () => {};
@@ -55,6 +57,8 @@ vi.mock("./native", async (orig) => ({
     received.push(m);
     const child = processes.get(id);
     if (child) return void child.stdin!.write(`Content-Length: ${Buffer.byteLength(message)}\r\n\r\n${message}`);
+    const act = m.method && whenAsked[m.method];
+    if (act) return void act().then(() => onMessage({ id, message: JSON.stringify({ id: m.id, result: null }) }));
     if (m.id !== undefined && m.method && m.method in answers) queueMicrotask(() => onMessage({ id, message: JSON.stringify({ id: m.id, result: answers[m.method!] }) }));
   }),
   readFile: vi.fn(async (_r: string, path: string) => {
@@ -64,8 +68,8 @@ vi.mock("./native", async (orig) => ({
 }));
 
 const { applyEdits, editsOf, enterFolder, fromUri, plainHelp, placesOf, serverFor, toUri, useCode } = await import("./lsp");
-const { findUses, goToDefinition, intelligence } = await import("./intelligence");
-const { CodeMenu, RenameDialog, UsesPanel } = await import("./CodeMenu");
+const { applyAction, askFixes, findUses, format, goToDefinition, intelligence, useFixes } = await import("./intelligence");
+const { CodeMenu, FixesDialog, RenameDialog, UsesPanel } = await import("./CodeMenu");
 const { useStudio } = await import("./store");
 const { useNotifications } = await import("../../stores/notifications");
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
@@ -85,6 +89,7 @@ beforeEach(() => {
   installed = ["typescript"];
   started = [];
   received = [];
+  whenAsked = {};
   real = null;
   disk.clear();
   answers = { initialize: { capabilities: { hoverProvider: true, definitionProvider: true, referencesProvider: true, renameProvider: true, completionProvider: { triggerCharacters: ["."] } } } };
@@ -201,6 +206,50 @@ describe("in the editor", () => {
     expect(currentCompletions(view.state).map((c) => c.label)).toEqual(["length", "at"]);
   });
 
+  it("offers fixes for a problem, also ones the server works out late or does itself, and formats", async () => {
+    answers.initialize = { capabilities: { codeActionProvider: { resolveProvider: true }, documentFormattingProvider: true, executeCommandProvider: {} } };
+    disk.set("a.ts", "let a = 1");
+    await useStudio.getState().openFile("a.ts");
+    const view = edit("a.ts", "let a = 1", 0);
+    await waitFor(() => expect(sent("textDocument/didOpen")).toHaveLength(1));
+    const raw = { range: range(0, 4, 5), severity: 1, message: "Unused", code: 6133, data: { x: 1 } };
+    onMessage({ id: nextId, message: JSON.stringify({ method: "textDocument/publishDiagnostics", params: { uri: uri("a.ts"), diagnostics: [raw] } }) });
+    render(<FixesDialog />);
+    const change = (newText: string) => ({ changes: { [uri("a.ts")]: [{ range: range(0, 0, 9), newText }] } });
+    answers["textDocument/codeAction"] = [
+      { title: "Organize", command: "organize", arguments: ["a"] },
+      { title: "Not now", disabled: { reason: "x" } },
+      { title: "Remove it", kind: "quickfix", data: 7 },
+    ];
+    answers["codeAction/resolve"] = { title: "Remove it", edit: change("") };
+    const press = (key: string, more: object) => runScopeHandlers(view, new KeyboardEvent("keydown", { key, ...more }), "editor");
+    press(".", { ctrlKey: true });
+    const list = await screen.findByRole("list", { name: "What can be done" });
+    expect([...list.querySelectorAll("button")].map((b) => b.textContent!.trim())).toEqual(["Remove it", "Organize", "Ask the assistant to fix it"]);
+    // Asked about the problem itself, though the cursor is elsewhere on its line.
+    expect(sent("textDocument/codeAction")[0]!.params).toMatchObject({ range: range(0, 4, 5), context: { diagnostics: [raw] } });
+    fireEvent.click(screen.getByRole("button", { name: "Remove it" }));
+    const text = () => useStudio.getState().tabs[0]!.content;
+    await waitFor(() => expect(text()).toBe(""));
+
+    // A server may change files only while a command the user chose is running.
+    const push = (id: number) => onMessage({ id: nextId, message: JSON.stringify({ id, method: "workspace/applyEdit", params: { edit: change("organized") } }) });
+    push(900);
+    await waitFor(() => expect(received.find((m) => m.id === 900)?.result).toEqual({ applied: false }));
+    act(() => useStudio.getState().setContent("a.ts", "let a = 1"));
+    whenAsked["workspace/executeCommand"] = async () => {
+      push(901);
+      await waitFor(() => expect(received.find((m) => m.id === 901)?.result).toEqual({ applied: true }));
+    };
+    press(".", { ctrlKey: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Organize" }));
+    await waitFor(() => expect(text()).toBe("organized"));
+
+    answers["textDocument/formatting"] = [{ range: range(0, 9, 9), newText: ";" }];
+    press("F", { shiftKey: true, altKey: true, keyCode: 70 });
+    await waitFor(() => expect(view.state.doc.toString()).toBe("let a = 1;"));
+  });
+
   it("says what is missing, looks again when asked, and recovers after a crash", async () => {
     installed = [];
     useStudio.setState({ activePath: "a.ts" });
@@ -254,6 +303,31 @@ describe.skipIf(!process.env.LSP_BIN)("with real servers", () => {
     const { rename } = await import("./intelligence");
     expect((await rename(a, { line: 1, character: pos - textA.indexOf("\n") - 1 }, "total")).files).toBe(2);
     expect(useStudio.getState().tabs.find((t) => t.path === b)!.content).toContain("total(a");
+    enterFolder(null);
+    rmSync(cwd, { recursive: true, force: true });
+  }, 60_000);
+
+  it("typescript adds a missing import, tidies imports, and formats", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "pexveth-lsp-"));
+    const files = { "tsconfig.json": '{"compilerOptions":{"strict":true}}', "b.ts": "export function sum(a: number, b: number) {\n  return a + b;\n}\nexport const other = 1;\n", "c.ts": 'import { other } from "./b";\nconst x   =   sum(1,2);\nconsole.log(x);\n' };
+    for (const [p, t] of Object.entries(files)) {
+      writeFileSync(join(cwd, p), t);
+      disk.set(p, t);
+    }
+    real = { command: join(process.env.LSP_BIN!, "typescript-language-server"), args: ["--stdio"], cwd };
+    useStudio.setState({ root: { path: cwd, name: "x", trusted: true } });
+    await useStudio.getState().openFile("c.ts");
+    const text = () => useStudio.getState().tabs[0]!.content;
+    const view = edit("c.ts", files["c.ts"], files["c.ts"].indexOf("const"));
+    await waitFor(() => expect(useCode.getState().problems["c.ts"]?.some((p) => /sum/.test(p.message))).toBe(true), { timeout: 30_000 });
+    await format(view, "c.ts");
+    expect(view.state.doc.toString()).toContain("const x = sum(1, 2);");
+    act(() => useStudio.getState().setContent("c.ts", view.state.doc.toString()));
+    await waitFor(() => expect(useCode.getState().problems["c.ts"]?.some((p) => /sum/.test(p.message))).toBe(true), { timeout: 10_000 });
+    await askFixes(view, "c.ts", view.state.doc.toString().indexOf("const"));
+    const { actions } = useFixes.getState().open!;
+    await applyAction("c.ts", actions.find((a) => /import/i.test(a.title))!);
+    expect(text()).toContain("import { other, sum }");
     enterFolder(null);
     rmSync(cwd, { recursive: true, force: true });
   }, 60_000);

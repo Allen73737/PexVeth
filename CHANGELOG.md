@@ -5,6 +5,12 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (quick fixes and tidying in Studio)
+- `Ctrl+.` in the editor offers what can be done about a problem or a piece of code: add a missing import, remove what
+  isn't used, extract a function and more, from the language's own server. Changes appear unsaved, all or none.
+- Any problem can go straight to the assistant, or all errors at once from **Code** at the bottom.
+- `Shift+Alt+F` tidies the file, keeping its indentation, where the language's server can.
+
 ### Fixed (error underlines in Studio)
 - Errors found by a language server were listed at the bottom but never underlined in the code: two versions of the
   editor library were installed, and one didn't know about the other's marks.

@@ -1242,6 +1242,16 @@ button.studio-bar__item:hover,
   background: var(--pv-accent-subtle);
   color: var(--pv-text);
 }
+.fixes {
+  max-height: 320px;
+}
+.fixes svg {
+  vertical-align: -2px;
+}
+.cm-diagnosticAction {
+  background-color: var(--pv-accent-subtle);
+  color: var(--pv-text);
+}
 .assistant__files {
   overflow-y: auto;
   max-height: 200px;

@@ -20,6 +20,8 @@ export interface Problem {
   range: Range;
   severity: "error" | "warning" | "info";
   message: string;
+  /** As the server sent it, to ask for fixes with. */
+  raw?: object;
 }
 export interface Place {
   /** Relative to the folder, or null when it is outside it. */
@@ -113,6 +115,7 @@ export class LanguageClient {
   private capabilities: Record<string, unknown> = {};
   readonly ready: Promise<void>;
   dead = false;
+  private applying: ((edit: Edit) => Promise<boolean>) | null = null;
 
   constructor(
     readonly root: string,
@@ -147,6 +150,12 @@ export class LanguageClient {
             definition: { linkSupport: true },
             references: {},
             rename: {},
+            formatting: {},
+            codeAction: {
+              codeActionLiteralSupport: { codeActionKind: { valueSet: ["quickfix", "refactor", "source"] } },
+              dataSupport: true,
+              resolveSupport: { properties: ["edit"] },
+            },
             completion: { completionItem: { snippetSupport: false, insertReplaceSupport: false, documentationFormat: ["plaintext"] } },
           },
         },
@@ -161,7 +170,7 @@ export class LanguageClient {
     }
   }
 
-  can(what: "hover" | "definition" | "references" | "rename" | "completion"): boolean {
+  can(what: "hover" | "definition" | "references" | "rename" | "completion" | "codeAction" | "documentFormatting"): boolean {
     return !this.dead && !!this.capabilities[`${what}Provider`];
   }
   get triggers(): string[] {
@@ -219,6 +228,34 @@ export class LanguageClient {
     return (await this.ask(`textDocument/${method}`, { textDocument: { uri: toUri(this.root, path) }, position, ...more })) as T | null;
   }
 
+  /** The edit of an action the user chose. Some servers work it out only now. */
+  async resolve(action: Action): Promise<Action> {
+    const lazy = !action.edit && typeof action.command !== "string" && (this.capabilities.codeActionProvider as { resolveProvider?: boolean }).resolveProvider;
+    return lazy ? ((await this.ask("codeAction/resolve", action)) as Action) : action;
+  }
+
+  /** Carries out a server's own command. Only while it runs may the server change files, through `apply`. */
+  async execute(command: { command: string; arguments?: unknown[] }, apply: (edit: Edit) => Promise<void>): Promise<void> {
+    let failed: unknown;
+    this.applying = async (edit) => {
+      try {
+        await apply(edit);
+        return true;
+      } catch (err) {
+        failed = err;
+        return false;
+      }
+    };
+    try {
+      await this.ask("workspace/executeCommand", { command: command.command, arguments: command.arguments ?? [] });
+    } catch (err) {
+      failed ??= err;
+    } finally {
+      this.applying = null;
+    }
+    if (failed) throw failed;
+  }
+
   // messages
 
   private post(message: object): Promise<unknown> {
@@ -256,6 +293,11 @@ export class LanguageClient {
       if (m.error) w?.reject(new Error(m.error.message));
       else w?.resolve(m.result ?? null);
     } else if (m.id !== undefined) {
+      if (m.method === "workspace/applyEdit" && this.applying) {
+        const { id } = m;
+        void this.applying((m.params as { edit: Edit }).edit).then((applied) => this.post({ id, result: { applied } }));
+        return;
+      }
       // It asks us something. Settings are its own defaults, and it may not change files by itself.
       const result = m.method === "workspace/configuration" ? (m.params?.items as unknown[]).map(() => null) : m.method === "workspace/applyEdit" ? { applied: false } : null;
       void this.post({ id: m.id, result });
@@ -263,7 +305,7 @@ export class LanguageClient {
       const { uri, diagnostics } = m.params as { uri: string; diagnostics: { range: Range; severity?: number; message: string }[] };
       const path = fromUri(this.root, uri);
       if (path === null || current !== this.root) return;
-      const list = diagnostics.slice(0, 500).map((d): Problem => ({ range: d.range, severity: SEVERITY[d.severity ?? 1] ?? "info", message: d.message }));
+      const list = diagnostics.slice(0, 500).map((d): Problem => ({ range: d.range, severity: SEVERITY[d.severity ?? 1] ?? "info", message: d.message, raw: d }));
       useCode.setState((s) => {
         const { [path]: _old, ...rest } = s.problems;
         return { problems: list.length ? { ...rest, [path]: list } : rest };
@@ -363,7 +405,17 @@ export function placesOf(root: string, answer: Location | Location[] | null): Pl
   });
 }
 
-type Edit = { changes?: Record<string, TextEdit[]>; documentChanges?: ({ textDocument: { uri: string }; edits: TextEdit[] } | { kind: string })[] };
+/** Something a server offers to do about a place in the code. */
+export interface Action {
+  title: string;
+  kind?: string;
+  edit?: Edit;
+  /** Older servers send the command itself, with its name here. */
+  command?: string | { command: string; arguments?: unknown[] };
+  arguments?: unknown[];
+  disabled?: object;
+}
+export type Edit = { changes?: Record<string, TextEdit[]>; documentChanges?: ({ textDocument: { uri: string }; edits: TextEdit[] } | { kind: string })[] };
 /** The edits of each file. Null if any part can't be done from here, because half a rename breaks code. */
 export function editsOf(root: string, edit: Edit | null): Map<string, TextEdit[]> | null {
   const out = new Map<string, TextEdit[]>();
