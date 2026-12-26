@@ -106,3 +106,42 @@ test("a meeting is written down, summed up and found again", async ({ page }) =>
   await page.getByRole("list", { name: "Results" }).getByRole("button", { name: "Launch" }).click();
   await expect(page.getByRole("article", { name: "Launch" })).toBeVisible();
 });
+
+test("previews run what a model wrote, cut off from the app and the internet", async ({ page, problems }) => {
+  await firstRun(page);
+  const box = page.getByRole("textbox", { name: "Message", exact: true });
+  const say = async (lang: string, code: string) => {
+    await page.getByRole("button", { name: "New chat" }).first().click();
+    await box.fill(`here\n\`\`\`${lang}\n${code}\n\`\`\``);
+    await box.press("Enter");
+    await page.getByRole("button", { name: "Open in Canvas" }).last().click();
+  };
+
+  await say("tsx", `import { useState } from "react";\nexport default function Counter() {\n  const [n, setN] = useState<number>(0);\n  return <button onClick={() => setN(n + 1)}>Pressed {n}</button>;\n}`);
+  const component = page.frameLocator('iframe[title="Component preview"]');
+  await component.getByRole("button", { name: "Pressed 0" }).click();
+  await expect(component.getByRole("button", { name: "Pressed 1" })).toBeVisible();
+  // The stand-in model repeats what it was sent.
+  await page.getByLabel("What to change").fill("make it blue");
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await expect(page.getByText("sent it back unchanged")).toBeVisible();
+  await page.getByRole("button", { name: "Close Canvas" }).click();
+
+  await say("mermaid", "graph TD\n  A[Order] --> B[Paid]");
+  await expect(page.frameLocator('iframe[title="Diagram preview"]').locator("svg").getByText("Order")).toBeVisible();
+  await page.getByRole("button", { name: "Close Canvas" }).click();
+
+  expect(problems).toEqual([]);
+  await say(
+    "html",
+    `<p id="o">waiting</p><script>
+let seen = []; try { localStorage.x = 1; seen.push("storage"); } catch {} try { parent.document.title; seen.push("app"); } catch {}
+fetch("${ENGINE}/health", { mode: "no-cors" }).then(() => seen.push("engine")).catch(() => {}).then(() => { document.getElementById("o").textContent = "reached: " + (seen.join() || "nothing"); undefinedThing(); });
+</script>`,
+  );
+  await expect(page.frameLocator('iframe[title="HTML preview"]').getByText("reached: nothing")).toBeVisible();
+  await expect(page.getByText("undefinedThing is not defined")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Allow for this preview" })).toBeVisible();
+  // The refusals and the mistake above are the point of this page.
+  problems.length = 0;
+});

@@ -40,6 +40,8 @@ export const API_PATHS = {
   models: "/v1/models",
   embeddingModels: "/v1/models/embeddings",
   chatStream: "/v1/chat/stream",
+  /** The isolated page previews run in. */
+  preview: "/preview",
   completeCode: "/v1/code/complete",
   chatCompare: "/v1/chat/compare",
   chatCouncil: "/v1/chat/council",

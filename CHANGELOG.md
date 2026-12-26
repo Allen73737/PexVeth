@@ -5,6 +5,17 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (Canvas that runs, draws and changes)
+- Canvas now runs React components and draws Mermaid diagrams, besides web pages, pictures and formatted text. So does
+  **Preview** on code in a chat.
+- Say what to change and Canvas makes a new version; step back and forth between versions. If something fails, it
+  shows the error with **Fix it**.
+- Previews are offline. If one wants something from the internet it says what, and you can allow it that once.
+
+### Fixed (previews and Canvas in the installed app)
+- Pages shown in Canvas couldn't run their scripts in the installed app, whose rules forbid them; buttons did nothing.
+- The chat no longer runs into Canvas beside it, and the message box stays usable there.
+
 ### Added (quick fixes and tidying in Studio)
 - `Ctrl+.` in the editor offers what can be done about a problem or a piece of code: add a missing import, remove what
   isn't used, extract a function and more, from the language's own server. Changes appear unsaved, all or none.

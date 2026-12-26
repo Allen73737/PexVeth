@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Check, Code2, Copy, Eye, PanelRightOpen } from "lucide-react";
+import { Preview } from "./Preview";
+import { previewKind } from "./preview-page";
 import { useChat } from "./store";
 
 /**
@@ -131,11 +133,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
   const [preview, setPreview] = useState(false);
   const normalized = lang.trim().toLowerCase();
-  const previewable = normalized === "html" || normalized === "htm" || normalized === "svg";
-  const srcDoc =
-    normalized === "svg"
-      ? `<!doctype html><html><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#121412;color:#f5f5f0">${code}</body></html>`
-      : code;
+  const kind = previewKind(lang);
 
   const copy = () => {
     void navigator.clipboard?.writeText(code).then(() => {
@@ -148,7 +146,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
       <div className="md-code__bar">
         <span>{lang || "text"}</span>
         <div className="md-code__actions">
-          {previewable && (
+          {kind && (
             <button type="button" className="md-code__copy" onClick={() => setPreview((v) => !v)} aria-pressed={preview}>
               {preview ? <Code2 size={13} strokeWidth={1.75} /> : <Eye size={13} strokeWidth={1.75} />}
               {preview ? "Code" : "Preview"}
@@ -164,8 +162,10 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
           </button>
         </div>
       </div>
-      {preview ? (
-        <iframe className="md-code__preview" sandbox="allow-scripts" srcDoc={srcDoc} title={`${normalized.toUpperCase()} preview`} />
+      {preview && kind ? (
+        <div className="md-code__preview">
+          <Preview kind={kind} code={code} fit />
+        </div>
       ) : (
         <pre>
           <code>{code}</code>

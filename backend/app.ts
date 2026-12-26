@@ -40,6 +40,7 @@ import { registerWorkflowRoutes } from "./api/routes/workflows";
 import { registerKnowledgeRoutes } from "./api/routes/knowledge";
 import { registerTunnelRoutes } from "./api/routes/tunnel";
 import { registerDeviceSyncRoutes } from "./api/routes/device-sync";
+import { registerPreviewRoutes } from "./api/routes/preview";
 import { registerCompanionWebRoutes } from "./api/routes/companion-web";
 import { DeviceSyncService } from "./services/sync/device-sync";
 import { SyncService } from "./services/sync/service";
@@ -209,6 +210,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   const deviceSync = new DeviceSyncService(database.db);
   registerDeviceSyncRoutes(app, { auth, deviceSync });
   registerCompanionWebRoutes(app);
+  registerPreviewRoutes(app, config.CORS_ORIGINS);
   if (sync.available && config.NODE_ENV !== "test") {
     const every = setInterval(() => {
       void sync.owners().then(async (owners) => {

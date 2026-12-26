@@ -58,7 +58,7 @@ interface ChatState {
   useMemory: boolean;
   setUseMemory: (on: boolean) => void;
   /** Active artifact open in the side-by-side Live Canvas (transient). */
-  canvas: { lang: string; code: string } | null;
+  canvas: { lang: string; code: string; id: number } | null;
   setCanvas: (canvas: { lang: string; code: string } | null) => void;
   /** Optional reasoning depth hint for thinking models. */
   reasoningEffort: ReasoningEffort | undefined;
@@ -98,7 +98,7 @@ export const useChat = create<ChatState>()(
       useMemory: true,
       setUseMemory: (useMemory) => set({ useMemory }),
       canvas: null,
-      setCanvas: (canvas) => set({ canvas }),
+      setCanvas: (canvas) => set((s) => ({ canvas: canvas && { ...canvas, id: (s.canvas?.id ?? 0) + 1 } })),
       reasoningEffort: undefined,
       setReasoningEffort: (reasoningEffort) => set({ reasoningEffort }),
       sidebarWidth: 300,

@@ -518,3 +518,11 @@ works is handed over at the next step. Commands still running after five minutes
 A fix the user picks is applied to open tabs, unsaved, all files or none. Some servers do their work through a command
 and ask PexVeth to change files; that is refused except while a command the user has just chosen is running. Problems
 are sent back with the positions the editor tracked while typing, not those the server last reported.
+
+### D-055 · 2026-12-26 · Accepted: Previews run in a page served by the engine
+The app forbids inline scripts, and a frame made inside it (`srcdoc`) inherits that, so previews never ran in the
+installed app. Loosening the app's own rules was no option. The engine serves an empty page at `/preview` with rules
+of its own: no origin, no storage, no connections; the app hands it the page by message. `frame-src` in the app's
+rules keeps that frame on the engine's address. With the user's click, one preview may load from https addresses,
+never from this PC. Mermaid and React are handed over as text and run only in there, not in the app. The browser tests
+now run under the installed app's rules, so the next such surprise shows up in a test.

@@ -522,7 +522,7 @@ function ChatView() {
   return (
     <div className="chat-split">
       {mainChat}
-      <CanvasPane key={`${canvas.lang}:${canvas.code.length}`} artifact={canvas} onClose={() => setCanvas(null)} />
+      <CanvasPane key={canvas.id} artifact={canvas} onClose={() => setCanvas(null)} />
     </div>
   );
 }

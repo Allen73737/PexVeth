@@ -3,13 +3,13 @@ import { describe, expect, it } from "vitest";
 import { Markdown } from "./Markdown";
 
 describe("Markdown interactive previews", () => {
-  it("renders a sandboxed iframe preview toggle for HTML and SVG code blocks", () => {
+  it("renders a sandboxed iframe preview toggle for HTML and SVG code blocks", async () => {
     render(<Markdown text={"```html\n<h1>Hello Preview</h1>\n```"} />);
     const btn = screen.getByRole("button", { name: "Preview" });
     fireEvent.click(btn);
-    const frame = screen.getByTitle("HTML preview") as HTMLIFrameElement;
+    const frame = await screen.findByTitle<HTMLIFrameElement>("HTML preview");
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
-    expect(frame.getAttribute("srcdoc")).toContain("<h1>Hello Preview</h1>");
+    expect(frame.getAttribute("src")).toContain("/preview");
     fireEvent.click(screen.getByRole("button", { name: "Code" }));
     expect(screen.queryByTitle("HTML preview")).toBeNull();
   });

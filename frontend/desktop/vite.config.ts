@@ -12,6 +12,8 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
     host: "localhost",
+    // End-to-end tests hold the page to the installed app's rules.
+    ...(process.env.E2E_PAGE_RULES ? { headers: { "Content-Security-Policy": process.env.E2E_PAGE_RULES } } : {}),
     watch: { ignored: ["**/src-tauri/**"] },
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
