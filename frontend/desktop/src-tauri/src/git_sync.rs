@@ -251,6 +251,8 @@ mod tests {
     fn set_up(cwd: &Path) {
         git(cwd, &["config", "user.email", "t@example.com"]).unwrap();
         git(cwd, &["config", "user.name", "T"]).unwrap();
+        // Git for Windows would otherwise check files out with other line endings than were written.
+        git(cwd, &["config", "core.autocrlf", "false"]).unwrap();
     }
     fn write(dir: &Path, name: &str, text: &str) {
         std::fs::write(dir.join(name), text).unwrap();
@@ -285,7 +287,7 @@ mod tests {
         git_push(&a).unwrap();
         assert_eq!(git_remote(&a).unwrap().upstream.as_deref(), Some("origin/main"));
 
-        git(dir.path(), &["clone", "-q", "server.git", "b"]).unwrap();
+        git(dir.path(), &["clone", "-q", "-c", "core.autocrlf=false", "server.git", "b"]).unwrap();
         set_up(&b);
         commit(&b, "f.txt", "two\n");
         assert_eq!(git_remote(&b).unwrap().ahead, 1);
