@@ -17,6 +17,7 @@ use crate::engine::{Engine, EngineError, EngineStatus};
 use crate::git_sync::{self, GitRemote, Worktree};
 use crate::logs::Logs;
 use crate::local_db::{DbError, LocalDb, StudioCheckpoint};
+use crate::lsp::{self, LanguageServers};
 use crate::pty::{self, Terminals};
 use crate::runner::{self, GitStatus, Runner, RunnerError};
 use crate::workspace::{self, DirEntry, FileContent, SearchMatch, WorkspaceError, WorkspaceRoot};
@@ -26,6 +27,7 @@ pub struct AppState {
     pub engine: Engine,
     pub runner: Runner,
     pub terminals: Terminals,
+    pub languages: LanguageServers,
 }
 
 /// Settings under this prefix are written only by Rust (workspace grants, trust).
@@ -663,6 +665,46 @@ pub async fn pty_close(app: AppHandle, id: u32) -> Result<(), CommandError> {
 pub async fn pty_close_all(app: AppHandle) -> Result<(), CommandError> {
     blocking(app, |state| {
         state.terminals.close_all();
+        Ok(())
+    })
+    .await
+}
+
+// Code intelligence (lsp.rs).
+
+#[tauri::command]
+pub async fn lsp_installed(app: AppHandle, root: String) -> Result<Vec<&'static str>, CommandError> {
+    blocking(app, move |state| Ok(lsp::installed(&workspace::trusted_root(&*db_lock(state)?, &root)?))).await
+}
+
+#[tauri::command]
+pub async fn lsp_start(app: AppHandle, root: String, server: String) -> Result<u32, CommandError> {
+    blocking(app.clone(), move |state| {
+        let cwd = workspace::trusted_root(&*db_lock(state)?, &root)?;
+        Ok(state.languages.start(app, &cwd, &server)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn lsp_send(app: AppHandle, id: u32, message: String) -> Result<(), CommandError> {
+    blocking(app, move |state| Ok(state.languages.send(id, &message)?)).await
+}
+
+#[tauri::command]
+pub async fn lsp_stop(app: AppHandle, id: u32) -> Result<(), CommandError> {
+    blocking(app, move |state| {
+        state.languages.stop(id);
+        Ok(())
+    })
+    .await
+}
+
+/// The page starts with none, so any left from before a reload are ended.
+#[tauri::command]
+pub async fn lsp_stop_all(app: AppHandle) -> Result<(), CommandError> {
+    blocking(app, |state| {
+        state.languages.stop_all();
         Ok(())
     })
     .await

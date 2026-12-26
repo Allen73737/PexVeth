@@ -9,6 +9,7 @@ mod git_sync;
 mod local_db;
 mod logs;
 mod picture;
+mod lsp;
 mod pty;
 mod runner;
 mod update;
@@ -74,7 +75,7 @@ pub fn run() {
                 point_at: Box::new(move |x, y| companion::point_at(&mover, x, y)),
                 confirm: Box::new(move |what| commands::confirm_action(&asker, what)),
             }));
-            app.manage(AppState { db: Mutex::new(db), engine, runner: runner::Runner::default(), terminals: pty::Terminals::default() });
+            app.manage(AppState { db: Mutex::new(db), engine, runner: runner::Runner::default(), terminals: pty::Terminals::default(), languages: lsp::LanguageServers::default() });
             app.manage(background::Quitting::default());
             background::set_up(app.handle())?;
             // Start the local engine off the main thread so the window paints immediately.
@@ -141,6 +142,11 @@ pub fn run() {
             commands::pty_resize,
             commands::pty_close,
             commands::pty_close_all,
+            commands::lsp_installed,
+            commands::lsp_start,
+            commands::lsp_send,
+            commands::lsp_stop,
+            commands::lsp_stop_all,
             commands::open_release_page,
             commands::log_write,
             commands::logs_read,
@@ -178,6 +184,7 @@ pub fn run() {
             let state = handle.state::<AppState>();
             state.runner.kill_all();
             state.terminals.close_all();
+            state.languages.stop_all();
             state.engine.stop();
             handle.state::<logs::Logs>().closed();
         }

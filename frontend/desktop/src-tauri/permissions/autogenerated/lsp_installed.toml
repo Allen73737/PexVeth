@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-lsp-installed"
+description = "Enables the lsp_installed command without any pre-configured scope."
+commands.allow = ["lsp_installed"]
+
+[[permission]]
+identifier = "deny-lsp-installed"
+description = "Denies the lsp_installed command without any pre-configured scope."
+commands.deny = ["lsp_installed"]

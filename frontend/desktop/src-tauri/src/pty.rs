@@ -58,7 +58,7 @@ pub struct Exit {
     code: u32,
 }
 
-fn find_on_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     let names: &[&str] = if cfg!(windows) { &[".exe", ".cmd", ".bat"] } else { &[""] };
     std::env::split_paths(&path).flat_map(|dir| names.iter().map(move |ext| dir.join(format!("{name}{ext}")))).find(|p| p.is_file())

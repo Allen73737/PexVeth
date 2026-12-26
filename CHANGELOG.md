@@ -5,6 +5,12 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (code intelligence)
+- Studio understands TypeScript, JavaScript, Python, Rust, Go, C and C++ through their language servers, if you
+  have them installed: errors as you type, help when you point at a name, better completion, **F12** or Ctrl+click
+  to a definition, **Shift+F12** for every use, and **F2** to rename everywhere. A rename opens every changed file
+  unsaved, so you look before saving. **Code** in the bottom bar lists problems and says how to install a server.
+
 ### Added (a browser for agents, and teaching by showing)
 - Agents can have a **Browser** tool: a separate Edge or Chrome window with a profile of its own, where they
   read pages, follow links, search and fill in forms. They ask before each new site and before every button,

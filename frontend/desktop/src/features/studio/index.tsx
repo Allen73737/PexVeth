@@ -5,6 +5,7 @@ import { Button, IconButton, Kbd, SplitPane, Spinner } from "@pexveth/shared-ui"
 import { isNative } from "../../services/native";
 import { notify } from "../../stores/notifications";
 import { Assistant } from "./Assistant";
+import { CodeMenu, RenameDialog, UsesPanel } from "./CodeMenu";
 import { CompletionMenu } from "./CompletionMenu";
 import { FileTree } from "./FileTree";
 import { GitPanel } from "./GitPanel";
@@ -179,6 +180,7 @@ function StudioShell({ root }: { root: WorkspaceRoot }) {
   const center = (
     <div className="studio-center">
       <EditorArea onSelection={setSelection} requestClose={requestClose} />
+      <UsesPanel />
       {terminalOpen && <TerminalPanel />}
       <div className="studio-bar">
         <button type="button" className="studio-bar__item" onClick={() => setQuickOpen(true)}>
@@ -187,6 +189,7 @@ function StudioShell({ root }: { root: WorkspaceRoot }) {
         <button type="button" className="studio-bar__item" aria-pressed={terminalOpen} onClick={() => useStudio.getState().setTerminalOpen(!terminalOpen)}>
           <TerminalSquare size={13} strokeWidth={1.6} aria-hidden /> Terminal <Kbd keys="Ctrl+`" />
         </button>
+        <CodeMenu />
         <CompletionMenu />
         <span className="studio-bar__spacer" />
         {tabs.some(isDirty) && <span className="studio-bar__item studio-bar__item--warn">{tabs.filter(isDirty).length} unsaved</span>}
@@ -216,6 +219,7 @@ function StudioShell({ root }: { root: WorkspaceRoot }) {
         </SplitPane>
       </SplitPane>
       <QuickOpen open={quickOpen} onClose={() => setQuickOpen(false)} />
+      <RenameDialog />
       <UnsavedDialog path={closing} onDone={() => setClosing(null)} />
     </div>
   );
