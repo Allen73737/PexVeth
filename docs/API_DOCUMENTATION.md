@@ -267,6 +267,12 @@ guessed. `/v1/usage` totals add `costUsd` and `requestsWithoutCost` the same way
 per message. Start a chat with `POST /v1/conversations { agentId }`. Replies in that chat use the agent's
 model and tools; `model` and `tools` in the reply request are ignored.
 
+### Pictures (D-045)
+
+`GET /v1/pictures/makers` lists what can make pictures now. `POST /v1/conversations/:id/picture { prompt, maker, shape?, source? }`
+adds the request and the picture to the chat (201). `source` is a data: URL to change, for makers with `edits`.
+If no picture was made, nothing is stored.
+
 ### Computer use (D-019) and voice (D-020)
 
 An agent whose `tools` include `computer` is offered `use_computer` when the reply request has
@@ -388,6 +394,7 @@ Works with OpenAI SDKs by setting `baseURL` and `apiKey`.
 | `GET /openai/v1/models` | `pexveth/auto` plus every model the key may use (`provider:model` ids) |
 | `POST /openai/v1/chat/completions` | Plain or `stream: true` (SSE chunks ending in `data: [DONE]`; usage chunk when `stream_options.include_usage`) |
 | `POST /openai/v1/embeddings` | `{ model, input: string \| string[] (≤ 2,048), dimensions?, encoding_format? }`. Needs an exact embedding model from `/models`: vectors from different models can't be compared, so there is no `auto` and no fallback |
+| `POST /openai/v1/images/generations` | `{ model, prompt, size? }`. Name the maker exactly (`GET /v1/pictures/makers`), such as `cloudflare:@cf/black-forest-labs/flux-1-schnell`. `size` chooses the nearest of square, wide or tall. Returns one picture as `b64_json`. Makers that aren't on this PC need a key that allows paid models |
 
 Request fields: **honoured** `model`, `messages` (roles `system`, `developer`,
 `user`, `assistant`, `tool`; string or text-part content; assistant `tool_calls`;

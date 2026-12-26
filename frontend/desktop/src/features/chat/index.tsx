@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { create } from "zustand";
 import {
   AlertTriangle,
   ArrowUp,
@@ -21,6 +22,7 @@ import {
   MessagesSquare,
   Mic,
   MicOff,
+  Palette,
   Paperclip,
   PictureInPicture2,
   Pencil,
@@ -40,7 +42,7 @@ import {
   X,
 } from "lucide-react";
 import type { Agent, ConversationDetail, ConversationSummary, StoredMessage } from "@pexveth/api-contracts";
-import { Button, EmptyState, IconButton, Spinner, SplitPane } from "@pexveth/shared-ui";
+import { Button, EmptyState, IconButton, Spinner, SplitPane, cx } from "@pexveth/shared-ui";
 import { notify } from "../../stores/notifications";
 import { useSession } from "../../stores/session";
 import { AuthDialog } from "../account/AuthDialog";
@@ -61,6 +63,7 @@ import { CompareView } from "./Compare";
 import { CouncilView } from "./Council";
 import { CanvasPane } from "./CanvasPane";
 import { CHAT_IMAGES_MAX, isSupportedImage, readImage } from "./images";
+import { makePicture, PictureBar, savePicture, usePicture, usePictureMakers } from "./Picture";
 import { isDeclined, ToolCards, type ToolCardData } from "./ToolCards";
 import { conversationToMarkdown, exportFileName } from "./export";
 import { useChat } from "./store";
@@ -773,6 +776,7 @@ function MessageItem({
           <Markdown text={cited(message.content, message.citations)} />
         </div>
       )}
+      {message.images?.length ? <MessageImages images={message.images} made /> : null}
       {!!message.citations?.length && <Sources citations={message.citations} />}
       {message.status === "error" && (
         <p className="msg__error" role="status">
@@ -866,9 +870,49 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
     // Runs when a starter replaces the draft from outside the textarea.
   }, [text]);
 
+  const picture = usePicture();
+  const makers = usePictureMakers(picture.on && !agent);
+  const maker = makers.data?.find((m) => m.id === picture.maker) ?? makers.data?.[0];
+  const [drawing, setDrawing] = useState<AbortController | null>(null);
+  useEffect(() => () => drawing?.abort(), [drawing]);
+  useEffect(
+    () =>
+      useImageToChange.subscribe(({ src }) => {
+        if (!src) return;
+        setImages([src]);
+        usePicture.getState().set({ on: true });
+        useImageToChange.setState({ src: null });
+        area.current?.focus();
+      }),
+    [],
+  );
+
+  /** The words stay in the box until there is a picture, so nothing is lost if it fails or is stopped. */
+  async function draw(prompt: string) {
+    if (!maker || !prompt) return;
+    const id = await ensureChat();
+    if (!id) return;
+    const controller = new AbortController();
+    setDrawing(controller);
+    try {
+      await makePicture(id, prompt, { maker: maker.id, shape: maker.shapes ? picture.shape : "square", ...(images[0] ? { source: images[0] } : {}), signal: controller.signal });
+      setText("");
+      setImages([]);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: chatKeys.detail(id) }), queryClient.invalidateQueries({ queryKey: chatKeys.list })]);
+    } catch (err) {
+      if (!controller.signal.aborted) notify({ tone: "error", title: "No picture was made", description: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setDrawing(null);
+    }
+  }
+
   async function send(e?: FormEvent) {
     e?.preventDefault();
     const typed = text.trim();
+    if (picture.on && !agent) {
+      if (!drawing && !streaming && !starting) await draw(typed);
+      return;
+    }
     if ((!typed && attachments.length === 0 && images.length === 0) || streaming || starting) return;
     const content = attachments.length ? composeMessage(typed || "Please review the attached file.", attachments) : typed;
     const id = await ensureChat();
@@ -916,7 +960,8 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
     }
   };
 
-  const busy = !!streaming || starting || awaitingApproval;
+  const drawMode = picture.on && !agent;
+  const busy = !!streaming || starting || awaitingApproval || !!drawing;
   return (
     <form className="composer" onSubmit={(e) => void send(e)}>
       {images.length > 0 && (
@@ -949,6 +994,12 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
           ))}
         </ul>
       )}
+      {drawMode && <PictureBar hasSource={images.length > 0} />}
+      {drawing && (
+        <p className="composer__notice composer__notice--calm" role="status">
+          Making your picture. This can take a few minutes on this PC.
+        </p>
+      )}
       <div className="composer__box">
         <input ref={picker} type="file" multiple hidden onChange={(e) => void attach(e.target.files)} />
         <IconButton label="Attach files or images" className="composer__attach" disabled={busy} onClick={() => picker.current?.click()}>
@@ -969,16 +1020,28 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
           }}
         />
         <SkillPicker disabled={busy} />
-        {!agent && <ToolsToggle />}
-        {!agent && <ResearchToggle />}
-        {!agent && <DeepResearchToggle />}
-        {!agent && <VerifyToggle />}
-        {!agent && <EffortSelect />}
+        {!agent && (
+          <button
+            type="button"
+            className="composer__tools"
+            aria-pressed={picture.on}
+            title={picture.on ? "Picture on: your next message describes a picture to make" : "Make a picture from words"}
+            disabled={!!drawing}
+            onClick={() => picture.set({ on: !picture.on })}
+          >
+            <Palette size={14} strokeWidth={1.75} aria-hidden /> Picture
+          </button>
+        )}
+        {!agent && !drawMode && <ToolsToggle />}
+        {!agent && !drawMode && <ResearchToggle />}
+        {!agent && !drawMode && <DeepResearchToggle />}
+        {!agent && !drawMode && <VerifyToggle />}
+        {!agent && !drawMode && <EffortSelect />}
         <textarea
           ref={area}
           className="composer__input"
           rows={1}
-          placeholder={`Message ${agent?.name ?? "PexVeth"}`}
+          placeholder={drawMode ? "Describe the picture" : `Message ${agent?.name ?? "PexVeth"}`}
           aria-label="Message"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -1001,12 +1064,12 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
         >
           {voice === "off" ? <Mic size={16} strokeWidth={1.75} /> : <MicOff size={16} strokeWidth={1.75} />}
         </IconButton>
-        {streaming ? (
-          <IconButton label="Stop generating" className="composer__send composer__send--stop" onClick={() => streaming.controller.abort()}>
+        {streaming || drawing ? (
+          <IconButton label="Stop generating" className="composer__send composer__send--stop" onClick={() => (streaming?.controller ?? drawing)?.abort()}>
             <Square size={13} fill="currentColor" />
           </IconButton>
         ) : (
-          <IconButton label="Send message" type="submit" className="composer__send" disabled={(!text.trim() && attachments.length === 0 && images.length === 0) || busy}>
+          <IconButton label="Send message" type="submit" className="composer__send" disabled={(drawMode ? !text.trim() || !maker : !text.trim() && attachments.length === 0 && images.length === 0) || busy}>
             <ArrowUp size={16} strokeWidth={2} />
           </IconButton>
         )}
@@ -1232,18 +1295,31 @@ function Sources({ citations }: { citations: NonNullable<Citations> }) {
   );
 }
 
-/** Thumbnails of a message's images; click one to see it full size. */
-function MessageImages({ images }: { images: string[] }) {
+/** Hands a finished picture to the message box, to be changed. */
+const useImageToChange = create<{ src: string | null }>()(() => ({ src: null }));
+
+/** Thumbnails of a message's images; click one to see it full size. `made` ones can be saved and changed. */
+function MessageImages({ images, made = false }: { images: string[]; made?: boolean }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <>
-      <div className="msg__images">
+      <div className={cx("msg__images", made && "msg__images--made")}>
         {images.map((src, i) => (
           <button key={i} type="button" className="msg__image" onClick={() => setOpen(src)} aria-label={`View image ${i + 1}`}>
             <img src={src} alt={`Image ${i + 1}`} />
           </button>
         ))}
       </div>
+      {made && (
+        <div className="msg__footer">
+          <button type="button" className="msg__action" onClick={() => savePicture(images[0]!)}>
+            <Download size={12} /> Save picture
+          </button>
+          <button type="button" className="msg__action" onClick={() => useImageToChange.setState({ src: images[0]! })} title="Describe what to change, with a maker that can edit pictures">
+            <Pencil size={12} /> Change it
+          </button>
+        </div>
+      )}
       {open && (
         <div className="pv-dialog-scrim" onMouseDown={() => setOpen(null)} role="dialog" aria-modal="true" aria-label="Image">
           <img className="lightbox" src={open} alt="Full size" />

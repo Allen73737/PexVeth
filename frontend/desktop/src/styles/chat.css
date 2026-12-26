@@ -1669,3 +1669,29 @@
   flex: 1;
   font-size: var(--pv-text-sm);
 }
+.composer__notice--calm {
+  border-color: var(--pv-border);
+}
+.composer__picture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pv-space-2);
+  margin-bottom: var(--pv-space-2);
+  font-size: var(--pv-text-sm);
+}
+.composer__picture .input {
+  width: auto;
+  max-width: 280px;
+}
+.msg__images--made {
+  justify-content: flex-start;
+  margin-top: var(--pv-space-2);
+}
+.msg__images--made .msg__image {
+  max-width: 420px;
+  max-height: 420px;
+}
+.msg__images--made .msg__image img {
+  max-height: 420px;
+}

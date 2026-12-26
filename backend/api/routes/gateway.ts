@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { API_PATHS, MODEL_ALIAS_PREFIX, REQUEST_ID_HEADER } from "@pexveth/api-contracts";
+import { API_PATHS, PicturePromptSchema, MODEL_ALIAS_PREFIX, REQUEST_ID_HEADER } from "@pexveth/api-contracts";
 import { ProviderError } from "@pexveth/provider-contracts";
 import { ReasoningEffortSchema, type TokenUsage } from "@pexveth/shared-schemas";
 import { AppError } from "../../core/errors";
@@ -8,6 +8,7 @@ import type { ProviderRegistry } from "../../providers/registry";
 import { formatModelRef, parseModelRef, SMART_PROFILE_MAP, type ChatRouter } from "../../providers/router";
 import type { ModelAliasService } from "../../services/api-key-management/aliases";
 import { GatewayResponseCache } from "../../services/api-key-management/cache";
+import type { ImageService } from "../../services/images/service";
 import { costMicros, type ApiKeyPrincipal, type ApiKeyService } from "../../services/api-key-management/service";
 
 /**
@@ -84,6 +85,14 @@ const EmbeddingRequestSchema = z.object({
   encoding_format: z.enum(["float", "base64"]).optional(),
 });
 
+const ImageRequestSchema = z.object({
+  model: z.string().min(1).max(300),
+  prompt: PicturePromptSchema,
+  n: z.literal(1, "one picture per request").optional(),
+  size: z.string().regex(/^(auto|\d{2,4}x\d{2,4})$/, "use WIDTHxHEIGHT").optional(),
+  response_format: z.literal("b64_json", "only b64_json is available").optional(),
+});
+
 type OpenAIErrorType =
   | "invalid_request_error"
   | "authentication_error"
@@ -101,7 +110,7 @@ const AUTO = new Set(["auto", "pexveth/auto", "pexveth-auto"]);
 
 export function registerGatewayRoutes(
   app: FastifyInstance,
-  deps: { keys: ApiKeyService; registry: ProviderRegistry; router: ChatRouter; aliases: ModelAliasService },
+  deps: { keys: ApiKeyService; registry: ProviderRegistry; router: ChatRouter; aliases: ModelAliasService; images: ImageService },
 ): void {
   const cache = new GatewayResponseCache();
   async function principal(request: FastifyRequest): Promise<ApiKeyPrincipal> {
@@ -242,6 +251,69 @@ export function registerGatewayRoutes(
       const status = pe?.kind === "rate_limited" ? 429 : pe?.kind === "context_length" || pe?.kind === "invalid_request" ? 400 : 502;
       await record(status, pe?.kind ?? "internal_error", null);
       return openAIError(reply, status, status === 429 ? "rate_limit_error" : status === 400 ? "invalid_request_error" : "api_error", pe?.message ?? "Upstream failure", pe?.kind ?? null);
+    }
+  });
+
+  /** Text to a picture. The maker must be named; `size` picks square, wide or tall, whichever is nearest. */
+  app.post(API_PATHS.gatewayImages, async (request, reply) => {
+    const started = performance.now();
+    let who: ApiKeyPrincipal;
+    try {
+      who = await principal(request);
+    } catch (err) {
+      if (err instanceof AppError) return sendAppError(reply, err);
+      throw err;
+    }
+    const stop = await overBudget(who, reply);
+    if (stop) return stop;
+    const parsed = ImageRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return openAIError(reply, 400, "invalid_request_error", `Invalid request: ${issue?.path.join(".") || "body"} ${issue?.message ?? ""}`.trim());
+    }
+    const { model: ref, prompt, size } = parsed.data;
+    if (who.allowedModels && !who.allowedModels.includes(ref)) {
+      return openAIError(reply, 403, "permission_error", "This API key is not allowed to use that model.", "model_not_allowed");
+    }
+    const maker = (await deps.images.makers()).find((m) => m.id === ref);
+    if (!maker) return openAIError(reply, 404, "not_found_error", `No picture maker named ${ref}. Name one exactly; "auto" is not available.`, "model_not_found");
+    if (!maker.local && !who.allowPaid) {
+      return openAIError(reply, 403, "permission_error", "That model can cost money, and this API key does not allow paid models.", "model_not_allowed");
+    }
+    const abort = new AbortController();
+    reply.raw.on("close", () => abort.abort());
+    const record = (statusCode: number, errorCode: string | null) =>
+      deps.keys
+        .recordRequest({
+          id: request.id,
+          ownerId: who.ownerId,
+          apiKeyId: who.keyId,
+          endpoint: API_PATHS.gatewayImages,
+          requestedModel: ref,
+          resolvedModel: ref,
+          provider: ref.slice(0, ref.indexOf(":")),
+          statusCode,
+          errorCode,
+          streamed: false,
+          inputTokens: null,
+          outputTokens: null,
+          usageSource: null,
+          // Pictures aren't priced per token and no price list is published to us, so the cost is unknown.
+          costMicros: maker.local && statusCode < 400 ? 0 : null,
+          latencyMs: Math.round(performance.now() - started),
+        })
+        .catch((err: unknown) => request.log.error({ err }, "failed to record gateway request"));
+    const [w = 1, h = 1] = (size ?? "auto").split("x").map(Number);
+    const ratio = Number.isFinite(w / h) ? w / h : 1;
+    try {
+      const { image } = await deps.images.make({ prompt, maker: ref, shape: ratio > 1.15 ? "wide" : ratio < 0.87 ? "tall" : "square", signal: abort.signal });
+      await record(200, null);
+      return { created: Math.floor(Date.now() / 1000), data: [{ b64_json: image.slice(image.indexOf(",") + 1) }] };
+    } catch (err) {
+      const known = err instanceof AppError ? err : null;
+      if (!known && !abort.signal.aborted) request.log.error({ err }, "gateway image failed");
+      await record(abort.signal.aborted ? 499 : 502, abort.signal.aborted ? "cancelled" : (known?.code ?? "internal_error"));
+      return openAIError(reply, 502, "api_error", known?.message ?? "Upstream failure", known?.code ?? null);
     }
   });
 

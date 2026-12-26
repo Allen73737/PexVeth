@@ -29,6 +29,7 @@ pub const PROVIDER_FIELDS: &[(&str, &str)] = &[
     ("custom_base_url", "OPENAI_COMPATIBLE_BASE_URL"),
     ("custom_api_key", "OPENAI_COMPATIBLE_API_KEY"),
     ("custom_name", "OPENAI_COMPATIBLE_NAME"),
+    ("custom_image_model", "OPENAI_COMPATIBLE_IMAGE_MODEL"),
     ("brave_search", "BRAVE_SEARCH_API_KEY"),
     ("tavily", "TAVILY_API_KEY"),
 ];

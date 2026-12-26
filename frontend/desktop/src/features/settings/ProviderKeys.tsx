@@ -78,6 +78,7 @@ const PROVIDERS: ProviderForm[] = [
       { field: "custom_name", label: "Display name", secret: false, placeholder: "My endpoint" },
       { field: "custom_base_url", label: "Base URL", secret: false, placeholder: "https://example.com/v1" },
       { field: "custom_api_key", label: "API key", secret: true, placeholder: "Optional" },
+      { field: "custom_image_model", label: "Image model", secret: false, placeholder: "Optional, e.g. gpt-image-1" },
     ],
   },
 ];

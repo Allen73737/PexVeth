@@ -20,6 +20,8 @@ import { ModelAliasService } from "./services/api-key-management/aliases";
 import { registerSkillRoutes } from "./api/routes/skills";
 import { registerMcpRoutes } from "./api/routes/mcp";
 import { registerAgentRoutes } from "./api/routes/agents";
+import { registerImageRoutes } from "./api/routes/images";
+import { ImageService } from "./services/images/service";
 import { registerVoiceRoutes } from "./api/routes/voice";
 import { Vault } from "./core/vault";
 import { registerSyncRoutes } from "./api/routes/sync";
@@ -154,6 +156,9 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   registerConversationRoutes(app, { auth, router, conversations, projects, memories, mcp, agents, search, ...(fetchPage ? { fetchPage } : {}) });
   registerAgentRoutes(app, { auth, agents, router });
   registerVoiceRoutes(app, { auth, groqKey: config.GROQ_API_KEY, ...(fetchImpl ? { fetchImpl } : {}) });
+  // Pictures from words (D-045).
+  const images = new ImageService(config, fetchImpl);
+  registerImageRoutes(app, { auth, images, conversations });
   const routines = new RoutineRunner({ agents, conversations, projects, router, search, log: app.log });
   // Tests drive ticks themselves.
   if (config.NODE_ENV !== "test") routines.start();
@@ -192,7 +197,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
     app.addHook("onClose", async () => clearInterval(every));
   }
   // Automations (D-032). Desktop only: steps call web addresses and send email as the PC's owner.
-  const workflows = new WorkflowService({ db: database.db, vault, router, conversations, connections, ...(fetchImpl ? { fetchImpl } : {}), log: app.log }, mcpEnabled(config));
+  const workflows = new WorkflowService({ db: database.db, vault, router, conversations, connections, images, ...(fetchImpl ? { fetchImpl } : {}), log: app.log }, mcpEnabled(config));
   registerWorkflowRoutes(app, { auth, workflows });
   if (config.NODE_ENV !== "test") workflows.startBackground();
   app.addHook("onClose", () => workflows.stop());
@@ -214,7 +219,7 @@ export async function buildApp({ config, database, providers, routerOptions, mcp
   registerApiKeyRoutes(app, { auth, keys });
   const aliases = new ModelAliasService(database.db);
   registerModelAliasRoutes(app, { auth, aliases });
-  registerGatewayRoutes(app, { keys, registry, router, aliases });
+  registerGatewayRoutes(app, { keys, registry, router, aliases, images });
 
   return app;
 }

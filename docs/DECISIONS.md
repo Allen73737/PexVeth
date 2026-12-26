@@ -431,3 +431,11 @@ runs the steps on its **Each** branch once per item, in order, and its **Then** 
 steps belong to it alone and can't pause, so an email inside one is sent only to addresses allowed in
 advance. If PexVeth closes during a repeat, the repeat starts again from its first item, like any other
 unfinished step.
+
+### D-045 · 2026-12-26 · Accepted: The picture maker is always named, never automatic
+Text answers can fall back between free models because the cost is known to be zero. Pictures can't: only a
+Stable Diffusion WebUI on this PC is certainly free, Cloudflare has a daily allowance and then bills, and a
+custom endpoint bills per picture. So the user or caller names the maker, nothing falls back to another,
+and gateway keys need paid models allowed for anything not local. Nothing is stored in the chat unless a
+picture came back, checked by its first bytes and kept under 5 MB. Generated pictures are not sent to text
+models as context, so the chat doesn't suddenly need a vision model.

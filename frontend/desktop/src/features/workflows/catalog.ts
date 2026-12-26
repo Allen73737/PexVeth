@@ -9,6 +9,7 @@ import {
   Mail,
   MailOpen,
   MessageSquarePlus,
+  Palette,
   Play,
   Repeat,
   Sparkles,
@@ -46,6 +47,7 @@ export const STEP_KINDS: StepKind[] = [
   { type: "http", label: "Web request", about: "Call any web address or API", icon: Globe, group: "Act", config: () => ({ method: "GET", url: "", headers: [] }) },
   { type: "email.list", label: "Read inbox", about: "Lists recent messages", icon: MailOpen, group: "Act", config: () => ({ unread: false, days: 1, limit: 10 }) },
   { type: "email.send", label: "Send email", about: "Asks you first unless the address is pre-approved", icon: Mail, group: "Act", config: () => ({ to: "", subject: "", body: "", sendWithoutAsking: [] }) },
+  { type: "picture", label: "Make a picture", about: "Draws what you describe and puts it in a new chat", icon: Palette, group: "Act", config: () => ({ prompt: "", maker: "", shape: "square", title: "" }) },
   { type: "chat.post", label: "Post to chat", about: "Saves a result as a new chat", icon: MessageSquarePlus, group: "Act", config: () => ({ title: "", content: "" }) },
 ];
 

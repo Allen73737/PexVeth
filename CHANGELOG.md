@@ -5,6 +5,12 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Added (pictures)
+- **Picture** in Chat: describe a picture and get one, square, wide or tall. Save it, or say what to change.
+  It uses Stable Diffusion WebUI on this PC (free), Cloudflare, or your custom endpoint's image model, and
+  always shows which one and whether it may cost money.
+- Workflows can make a picture, and apps can use `POST /openai/v1/images/generations` with a PexVeth key.
+
 ### Added (workflow code and repeats)
 - **Run code**: a workflow step in JavaScript that shapes earlier results. Say what it should do and a model
   writes it. It runs in a sandbox with no files, no web access and a time limit.
