@@ -54,7 +54,7 @@ import { Stage } from "../agents/Stage";
 import { isNative } from "../../services/native";
 import { startVoice, stopVoice, useVoice } from "./voice";
 import { VOICE_KEY, voiceState } from "../../services/speech";
-import { branchConversation, chatKeys, createConversation, deleteConversation, getConversation, listConversations, renameFolder, searchConversations, updateConversation } from "./api";
+import { addToList, branchConversation, chatKeys, createConversation, deleteConversation, getConversation, listConversations, renameFolder, searchConversations, updateConversation } from "./api";
 import { attachmentsSize, composeMessage, MAX_ATTACHMENTS_CHARS, readAttachment, type Attachment } from "./attachments";
 import { Markdown } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
@@ -143,7 +143,7 @@ function ConversationList() {
   const create = useMutation({
     mutationFn: () => createConversation(modelRef === "auto" ? undefined : modelRef),
     onSuccess: (c) => {
-      queryClient.setQueryData<ConversationSummary[]>(chatKeys.list, (old) => [c, ...(old ?? [])]);
+      addToList(queryClient, c);
       setActive(c.id);
     },
     onError: (err) => notify({ tone: "error", title: "Could not start a chat", description: err.message }),
@@ -942,7 +942,7 @@ function Composer({ conversationId, agent, awaitingApproval = false }: { convers
       setStarting(true);
       try {
         const c = await createConversation(modelRef === "auto" ? undefined : modelRef);
-        queryClient.setQueryData<ConversationSummary[]>(chatKeys.list, (old) => [c, ...(old ?? [])]);
+        addToList(queryClient, c);
         setActive(c.id);
         id = c.id;
       } catch (err) {

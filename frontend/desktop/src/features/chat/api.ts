@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import {
   API_PATHS,
   ChatStreamEventSchema,
@@ -7,6 +8,7 @@ import {
   ModelListResponseSchema,
   type ChatStreamEvent,
   type ConversationReplyRequest,
+  type ConversationSummary,
   type UpdateConversationRequest,
 } from "@pexveth/api-contracts";
 import { sessionActions } from "../../stores/session";
@@ -21,6 +23,15 @@ export const chatKeys = {
 
 export async function listConversations() {
   return ConversationListResponseSchema.parse(await sessionActions.request(API_PATHS.conversations)).conversations;
+}
+
+/**
+ * Shows a new chat in the list at once. Asking for the list again also drops an answer still on its
+ * way from before the chat existed, which would look as if the chat had been deleted and close it.
+ */
+export function addToList(queryClient: QueryClient, chat: ConversationSummary) {
+  queryClient.setQueryData<ConversationSummary[]>(chatKeys.list, (old) => [chat, ...(old ?? [])]);
+  void queryClient.invalidateQueries({ queryKey: chatKeys.list, exact: true });
 }
 
 /** Titles and message text, case-insensitive. Results carry a snippet of the first match. */

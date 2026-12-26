@@ -129,10 +129,9 @@ export function useReply() {
             });
           }
         } finally {
-          await Promise.all([
-            queryClient.invalidateQueries({ queryKey: chatKeys.detail(conversationId) }),
-            queryClient.invalidateQueries({ queryKey: chatKeys.list }),
-          ]);
+          // Not waited for: until the stream ends, nothing can be sent in any chat.
+          void queryClient.invalidateQueries({ queryKey: chatKeys.list, exact: true });
+          await queryClient.invalidateQueries({ queryKey: chatKeys.detail(conversationId) });
           useChat.getState().endStream();
         }
         return controller.signal.aborted ? null : next;

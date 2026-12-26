@@ -145,3 +145,35 @@ fetch("${ENGINE}/health", { mode: "no-cors" }).then(() => seen.push("engine")).c
   // The refusals and the mistake above are the point of this page.
   problems.length = 0;
 });
+
+test("a new chat stays open when an older list of chats arrives after it", async ({ page }) => {
+  await firstRun(page);
+  const box = page.getByRole("textbox", { name: "Message", exact: true });
+  // The list is asked for again once the first answer is there. Hold that one back until there is a second chat.
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  let asked = () => {};
+  const waiting = new Promise<void>((r) => (asked = r));
+  await page.route(
+    (url) => url.pathname === "/v1/conversations",
+    async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      const response = await route.fetch();
+      asked();
+      await held;
+      await route.fulfill({ response }).catch(() => {}); // The page may have given up on it.
+    },
+  );
+  await box.fill("first");
+  await box.press("Enter");
+  await waiting;
+  await page.getByRole("button", { name: "New chat" }).first().click();
+  const created = page.getByRole("heading", { name: "New chat" });
+  await expect(created).toBeVisible();
+  await box.fill("second");
+  await box.press("Enter");
+  await expect(page.getByText("You said: second")).toBeVisible();
+  release();
+  await page.waitForTimeout(700);
+  await expect(page.getByText("You said: second")).toBeVisible();
+});

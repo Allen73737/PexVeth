@@ -5,6 +5,10 @@ Versioning: SemVer, pre-1.0 while in milestones.
 
 ## [Unreleased]: Milestones 1–8
 
+### Fixed (chat on slow computers)
+- Pressing Enter right after an answer finished could do nothing until the chat list had been refreshed, and a list that
+  arrived late could close a chat you had just started.
+
 ### Added (tests in Studio)
 - A **Tests** panel finds the folder's Vitest, Jest, pytest, Cargo and Go tests, runs them, and shows what failed and
   why. Click one to go to its line, run one file again (Vitest, Jest, pytest), or have the failures fixed by the
